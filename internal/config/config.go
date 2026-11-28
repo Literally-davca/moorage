@@ -2,7 +2,9 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -36,6 +38,8 @@ type Config struct {
 	DirWarnings []string
 	// ListenWarnings are listen addresses corrected at start (a bare port, M19B).
 	ListenWarnings []string
+	// StartWarnings are non-fatal startup configuration warnings (M22), shown in UI and logged.
+	StartWarnings []string
 
 	// agent
 	Hub            string // MOORAGE_HUB, host:port of the hub's agent port
@@ -129,128 +133,267 @@ type ProxyConfig struct {
 	UserHeader   string         // MOORAGE_PROXY_USER_HEADER
 	GroupsHeader string         // MOORAGE_PROXY_GROUPS_HEADER, optional
 	Roles        RoleMapping    // MOORAGE_PROXY_ADMIN_GROUPS / _VIEWER_GROUPS / _DEFAULT_ROLE
+	Err          string         // why the settings can't be used, "" when fine
 }
 
 // DefaultUpdateURL points at the upstream Moorage GitHub releases API.
 const DefaultUpdateURL = "https://api.github.com/repos/Literally-davca/moorage/releases"
 
+// cleanEnv trims whitespace (\r, \n, spaces, tabs) and one pair of matching surrounding
+// quotes ("..." or '...') from an env value (e.g. docker --env-file or Windows CRLF).
+func cleanEnv(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+		v = strings.TrimSpace(v[1 : len(v)-1])
+	}
+	return v
+}
+
+// parseBool parses tolerant boolean env values (true/false, 1/0, yes/no, on/off, y/n, t/f).
+func parseBool(raw string) (bool, bool) {
+	switch strings.ToLower(cleanEnv(raw)) {
+	case "1", "t", "true", "yes", "y", "on":
+		return true, true
+	case "0", "f", "false", "no", "n", "off":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// Check validates MOORAGE_* environment values without touching the filesystem (M22).
+// Fatal problems are returned in errs; non-fatal ones in warns.
+func Check(envMap map[string]string) (errs, warns []string) {
+	lookup := func(k string) (string, bool) {
+		v, ok := envMap[k]
+		return v, ok
+	}
+	_, errs, warns = parseConfig(lookup, false)
+	warns = append(warns, checkLogEnv(lookup)...)
+	return errs, warns
+}
+
 // FromEnv builds a Config and checks that the directories are usable.
 func FromEnv() (Config, error) {
-	listenVal, listenSet := os.LookupEnv("MOORAGE_LISTEN")
-	listenVal = strings.TrimSpace(listenVal)
-	webVal, webSet := os.LookupEnv("MOORAGE_WEB_UI")
-	webVal = strings.TrimSpace(webVal)
+	c, errs, warns := parseConfig(os.LookupEnv, true)
+	c.StartWarnings = warns
+	if len(errs) > 0 {
+		return c, errors.New(strings.Join(errs, "; "))
+	}
+	return c, nil
+}
+
+func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []string, []string) {
+	get := func(k string) (string, bool) {
+		v, ok := lookup(k)
+		if !ok {
+			return "", false
+		}
+		return cleanEnv(v), true
+	}
+	envOr := func(k, def string) string {
+		if v, ok := get(k); ok && v != "" {
+			return v
+		}
+		return def
+	}
+	boolOf := func(k string) (bool, error) {
+		v, _ := get(k)
+		if v == "" {
+			return false, nil
+		}
+		b, ok := parseBool(v)
+		if !ok {
+			return false, fmt.Errorf("%s: invalid boolean %q", k, v)
+		}
+		return b, nil
+	}
+	boolDef := func(k string, def bool) (bool, error) {
+		v, _ := get(k)
+		if v == "" {
+			return def, nil
+		}
+		b, ok := parseBool(v)
+		if !ok {
+			return false, fmt.Errorf("%s: invalid boolean %q", k, v)
+		}
+		return b, nil
+	}
+
+	var errs, warns []string
+	listenVal, listenSet := get("MOORAGE_LISTEN")
+	webVal, webSet := get("MOORAGE_WEB_UI")
+
+	rawURL := envOr("MOORAGE_UPDATE_URL", DefaultUpdateURL)
+	rawChan, chanSet := get("MOORAGE_UPDATE_CHANNEL")
+	pubURL, pubSet := get("MOORAGE_PUBLIC_URL")
+	statusListen, _ := get("MOORAGE_STATUS_LISTEN")
+	hub, _ := get("MOORAGE_HUB")
+	joinTok, _ := get("MOORAGE_JOIN_TOKEN")
+	wdAddr, _ := get("MOORAGE_WATCHDOG_ADDR")
 
 	c := Config{
-		DataDir:   env("MOORAGE_DATA_DIR", "/data"),
-		StacksDir: env("MOORAGE_STACKS_DIR", "/opt/stacks"),
-		PUID:      -1,
-		PGID:      -1,
-
-		AgentListen:      env("MOORAGE_AGENT_LISTEN", ":5081"),
-		StatusListen:     os.Getenv("MOORAGE_STATUS_LISTEN"),
-		PublicURL:        os.Getenv("MOORAGE_PUBLIC_URL"),
-		Hub:              os.Getenv("MOORAGE_HUB"),
-		JoinToken:        os.Getenv("MOORAGE_JOIN_TOKEN"),
-		WatchdogListen:   env("MOORAGE_WATCHDOG_LISTEN", ":5082"),
-		WatchdogAddr:     os.Getenv("MOORAGE_WATCHDOG_ADDR"),
-		UpdateURL:        strings.TrimRight(env("MOORAGE_UPDATE_URL", DefaultUpdateURL), "/"),
-		UpdateChannel:    strings.ToLower(strings.TrimSpace(env("MOORAGE_UPDATE_CHANNEL", "stable"))),
-		UpdateChannelSet: strings.TrimSpace(os.Getenv("MOORAGE_UPDATE_CHANNEL")) != "",
-		PublicURLSet:     strings.TrimSpace(os.Getenv("MOORAGE_PUBLIC_URL")) != "",
+		DataDir:          envOr("MOORAGE_DATA_DIR", "/data"),
+		StacksDir:        envOr("MOORAGE_STACKS_DIR", "/opt/stacks"),
+		PUID:             -1,
+		PGID:             -1,
+		AgentListen:      envOr("MOORAGE_AGENT_LISTEN", ":5081"),
+		StatusListen:     statusListen,
+		PublicURL:        pubURL,
+		Hub:              hub,
+		JoinToken:        joinTok,
+		WatchdogListen:   envOr("MOORAGE_WATCHDOG_LISTEN", ":5082"),
+		WatchdogAddr:     wdAddr,
+		UpdateURL:        strings.TrimRight(rawURL, "/"),
+		UpdateChannel:    strings.ToLower(rawChan),
+		UpdateChannelSet: chanSet && rawChan != "",
+		PublicURLSet:     pubSet && pubURL != "",
 	}
+	if c.UpdateChannel == "" {
+		c.UpdateChannel = "stable"
+	} else if c.UpdateChannel != "stable" && c.UpdateChannel != "pre" {
+		warns = append(warns, fmt.Sprintf("MOORAGE_UPDATE_CHANNEL=%q must be stable or pre; using stable", c.UpdateChannel))
+		c.UpdateChannel = "stable"
+		c.UpdateChannelSet = false
+	}
+
 	if webSet && webVal != "" {
-		b, err := strconv.ParseBool(webVal)
-		if err != nil {
-			return c, fmt.Errorf("MOORAGE_WEB_UI: %w", err)
-		}
-		c.WebUI = b
-		c.WebUISet = true
-		if c.WebUI {
-			if listenSet && listenVal != "" && !strings.EqualFold(listenVal, "off") {
-				c.Listen = listenVal
-			} else if strings.EqualFold(listenVal, "off") {
-				c.WebUI = false
-				c.Listen = ""
-			} else {
-				c.Listen = ":5080"
-			}
+		b, ok := parseBool(webVal)
+		if !ok {
+			errs = append(errs, fmt.Sprintf("MOORAGE_WEB_UI: invalid boolean %q", webVal))
 		} else {
-			c.Listen = ""
+			c.WebUI = b
+			c.WebUISet = true
+			if c.WebUI {
+				if listenSet && listenVal != "" && !strings.EqualFold(listenVal, "off") {
+					c.Listen = listenVal
+				} else if strings.EqualFold(listenVal, "off") {
+					c.WebUI = false
+					c.Listen = ""
+				} else {
+					c.Listen = ":5080"
+				}
+			} else {
+				c.Listen = ""
+			}
 		}
-	} else if listenSet && listenVal != "" && !strings.EqualFold(listenVal, "off") {
+	} else if listenSet && strings.EqualFold(listenVal, "off") {
+		c.WebUI = false
+		c.Listen = ""
+	} else if listenSet && listenVal != "" {
 		c.WebUI = true
 		c.Listen = listenVal
+	} else if listenSet && listenVal == "" {
+		// Set in compose/env without a value (e.g. MOORAGE_LISTEN: ${MOORAGE_LISTEN}): keep web UI on :5080 and warn.
+		c.WebUI = true
+		c.Listen = ":5080"
+		warns = append(warns, `MOORAGE_LISTEN is set but empty; using ":5080". Set MOORAGE_LISTEN=off or MOORAGE_WEB_UI=false to disable the web UI.`)
 	} else {
 		c.WebUI = false
 		c.Listen = ""
 	}
-	if c.WatchdogListen == "off" {
+	if strings.EqualFold(c.WatchdogListen, "off") {
 		c.WatchdogListen = ""
 	}
-	if c.UpdateChannel != "stable" && c.UpdateChannel != "pre" {
-		return c, fmt.Errorf("MOORAGE_UPDATE_CHANNEL must be stable or pre, not %q", c.UpdateChannel)
-	}
-	if c.AgentListen == "off" {
+	if strings.EqualFold(c.AgentListen, "off") {
 		c.AgentListen = ""
 	}
+	if strings.EqualFold(c.StatusListen, "off") {
+		c.StatusListen = ""
+	}
+
 	// M19B: a bare port ("5080") would crash-loop with "missing port in address";
 	// take it as ":5080" and say so.
 	for _, l := range []struct {
 		name string
 		v    *string
-	}{{"MOORAGE_LISTEN", &c.Listen}, {"MOORAGE_AGENT_LISTEN", &c.AgentListen}, {"MOORAGE_STATUS_LISTEN", &c.StatusListen}, {"MOORAGE_WATCHDOG_LISTEN", &c.WatchdogListen}} {
-		if n, err := strconv.Atoi(strings.TrimSpace(*l.v)); err == nil && n > 0 && n < 65536 {
+		warn bool
+	}{
+		{"MOORAGE_LISTEN", &c.Listen, false},
+		{"MOORAGE_AGENT_LISTEN", &c.AgentListen, true},
+		{"MOORAGE_STATUS_LISTEN", &c.StatusListen, true},
+		{"MOORAGE_WATCHDOG_LISTEN", &c.WatchdogListen, true},
+	} {
+		val := *l.v
+		if val == "" {
+			continue
+		}
+		if n, err := strconv.Atoi(val); err == nil && n > 0 && n < 65536 {
 			*l.v = ":" + strconv.Itoa(n)
-			c.ListenWarnings = append(c.ListenWarnings, fmt.Sprintf("%s=%d has no colon; using %q. Write %q (all addresses) or \"127.0.0.1:%d\".", l.name, n, *l.v, *l.v, n))
+			w := fmt.Sprintf("%s=%d has no colon; using %q. Write %q (all addresses) or \"127.0.0.1:%d\".", l.name, n, *l.v, *l.v, n)
+			c.ListenWarnings = append(c.ListenWarnings, w)
+			warns = append(warns, w)
+			val = *l.v
+		}
+		if err := validateListen(val); err != nil {
+			msg := fmt.Sprintf("%s=%q is not a valid listen address (%v)", l.name, val, err)
+			if l.warn {
+				warns = append(warns, msg+"; listener disabled")
+				*l.v = ""
+			} else {
+				errs = append(errs, msg)
+			}
 		}
 	}
+
 	var err error
-	if strings.TrimSpace(os.Getenv("MOORAGE_SECURE_COOKIES")) != "" {
+	if v, _ := get("MOORAGE_SECURE_COOKIES"); v != "" {
 		c.SecureCookiesSet = true
 	}
-	if c.SecureCookies, err = boolEnv("MOORAGE_SECURE_COOKIES"); err != nil {
-		return c, err
+	if c.SecureCookies, err = boolOf("MOORAGE_SECURE_COOKIES"); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.ReadOnly, err = boolEnv("MOORAGE_READ_ONLY"); err != nil {
-		return c, err
+	if c.ReadOnly, err = boolOf("MOORAGE_READ_ONLY"); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.Terminal, err = boolEnv("MOORAGE_TERMINAL"); err != nil {
-		return c, err
+	if c.Terminal, err = boolOf("MOORAGE_TERMINAL"); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.Probes, err = boolEnvDefault("MOORAGE_PROBES", true); err != nil {
-		return c, err
+	if c.Probes, err = boolDef("MOORAGE_PROBES", true); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.SelfUpdate, err = boolEnvDefault("MOORAGE_SELF_UPDATE", true); err != nil {
-		return c, err
+	if c.SelfUpdate, err = boolDef("MOORAGE_SELF_UPDATE", true); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.TailscaleServe, err = boolEnvDefault("MOORAGE_TAILSCALE_SERVE", false); err != nil {
-		return c, err
+	if c.TailscaleServe, err = boolDef("MOORAGE_TAILSCALE_SERVE", false); err != nil {
+		errs = append(errs, err.Error())
 	}
-	c.TailscaleSocket = env("MOORAGE_TAILSCALE_SOCKET", "/var/run/tailscale/tailscaled.sock")
-	if c.PUID, err = intEnv("MOORAGE_PUID", -1); err != nil {
-		return c, err
+	c.TailscaleSocket = envOr("MOORAGE_TAILSCALE_SOCKET", "/var/run/tailscale/tailscaled.sock")
+
+	puidStr, _ := get("MOORAGE_PUID")
+	pgidStr, _ := get("MOORAGE_PGID")
+	if puidStr != "" || pgidStr != "" {
+		puid, errU := strconv.Atoi(puidStr)
+		pgid, errG := strconv.Atoi(pgidStr)
+		switch {
+		case puidStr == "" || pgidStr == "":
+			warns = append(warns, "MOORAGE_PUID and MOORAGE_PGID must be set together; ignoring both")
+		case errU != nil || puid < 0:
+			warns = append(warns, fmt.Sprintf("MOORAGE_PUID=%q is not a valid user ID; ignoring MOORAGE_PUID and MOORAGE_PGID", puidStr))
+		case errG != nil || pgid < 0:
+			warns = append(warns, fmt.Sprintf("MOORAGE_PGID=%q is not a valid group ID; ignoring MOORAGE_PUID and MOORAGE_PGID", pgidStr))
+		default:
+			c.PUID, c.PGID = puid, pgid
+		}
 	}
-	if c.PGID, err = intEnv("MOORAGE_PGID", -1); err != nil {
-		return c, err
+
+	rawMetrics, _ := get("MOORAGE_METRICS_TOKEN")
+	if c.MetricsToken, err = metricsToken(rawMetrics); err != nil {
+		warns = append(warns, err.Error()+"; /metrics endpoint is disabled")
+		c.MetricsToken = ""
 	}
-	if (c.PUID < 0) != (c.PGID < 0) {
-		return c, fmt.Errorf("MOORAGE_PUID and MOORAGE_PGID must be set together")
+
+	if c.ManageExternal, err = boolOf("MOORAGE_MANAGE_EXTERNAL"); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.MetricsToken, err = metricsToken(os.Getenv("MOORAGE_METRICS_TOKEN")); err != nil {
-		return c, err
+	if c.HostTerminal, err = boolOf("MOORAGE_HOST_TERMINAL"); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.ManageExternal, err = boolEnv("MOORAGE_MANAGE_EXTERNAL"); err != nil {
-		return c, err
+	if c.Exec, err = boolOf("MOORAGE_EXEC"); err != nil {
+		errs = append(errs, err.Error())
 	}
-	if c.HostTerminal, err = boolEnv("MOORAGE_HOST_TERMINAL"); err != nil {
-		return c, err
-	}
-	if c.Exec, err = boolEnv("MOORAGE_EXEC"); err != nil {
-		return c, err
-	}
-	if c.Demo, err = boolEnv("MOORAGE_DEMO"); err != nil {
-		return c, err
+	if c.Demo, err = boolOf("MOORAGE_DEMO"); err != nil {
+		errs = append(errs, err.Error())
 	}
 	if c.Demo {
 		// The demo is read-only, pairs no agents and never updates itself.
@@ -260,78 +403,104 @@ func FromEnv() (Config, error) {
 		// read-only wins over every lock that would allow a change
 		c.ManageExternal, c.HostTerminal, c.Exec = false, false, false
 	}
-	for _, d := range filepath.SplitList(os.Getenv("MOORAGE_EXTRA_STACKS_DIRS")) {
-		if d = strings.TrimSpace(d); d == "" {
+
+	extraRaw, _ := get("MOORAGE_EXTRA_STACKS_DIRS")
+	for _, d := range filepath.SplitList(extraRaw) {
+		if d = cleanEnv(d); d == "" {
 			continue
 		}
 		abs, err := filepath.Abs(d)
 		if err != nil {
-			return c, fmt.Errorf("MOORAGE_EXTRA_STACKS_DIRS: %w", err)
+			errs = append(errs, fmt.Sprintf("MOORAGE_EXTRA_STACKS_DIRS: %v", err))
+			continue
 		}
 		c.ExtraStacksDirs = append(c.ExtraStacksDirs, filepath.Clean(abs))
 	}
-	c.StatusPublicURL = strings.TrimRight(os.Getenv("MOORAGE_STATUS_PUBLIC_URL"), "/")
-	c.AgentPublicAddr = strings.TrimSpace(os.Getenv("MOORAGE_AGENT_PUBLIC_ADDR"))
-	c.HostIP = strings.TrimSpace(os.Getenv("MOORAGE_HOST_IP"))
-	c.BaseDomain = strings.TrimSpace(os.Getenv("MOORAGE_BASE_DOMAIN"))
-	c.RestoreFile = strings.TrimSpace(os.Getenv("MOORAGE_RESTORE_FILE"))
-	c.RestorePassword = os.Getenv("MOORAGE_RESTORE_PASSWORD")
-	if f := strings.TrimSpace(os.Getenv("MOORAGE_RESTORE_PASSWORD_FILE")); f != "" {
+	sPub, _ := get("MOORAGE_STATUS_PUBLIC_URL")
+	c.StatusPublicURL = strings.TrimRight(sPub, "/")
+	c.AgentPublicAddr, _ = get("MOORAGE_AGENT_PUBLIC_ADDR")
+	c.HostIP, _ = get("MOORAGE_HOST_IP")
+	c.BaseDomain, _ = get("MOORAGE_BASE_DOMAIN")
+	c.RestoreFile, _ = get("MOORAGE_RESTORE_FILE")
+	c.RestorePassword, _ = get("MOORAGE_RESTORE_PASSWORD")
+	if f, _ := get("MOORAGE_RESTORE_PASSWORD_FILE"); f != "" {
 		if c.RestorePassword != "" {
-			return c, fmt.Errorf("set MOORAGE_RESTORE_PASSWORD or MOORAGE_RESTORE_PASSWORD_FILE, not both")
+			errs = append(errs, "set MOORAGE_RESTORE_PASSWORD or MOORAGE_RESTORE_PASSWORD_FILE, not both")
+		} else if checkFS {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("MOORAGE_RESTORE_PASSWORD_FILE: %v", err))
+			} else {
+				c.RestorePassword = strings.TrimRight(string(b), "\r\n")
+			}
 		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			return c, fmt.Errorf("MOORAGE_RESTORE_PASSWORD_FILE: %w", err)
-		}
-		c.RestorePassword = strings.TrimRight(string(b), "\r\n")
-	}
-	c.Env = map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "MOORAGE_") {
-			c.Env[k] = v
-		}
-	}
-	c.OIDC = oidcFromEnv()
-	if c.Proxy, err = proxyFromEnv(); err != nil {
-		return c, err
 	}
 
-	for _, d := range []*string{&c.DataDir, &c.StacksDir} {
-		abs, err := filepath.Abs(*d)
-		if err != nil {
-			return c, err
-		}
-		*d = abs
-		if err := os.MkdirAll(abs, 0o750); err != nil {
-			return c, fmt.Errorf("create %s: %w", abs, err)
+	c.Env = map[string]string{}
+	if checkFS {
+		for _, kv := range os.Environ() {
+			if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, "MOORAGE_") {
+				c.Env[k] = cleanEnv(v)
+			}
 		}
 	}
-	c.TemplatesDir = env("MOORAGE_TEMPLATES_DIR", filepath.Join(c.DataDir, "templates"))
-	if c.TemplatesDir, err = filepath.Abs(c.TemplatesDir); err != nil {
-		return c, fmt.Errorf("MOORAGE_TEMPLATES_DIR: %w", err)
+	c.OIDC = oidcFromLookup(get, checkFS)
+	c.Proxy = proxyFromLookup(get)
+	if c.Proxy.Err != "" {
+		warns = append(warns, c.Proxy.Err+"; forward-auth is disabled")
 	}
-	c.BackupsDir = filepath.Join(c.DataDir, "backups")
-	// Subfolders Moorage owns are created at start, so an empty folder is the normal
-	// state and nobody has to mkdir them by hand. MkdirAll is a no-op on a folder that
-	// already exists, so one mounted read-only (:ro) never stops the start.
-	for _, d := range []string{c.TemplatesDir, c.BackupsDir} {
-		if err := ensureDir(d); err != nil {
-			c.DirWarnings = append(c.DirWarnings, err.Error())
+
+	if checkFS {
+		for _, d := range []*string{&c.DataDir, &c.StacksDir} {
+			abs, err := filepath.Abs(*d)
+			if err != nil {
+				errs = append(errs, err.Error())
+				continue
+			}
+			*d = abs
+			if err := os.MkdirAll(abs, 0o750); err != nil {
+				errs = append(errs, fmt.Sprintf("create %s: %v", abs, err))
+			}
+		}
+		c.TemplatesDir = envOr("MOORAGE_TEMPLATES_DIR", filepath.Join(c.DataDir, "templates"))
+		if c.TemplatesDir, err = filepath.Abs(c.TemplatesDir); err != nil {
+			errs = append(errs, fmt.Sprintf("MOORAGE_TEMPLATES_DIR: %v", err))
+		}
+		c.BackupsDir = filepath.Join(c.DataDir, "backups")
+		// Subfolders Moorage owns are created at start, so an empty folder is the normal
+		// state and nobody has to mkdir them by hand. MkdirAll is a no-op on a folder that
+		// already exists, so one mounted read-only (:ro) never stops the start.
+		for _, d := range []string{c.TemplatesDir, c.BackupsDir} {
+			if err := ensureDir(d); err != nil {
+				c.DirWarnings = append(c.DirWarnings, err.Error())
+				warns = append(warns, err.Error())
+			}
+		}
+		sock, _ := get("MOORAGE_SOCKET")
+		switch {
+		case strings.EqualFold(sock, "off"):
+			c.SocketPath = ""
+		case sock == "":
+			c.SocketPath = filepath.Join(c.DataDir, "moorage.sock")
+		default:
+			if c.SocketPath, err = filepath.Abs(sock); err != nil {
+				errs = append(errs, fmt.Sprintf("MOORAGE_SOCKET: %v", err))
+			}
 		}
 	}
-	sock := strings.TrimSpace(os.Getenv("MOORAGE_SOCKET"))
-	switch {
-	case strings.EqualFold(sock, "off"):
-		c.SocketPath = ""
-	case sock == "":
-		c.SocketPath = filepath.Join(c.DataDir, "moorage.sock")
-	default:
-		if c.SocketPath, err = filepath.Abs(sock); err != nil {
-			return c, fmt.Errorf("MOORAGE_SOCKET: %w", err)
-		}
+	return c, errs, warns
+}
+
+func validateListen(addr string) error {
+	_, p, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
 	}
-	return c, nil
+	n, err := strconv.Atoi(p)
+	if err != nil || n <= 0 || n > 65535 {
+		return fmt.Errorf("port %q must be 1–65535", p)
+	}
+	return nil
 }
 
 // ensureDir creates dir (0750) unless it already exists. The error says what to fix.
@@ -370,63 +539,79 @@ func metricsToken(v string) (string, error) {
 	return v, nil
 }
 
-// oidcFromEnv reads MOORAGE_OIDC_*. Problems go to Err instead of failing the start.
-func oidcFromEnv() OIDCConfig {
+// oidcFromLookup reads MOORAGE_OIDC_*. Problems go to Err instead of failing the start.
+func oidcFromLookup(get func(string) (string, bool), checkFS bool) OIDCConfig {
+	envOr := func(k, def string) string {
+		if v, ok := get(k); ok && v != "" {
+			return v
+		}
+		return def
+	}
+	issuer, _ := get("MOORAGE_OIDC_ISSUER")
+	clientID, _ := get("MOORAGE_OIDC_CLIENT_ID")
+	secret, _ := get("MOORAGE_OIDC_CLIENT_SECRET")
 	c := OIDCConfig{
-		Issuer:       strings.TrimSpace(os.Getenv("MOORAGE_OIDC_ISSUER")),
-		ClientID:     strings.TrimSpace(os.Getenv("MOORAGE_OIDC_CLIENT_ID")),
-		ClientSecret: os.Getenv("MOORAGE_OIDC_CLIENT_SECRET"),
-		Scopes:       strings.Fields(env("MOORAGE_OIDC_SCOPES", "openid profile email groups")),
-		GroupsClaim:  strings.TrimSpace(env("MOORAGE_OIDC_GROUPS_CLAIM", "groups")),
-		Label:        strings.TrimSpace(env("MOORAGE_OIDC_LABEL", "Sign in with SSO")),
+		Issuer:       issuer,
+		ClientID:     clientID,
+		ClientSecret: secret,
+		Scopes:       strings.Fields(envOr("MOORAGE_OIDC_SCOPES", "openid profile email groups")),
+		GroupsClaim:  envOr("MOORAGE_OIDC_GROUPS_CLAIM", "groups"),
+		Label:        envOr("MOORAGE_OIDC_LABEL", "Sign in with SSO"),
 		LocalLogin:   true,
 	}
 	var errs []string
-	if f := os.Getenv("MOORAGE_OIDC_CLIENT_SECRET_FILE"); f != "" {
+	if f, _ := get("MOORAGE_OIDC_CLIENT_SECRET_FILE"); f != "" {
 		if c.ClientSecret != "" {
 			errs = append(errs, "set MOORAGE_OIDC_CLIENT_SECRET or MOORAGE_OIDC_CLIENT_SECRET_FILE, not both")
 		}
-		b, err := os.ReadFile(f)
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("MOORAGE_OIDC_CLIENT_SECRET_FILE: %v", err))
+		if checkFS {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				errs = append(errs, fmt.Sprintf("MOORAGE_OIDC_CLIENT_SECRET_FILE: %v", err))
+			}
+			c.ClientSecret = strings.TrimSpace(string(b))
 		}
-		c.ClientSecret = strings.TrimSpace(string(b))
 	}
 	if !slices.Contains(c.Scopes, "openid") {
 		c.Scopes = append([]string{"openid"}, c.Scopes...)
 	}
 	var err error
-	if c.Roles, err = roleMapping("MOORAGE_OIDC"); err != nil {
+	if c.Roles, err = roleMappingLookup("MOORAGE_OIDC", get); err != nil {
 		errs = append(errs, err.Error())
 	}
-	if c.LocalLogin, err = boolEnvDefault("MOORAGE_OIDC_LOCAL_LOGIN", true); err != nil {
-		c.LocalLogin = true // the safe reading of a typo: keep the password form
-		errs = append(errs, err.Error())
+	if v, _ := get("MOORAGE_OIDC_LOCAL_LOGIN"); v != "" {
+		if b, ok := parseBool(v); ok {
+			c.LocalLogin = b
+		} else {
+			c.LocalLogin = true // the safe reading of a typo: keep the password form
+			errs = append(errs, fmt.Sprintf("MOORAGE_OIDC_LOCAL_LOGIN: invalid boolean %q", v))
+		}
 	}
 	c.Err = strings.Join(errs, "; ")
 	return c
 }
 
-// proxyFromEnv reads the forward-auth settings.
-func proxyFromEnv() (ProxyConfig, error) {
+// proxyFromLookup reads the forward-auth settings. Problems go to Err and disable forward-auth.
+func proxyFromLookup(get func(string) (string, bool)) ProxyConfig {
 	var c ProxyConfig
-	for _, f := range strings.FieldsFunc(os.Getenv("MOORAGE_TRUSTED_PROXIES"), func(r rune) bool { return r == ',' || r == ' ' }) {
+	rawTrusted, _ := get("MOORAGE_TRUSTED_PROXIES")
+	for _, f := range strings.FieldsFunc(rawTrusted, func(r rune) bool { return r == ',' || r == ' ' }) {
 		p, err := parsePrefix(f)
 		if err != nil {
-			return c, fmt.Errorf("MOORAGE_TRUSTED_PROXIES: %q is not an IP address or CIDR range", f)
+			return ProxyConfig{Err: fmt.Sprintf("MOORAGE_TRUSTED_PROXIES: %q is not an IP address or CIDR range", f)}
 		}
 		c.Trusted = append(c.Trusted, p)
 	}
-	c.UserHeader = strings.TrimSpace(os.Getenv("MOORAGE_PROXY_USER_HEADER"))
-	c.GroupsHeader = strings.TrimSpace(os.Getenv("MOORAGE_PROXY_GROUPS_HEADER"))
+	c.UserHeader, _ = get("MOORAGE_PROXY_USER_HEADER")
+	c.GroupsHeader, _ = get("MOORAGE_PROXY_GROUPS_HEADER")
 	var err error
-	if c.Roles, err = roleMapping("MOORAGE_PROXY"); err != nil {
-		return c, err
+	if c.Roles, err = roleMappingLookup("MOORAGE_PROXY", get); err != nil {
+		return ProxyConfig{Err: err.Error()}
 	}
 	if len(c.Trusted) > 0 && c.UserHeader == "" {
-		return c, fmt.Errorf("MOORAGE_TRUSTED_PROXIES is set: also set MOORAGE_PROXY_USER_HEADER, for example Remote-User")
+		return ProxyConfig{Err: "MOORAGE_TRUSTED_PROXIES is set: also set MOORAGE_PROXY_USER_HEADER, for example Remote-User"}
 	}
-	return c, nil
+	return c
 }
 
 // parsePrefix accepts a CIDR range or a single address.
@@ -443,12 +628,20 @@ func parsePrefix(s string) (netip.Prefix, error) {
 	return netip.PrefixFrom(a, a.BitLen()), nil
 }
 
-// roleMapping reads <prefix>_ADMIN_GROUPS, _VIEWER_GROUPS and _DEFAULT_ROLE.
-func roleMapping(prefix string) (RoleMapping, error) {
+// roleMappingLookup reads <prefix>_ADMIN_GROUPS, _VIEWER_GROUPS and _DEFAULT_ROLE.
+func roleMappingLookup(prefix string, get func(string) (string, bool)) (RoleMapping, error) {
+	adm, _ := get(prefix + "_ADMIN_GROUPS")
+	vwr, _ := get(prefix + "_VIEWER_GROUPS")
+	def, _ := get(prefix + "_DEFAULT_ROLE")
+	if def == "" {
+		def = "none"
+	} else {
+		def = strings.ToLower(def)
+	}
 	m := RoleMapping{
-		AdminGroups:  splitList(os.Getenv(prefix + "_ADMIN_GROUPS")),
-		ViewerGroups: splitList(os.Getenv(prefix + "_VIEWER_GROUPS")),
-		DefaultRole:  strings.ToLower(strings.TrimSpace(env(prefix+"_DEFAULT_ROLE", "none"))),
+		AdminGroups:  splitList(adm),
+		ViewerGroups: splitList(vwr),
+		DefaultRole:  def,
 	}
 	if m.DefaultRole != "none" && m.DefaultRole != "viewer" {
 		bad := m.DefaultRole
@@ -466,43 +659,4 @@ func splitList(v string) []string {
 		}
 	}
 	return out
-}
-
-func env(key, def string) string {
-	if v, ok := os.LookupEnv(key); ok && v != "" {
-		return v
-	}
-	return def
-}
-
-func boolEnv(key string) (bool, error) {
-	v := os.Getenv(key)
-	if v == "" {
-		return false, nil
-	}
-	b, err := strconv.ParseBool(v)
-	if err != nil {
-		return false, fmt.Errorf("%s: %w", key, err)
-	}
-	return b, nil
-}
-
-// boolEnvDefault is boolEnv with a default for an unset or empty variable.
-func boolEnvDefault(key string, def bool) (bool, error) {
-	if os.Getenv(key) == "" {
-		return def, nil
-	}
-	return boolEnv(key)
-}
-
-func intEnv(key string, def int) (int, error) {
-	v := os.Getenv(key)
-	if v == "" {
-		return def, nil
-	}
-	n, err := strconv.Atoi(v)
-	if err != nil {
-		return 0, fmt.Errorf("%s: %w", key, err)
-	}
-	return n, nil
 }

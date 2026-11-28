@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
+
+	"moorage/internal/config"
 )
 
 // SelfLint turns on the rules for the stack Moorage itself runs from (M19B, M19D).
@@ -120,6 +122,29 @@ func selfIssues(proj *types.Project, o Options, line func(string) int, add func(
 	for _, is := range issues {
 		is.Line = ln
 		add(is)
+	}
+	// Check MOORAGE_* env values using config.Check (M22).
+	envMap := map[string]string{}
+	for k, v := range s.Environment {
+		if strings.HasPrefix(k, "MOORAGE_") && v != nil {
+			envMap[k] = *v
+		}
+	}
+	if len(envMap) > 0 {
+		hasListenInvalid := len(issues) > 0
+		errs, warns := config.Check(envMap)
+		for _, e := range errs {
+			if hasListenInvalid && strings.HasPrefix(e, "MOORAGE_LISTEN") {
+				continue
+			}
+			add(Issue{Severity: DeployError, Code: "self-env-invalid", Service: s.Name, Line: ln, Message: e})
+		}
+		for _, w := range warns {
+			if strings.Contains(w, "has no colon;") {
+				continue // already reported as self-listen-invalid
+			}
+			add(Issue{Severity: Warning, Code: "self-env-warning", Service: s.Name, Line: ln, Message: w})
+		}
 	}
 	if s.NetworkMode != "host" {
 		return

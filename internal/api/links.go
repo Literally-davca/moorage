@@ -3,17 +3,22 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"moorage/internal/engine"
 	"moorage/internal/host"
+	"moorage/internal/lint"
+	"moorage/internal/tsserve"
 )
 
-// ---- service links (M19E, M19F) ---------------------------------------------------
+// ---- service links (M19E, M19F, M22) ------------------------------------------------
 //
 // One place builds the links to a stack's services: the stack page, the Home card
 // Services, the assistant's get_service_links and the MCP tools all use it, so the
@@ -21,11 +26,12 @@ import (
 
 // Link sources and reasons for a missing link.
 const (
-	linkLabel  = "label"  // moorage.url label
-	linkProxy  = "proxy"  // reverse proxy labels (add-on)
-	linkPort   = "port"   // published port on the host's address
-	linkExpose = "expose" // host network: a declared port the host listens on
-	linkManual = "manual" // set in Moorage (Set link)
+	linkLabel     = "label"     // moorage.url label
+	linkProxy     = "proxy"     // reverse proxy labels (add-on)
+	linkPort      = "port"      // published port on the host's address
+	linkExpose    = "expose"    // host network: a declared port the host listens on
+	linkManual    = "manual"    // set in Moorage (Set link)
+	linkTailscale = "tailscale" // Tailscale Serve forwarding to 127.0.0.1:port
 
 	reasonLoopback    = "loopback"     // published only on 127.0.0.1
 	reasonHostNetwork = "host-network" // network_mode: host, port not detected
@@ -58,6 +64,79 @@ func (s *Server) manualLinks(ctx context.Context, hostID string) map[string][]st
 	return out
 }
 
+type cachedTSStatus struct {
+	at time.Time
+	st tsserve.Status
+}
+
+var tsServeCache = struct {
+	mu sync.Mutex
+	m  map[string]cachedTSStatus
+}{m: map[string]cachedTSStatus{}}
+
+func (s *Server) hostTailscaleStatus(ctx context.Context, hostID string, h host.Host) tsserve.Status {
+	ts, ok := h.(host.TailscaleServer)
+	if !ok {
+		return tsserve.Status{}
+	}
+	tsServeCache.mu.Lock()
+	c, ok := tsServeCache.m[hostID]
+	tsServeCache.mu.Unlock()
+	if ok && time.Since(c.at) < portCacheTTL {
+		return c.st
+	}
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	st, err := ts.TailscaleStatus(cctx)
+	if err != nil {
+		return tsserve.Status{}
+	}
+	tsServeCache.mu.Lock()
+	tsServeCache.m[hostID] = cachedTSStatus{at: time.Now(), st: st}
+	tsServeCache.mu.Unlock()
+	return st
+}
+
+// targetLoopbackPort returns the local port when a Tailscale Serve target points at
+// loopback (127.0.0.1, ::1 or localhost), or 0 otherwise.
+func targetLoopbackPort(target string) int {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return 0
+	}
+	hostport := target
+	if strings.Contains(target, "://") {
+		u, err := url.Parse(target)
+		if err != nil || u.Host == "" {
+			return 0
+		}
+		hostport = u.Host
+	}
+	h, p, err := net.SplitHostPort(hostport)
+	if err != nil || !engine.IsLoopbackIP(h) {
+		return 0
+	}
+	n, err := strconv.Atoi(p)
+	if err != nil || n <= 0 || n > 65535 {
+		return 0
+	}
+	return n
+}
+
+func tsLocalPortMap(st tsserve.Status) (byLocal map[int][]tsserve.Entry, servedPorts map[int]bool) {
+	byLocal = map[int][]tsserve.Entry{}
+	servedPorts = map[int]bool{}
+	for _, e := range st.Entries {
+		if e.Port > 0 {
+			servedPorts[e.Port] = true
+		}
+		if lp := targetLoopbackPort(e.Target); lp > 0 && e.URL != "" {
+			byLocal[lp] = append(byLocal[lp], e)
+		}
+	}
+	return byLocal, servedPorts
+}
+
 // decorateStackLinks fills the URLs of a stack and its containers like the stack page
 // shows them (labels, proxy, published ports on the host's addresses, manual links) and
 // returns one record per service with its source, or why it has no link.
@@ -65,14 +144,16 @@ func (s *Server) decorateStackLinks(ctx context.Context, hostID string, h host.H
 	proxyOn, _ := s.store.AddonEnabled(ctx, addonProxyLabels)
 	hostIP, altAddrs := s.hostLinkAddresses(ctx, hostID)
 	manual := s.manualLinks(ctx, hostID)
+	tsByLocal, tsServed := tsLocalPortMap(s.hostTailscaleStatus(ctx, hostID, h))
 	stackHasExplicit := len(st.URLs) > 0
 	if proxyOn && len(st.ProxyURLs) > 0 {
 		st.URLs = mergeURLs(st.URLs, st.ProxyURLs, 10)
 	}
 	st.ProxyURLs = nil
 
-	var declared []engine.DeclaredPort
+	var hostNetPorts map[string][]int
 	var native map[int]bool
+	hostNetLoaded := false
 	bySvc := map[string]*serviceLink{}
 	var order []string
 	for i := range st.Containers {
@@ -121,22 +202,82 @@ func (s *Server) decorateStackLinks(ctx context.Context, hostID string, h host.H
 				st.AltURLs = append(st.AltURLs, alts...)
 			}
 		}
-		// M19F: network_mode: host has no mappings; a declared port the host really
-		// listens on becomes the link.
-		if len(c.URLs) == 0 && c.HostNetwork && hostIP != "" {
-			if declared == nil {
-				declared = engine.DeclaredPorts(ctx, st.Name, st.Compose, st.Env)
+		// M22: services published only on 127.0.0.1 may be exposed through Tailscale Serve.
+		if !ctrExplicit && len(tsByLocal) > 0 {
+			var tsURLs []string
+			for _, raw := range c.Ports {
+				b, ok := engine.ParsePortString(raw)
+				if !ok || !engine.IsLoopbackIP(b.IP) {
+					continue
+				}
+				for _, e := range tsByLocal[b.Public] {
+					if sl.src[e.URL] == "" {
+						sl.src[e.URL] = linkTailscale
+					}
+					tsURLs = append(tsURLs, e.URL)
+				}
+			}
+			if len(tsURLs) > 0 {
+				c.URLs = mergeURLs(c.URLs, tsURLs, 5)
+				if !stackHasExplicit {
+					st.URLs = mergeURLs(st.URLs, tsURLs, 10)
+				}
+			}
+		}
+		// M19F / M22: network_mode: host has no mappings; candidate ports come from image
+		// EXPOSE + compose expose/ports + self listen port, verified against /proc/net
+		// (or Tailscale Serve forwarding from 127.0.0.1:port).
+		if c.HostNetwork {
+			if !hostNetLoaded {
+				hostNetLoaded = true
+				if st.Compose != "" {
+					hostNetPorts = engine.HostNetworkPorts(ctx, st.Name, st.Compose, st.Env)
+				}
 				native = s.nativeListening(ctx, hostID, h)
 			}
-			for _, d := range declared {
-				p := d.Port
-				if p == 0 {
-					p = d.Target
+			candidates := mergeIntPorts(c.ExposedPorts, hostNetPorts[svc])
+			if st.Self && hostID == host.LocalID && st.SelfService == svc {
+				if _, p, _, ok, _ := lint.ParseListen(s.cfg.Listen); ok && p > 0 {
+					candidates = mergeIntPorts(candidates, []int{p})
 				}
-				if d.Service == svc && native[p] && len(c.URLs) < 5 {
-					u := portLink(hostIP, p)
-					sl.src[u] = linkExpose
-					c.URLs = append(c.URLs, u)
+			}
+			if len(c.URLs) == 0 && len(candidates) > 0 {
+				var tsURLs []string
+				for _, p := range candidates {
+					for _, e := range tsByLocal[p] {
+						if sl.src[e.URL] == "" {
+							sl.src[e.URL] = linkTailscale
+						}
+						tsURLs = append(tsURLs, e.URL)
+					}
+				}
+				if len(tsURLs) > 0 {
+					c.URLs = mergeURLs(c.URLs, tsURLs, 5)
+					if !stackHasExplicit {
+						st.URLs = mergeURLs(st.URLs, tsURLs, 10)
+					}
+				}
+			}
+			if len(c.URLs) == 0 && hostIP != "" {
+				var hostURLs []string
+				var hostPortSpecs []string
+				for _, p := range candidates {
+					if native[p] && len(c.URLs)+len(hostURLs) < 5 {
+						u := portLink(hostIP, p)
+						sl.src[u] = linkExpose
+						hostURLs = append(hostURLs, u)
+						hostPortSpecs = append(hostPortSpecs, strconv.Itoa(p)+":"+strconv.Itoa(p)+"/tcp")
+					}
+				}
+				if len(hostURLs) > 0 {
+					c.URLs = mergeURLs(c.URLs, hostURLs, 5)
+					alts := hostAltURLs(altAddrs, hostPortSpecs)
+					c.AltURLs = append(c.AltURLs, alts...)
+					sl.alts = append(sl.alts, alts...)
+					if !stackHasExplicit {
+						st.URLs = mergeURLs(st.URLs, hostURLs, 10)
+						st.AltURLs = append(st.AltURLs, alts...)
+					}
 				}
 			}
 		}
@@ -156,7 +297,13 @@ func (s *Server) decorateStackLinks(ctx context.Context, hostID string, h host.H
 			case c.HostNetwork:
 				sl.Reason, sl.Note = reasonHostNetwork, "host network – port not detected"
 			case len(c.Ports) > 0 && allLoopback(c.Ports):
-				sl.Reason, sl.Note, sl.Ports = reasonLoopback, "only on 127.0.0.1 – reachable only from the host itself", c.Ports
+				sl.Reason, sl.Note = reasonLoopback, "only on 127.0.0.1 – reachable only from the host itself"
+				// M22: hide Fix ports when Tailscale Serve already holds that port on the tailnet IP.
+				for _, raw := range c.Ports {
+					if b, ok := engine.ParsePortString(raw); ok && !tsServed[b.Public] {
+						sl.Ports = append(sl.Ports, raw)
+					}
+				}
 			case len(c.Ports) > 0 && hostIP == "":
 				sl.Reason, sl.Note = reasonNoAddress, "no address known for this host – set it in Hosts → Addresses"
 			default:
@@ -171,6 +318,20 @@ func (s *Server) decorateStackLinks(ctx context.Context, hostID string, h host.H
 		sl := bySvc[svc]
 		sl.Alternatives = sl.alts
 		out = append(out, *sl)
+	}
+	return out
+}
+
+func mergeIntPorts(a, b []int) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, list := range [][]int{a, b} {
+		for _, p := range list {
+			if p > 0 && p <= 65535 && !seen[p] {
+				seen[p] = true
+				out = append(out, p)
+			}
+		}
 	}
 	return out
 }

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M22 · Shell and Home</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .hosttabs { display: flex; gap: 8px; }
+  .htab { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-radius: var(--r-md); background: var(--pier); box-shadow: inset 0 0 0 1px var(--rope-strong); color: var(--foam); }
+  .htab.on { box-shadow: inset 0 0 0 2px var(--buoy); }
+  .bar { width: 70px; height: 4px; border-radius: 2px; background: var(--rope-stronger); display: inline-block; overflow: hidden; vertical-align: middle; }
+  .bar i { display: block; height: 100%; background: var(--afloat); }
+  .list .r { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto auto minmax(0, 220px); gap: 12px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--rope); }
+  .list .r:last-child { border: 0; }
+  .list .lnk { text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<header class="topnav">
+  <a class="brand" href="#"><i></i> Moorage</a>
+  <a class="pg on" href="#">⌂ <span class="t">Home</span></a>
+  <a class="pg" href="#">☰ <span class="t">Logs</span></a>
+  <a class="pg" href="#">∿ <span class="t">Monitoring</span></a>
+  <a class="pg" href="#">⑂ <span class="t">Dependencies</span></a>
+  <a class="pg" href="#">⇪ <span class="t">Image updates</span> <span class="cnt">55</span></a>
+  <a class="pg" href="#">⚙ <span class="t">Settings</span></a>
+  <span class="grow"></span>
+  <button class="icon" title="New stack">＋</button>
+  <button class="icon" title="Quick search (Ctrl K)">⌕</button>
+  <button class="icon" title="Assistant (Ctrl J)">✦</button>
+  <button class="icon" title="david – account, theme, sign out">◉</button>
+</header>
+<div class="body" id="b">
+  <aside class="side">
+    <div class="row between" style="flex-wrap:nowrap"><span class="hostbtn grow"><span class="dot up"></span><span>ep-pi ▾</span></span><button class="icon" onclick="document.getElementById('b').classList.toggle('collapsed')" title="Collapse / expand">⟨</button></div>
+    <label class="search">⌕ <span>Search stacks</span></label>
+    <a class="stk" href="stack-overview.html"><span class="dot up"></span><span class="ini">be<span class="dot up"></span></span><span class="lbl">beszel</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">ba<span class="dot up"></span></span><span class="lbl">beszel-agent</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">dk<span class="dot up"></span></span><span class="lbl">dockge</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">fl<span class="dot up"></span></span><span class="lbl">freellmapi</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">hl<span class="dot up"></span></span><span class="lbl">homelab</span></a>
+    <a class="stk" href="stack-overview.html"><span class="dot up"></span><span class="ini">hp<span class="dot up"></span></span><span class="lbl">homepage</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">mo<span class="dot up"></span></span><span class="lbl">moorage</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">ne<span class="dot up"></span></span><span class="lbl">node-exporter</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">uk<span class="dot up"></span></span><span class="lbl">uptime-kuma</span></a>
+    <div class="foot meta">Docker 29.8.1 · 9 stacks · 9 up</div>
+  </aside>
+
+  <main class="main">
+    <p class="ann">Top bar: pages (were in the left panel), then New stack, search, assistant, account. No empty bar any more.</p>
+    <p class="ann">Left panel: only host + stacks. ⟨ collapses it to a 52 px strip of stack buttons (initials with a status dot, name in the tooltip); the browser remembers it. Below 900 px the page names in the top bar shrink to icons.</p>
+    <div class="hosttabs"><a class="htab on" href="#"><span class="dot up"></span><strong>ep-pi</strong><span class="meta">hub</span></a><a class="htab" href="#"><span class="dot up"></span><strong>ep-vps</strong><span class="meta">online</span></a></div>
+    <section class="card">
+      <div class="row between"><div><h1>ep-pi</h1><div class="meta">9 stacks (9 up) · Docker 29.8.1 · 100.87.100.2 · /opt/stacks</div></div>
+        <div class="row"><button class="btn">Host terminal</button><button class="btn">Open in Beszel ↗</button></div></div>
+      <div class="row meta" style="margin-top:8px"><span class="bar"><i style="width:51%"></i></span> Disk 51 % <span class="bar"><i style="width:53%"></i></span> Memory 53 % · <a href="#">33 image updates</a></div>
+    </section>
+    <section class="card list">
+      <p class="ann">The link column now also gets Tailscale Serve and host-network links (see the PLAN), so most rows have one.</p>
+      <div class="r"><span class="dot up"></span><strong>beszel</strong><span class="pill ok">Up</span><span class="meta">1/1</span><a class="lnk" href="#">ep-pi.tail1234.ts.net:8090 ↗</a></div>
+      <div class="r"><span class="dot up"></span><strong>beszel-agent</strong><span class="pill ok">Up</span><span class="meta">1/1</span><span class="lnk meta">host · 45876 (agent)</span></div>
+      <div class="r"><span class="dot up"></span><strong>dockge</strong><span class="pill ok">Up</span><span class="meta">1/1</span><a class="lnk" href="#">ep-pi.tail1234.ts.net:5001 ↗</a></div>
+      <div class="r"><span class="dot up"></span><strong>freellmapi</strong><span class="pill ok">Up</span><span class="meta">1/1</span><a class="lnk" href="#">100.87.100.2:9999 ↗</a></div>
+      <div class="r"><span class="dot up"></span><strong>moorage</strong><span class="pill ok">Up</span><span class="meta">1/1</span><a class="lnk" href="#">this page</a></div>
+      <div class="r"><span class="dot up"></span><strong>node-exporter</strong><span class="pill ok">Up</span><span class="meta">1/1</span><a class="lnk" href="#">100.87.100.2:9100 ↗</a></div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

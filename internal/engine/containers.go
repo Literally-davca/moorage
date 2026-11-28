@@ -56,10 +56,11 @@ type Container struct {
 	// address "127.0.0.1:8080:80/tcp" / "[fd00::1]:8080:80/tcp" (see ParsePortString).
 	Ports []string `json:"ports,omitempty"`
 	// HostNetwork is set for containers with network_mode: host (no port mappings).
-	HostNetwork bool     `json:"hostNetwork,omitempty"`
-	URLs        []string `json:"urls,omitempty"`
-	ProxyURLs   []string `json:"proxyUrls,omitempty"`
-	AltURLs     []AltURL `json:"altUrls,omitempty"`
+	HostNetwork  bool     `json:"hostNetwork,omitempty"`
+	ExposedPorts []int    `json:"exposedPorts,omitempty"`
+	URLs         []string `json:"urls,omitempty"`
+	ProxyURLs    []string `json:"proxyUrls,omitempty"`
+	AltURLs      []AltURL `json:"altUrls,omitempty"`
 }
 
 var exitRe = regexp.MustCompile(`^Exited \((-?\d+)\)`)
@@ -139,8 +140,53 @@ func (e *Engine) projectContainers(ctx context.Context, project string) (map[str
 		if podman {
 			e.podmanHealth(ctx, cs)
 		}
+		e.fillHostExposedPorts(ctx, cs)
 	}
 	return byProject, dirs, nil
+}
+
+// fillHostExposedPorts populates ExposedPorts from ContainerInspect (or ImageInspect) for
+// running host-network containers so link discovery knows their candidate ports (M22).
+func (e *Engine) fillHostExposedPorts(ctx context.Context, cs []Container) {
+	for i := range cs {
+		if !cs[i].HostNetwork || cs[i].State != "running" {
+			continue
+		}
+		cs[i].ExposedPorts = e.inspectExposedTCPPorts(ctx, cs[i].ID, cs[i].Image)
+	}
+}
+
+func (e *Engine) inspectExposedTCPPorts(ctx context.Context, containerID, imageRef string) []int {
+	seen := map[int]bool{}
+	var out []int
+	add := func(p int, proto string) {
+		if p > 0 && p <= 65535 && (proto == "" || strings.EqualFold(proto, "tcp")) && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	if ir, err := e.api.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{}); err == nil {
+		if ir.Container.Config != nil {
+			for p := range ir.Container.Config.ExposedPorts {
+				add(int(p.Num()), string(p.Proto()))
+			}
+		}
+		if len(out) == 0 && ir.Container.Image != "" {
+			imageRef = ir.Container.Image
+		}
+	}
+	if len(out) == 0 && imageRef != "" {
+		if img, err := e.api.ImageInspect(ctx, imageRef); err == nil && img.Config != nil {
+			for raw := range img.Config.ExposedPorts {
+				portStr, proto, _ := strings.Cut(raw, "/")
+				if n, err := strconv.Atoi(portStr); err == nil {
+					add(n, proto)
+				}
+			}
+		}
+	}
+	sort.Ints(out)
+	return out
 }
 
 // Status values shown in the UI.

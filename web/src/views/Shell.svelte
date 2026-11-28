@@ -102,6 +102,28 @@
   let navOpen = $state(false);
   let hostMenu = $state(false);
   let hostsLoaded = $state(false);
+  let searchInput = $state<HTMLInputElement | null>(null);
+  let sideCollapsed = $state(false);
+  try {
+    sideCollapsed = localStorage.getItem('moorage-sidebar-collapsed') === '1';
+  } catch {
+    /* ignore */
+  }
+  function toggleSidebar() {
+    sideCollapsed = !sideCollapsed;
+    try {
+      localStorage.setItem('moorage-sidebar-collapsed', sideCollapsed ? '1' : '0');
+    } catch {
+      /* ignore */
+    }
+  }
+  function stackInitials(name: string): string {
+    const clean = name.replace(/[^a-zA-Z0-9]+/g, ' ').trim();
+    if (!clean) return name.slice(0, 2).toLowerCase() || 'st';
+    const parts = clean.split(/\s+/);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toLowerCase();
+    return parts[0].slice(0, 2).toLowerCase();
+  }
 
   const cur = $derived(currentHost());
   let availUpdateVer = $state('');
@@ -485,139 +507,155 @@
 </script>
 
 <div class="shell" class:nav-open={navOpen}>
-  <aside class="side card" aria-label="Stacks">
-    <div class="side-head">
-      <a class="brand" href={link('')} aria-label="Moorage home">
-        <span class="logo"><Icon name="anchor" /></span>
-        <span class="word">Moorage</span>
-      </a>
-      {#if canEdit() && cur?.connected}
-        <a class="btn btn-ghost btn-icon" href={link('new')} aria-label="New stack" title="New stack"><Icon name="plus" /></a>
-      {/if}
-    </div>
-
-    <nav class="pages" aria-label="Pages">
+  <header class="topnav card">
+    <button class="btn btn-ghost nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen} aria-label="Toggle stacks menu">
+      <Icon name={navOpen ? 'x' : 'menu'} />
+    </button>
+    <a class="brand" href={link('')} aria-label="Moorage home">
+      <span class="logo"><Icon name="anchor" /></span>
+      <span class="word">Moorage</span>
+    </a>
+    <nav class="top-pages" aria-label="Pages">
       {#each pages as p (p.href)}
-        <a class="page-link" href={p.href} aria-current={p.current ? 'page' : undefined}>
-          <Icon name={p.icon} /> <span class="pname">{p.label}</span>
+        <a class="pg" href={p.href} aria-current={p.current ? 'page' : undefined} title={p.label}>
+          <Icon name={p.icon} />
+          <span class="t">{p.label}</span>
           {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} title={p.badge.title}>{p.badge.n}</span>{/if}
         </a>
       {/each}
     </nav>
-
-    <div class="hostsw" use:dismiss={() => (hostMenu = false)}>
-      <button class="host-btn" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}>
-        <span class="dot {hostDot(cur)}"></span>
-        <span class="hname">{cur?.name ?? (hostsLoaded && !app.hosts.length ? 'No hosts yet' : 'Host')}</span>
-        {#if cur?.readOnly}<span class="ro" title="Read-only host"><Icon name="lock" /></span>{/if}
-        <Icon name="selector" />
+    <span class="top-grow"></span>
+    {#if canEdit() && cur?.connected}
+      <a class="tab top-icon" href={link('new')} aria-label="New stack" title="New stack"><Icon name="plus" /></a>
+    {/if}
+    <button type="button" class="tab pal-btn" onclick={() => (paletteOpen = true)} title="Quick search (Ctrl+K)" aria-label="Quick search">
+      <Icon name="search" /> <kbd class="kbd-hint">Ctrl K</kbd>
+    </button>
+    {#if assistantOn}
+      <button type="button" id="assistant-toggle" class="tab pal-btn" onclick={() => (chat.open ? (chat.open = false) : openAssistant())} title="Assistant (Ctrl+J)" aria-label="Assistant" aria-expanded={chat.open}>
+        <Icon name="wand" />
       </button>
-      {#if hostMenu}
-        <div class="menu card" role="menu">
-          {#each app.hosts as h (h.id)}
-            <button role="menuitemradio" aria-checked={h.id === app.host} class:on={h.id === app.host}
-              onclick={() => { hostMenu = false; setHost(h.id); }}>
-              <span class="dot {hostDot(h)}"></span>
-              <span class="mname">{h.name}</span>
-              <span class="mmeta">{h.connected ? (h.kind === 'local' ? 'this server' : h.readOnly ? 'read-only' : '') : seen(h.lastSeen)}</span>
-            </button>
-          {/each}
-          {#if app.hosts.length}<hr />{/if}
-          <a role="menuitem" href="#/settings/hosts" onclick={() => (hostMenu = false)}><Icon name="server" /> {isAdmin() ? 'Manage hosts' : 'All hosts'}</a>
+    {/if}
+    <div class="pop user" use:dismiss={() => (userMenu = false)}>
+      <button class="tab user-btn" class:cur={app.route.page === 'account'} onclick={() => (userMenu = !userMenu)}
+        aria-haspopup="menu" aria-expanded={userMenu} title="{app.user?.username ?? 'Account'} – account, theme, sign out">
+        <Icon name="userCircle" /> <span class="uname">{app.user?.username}</span> <Icon name="chevronDown" />
+      </button>
+      {#if userMenu}
+        <div class="menu card end" role="menu" use:menuKeys>
+          {#if !app.demo}<a role="menuitem" href="#/account" onclick={() => (userMenu = false)}><Icon name="userCircle" /> Account</a>{/if}
+          <button role="menuitem" onclick={() => { toggleTheme(); userMenu = false; }}>
+            <Icon name={app.theme === 'dark' ? 'sun' : 'moon'} /> {app.theme === 'dark' ? 'Light theme' : 'Dark theme'}
+          </button>
+          {#if !app.demo}
+            <hr />
+            <button role="menuitem" onclick={signOut}><Icon name="logout" /> Sign out</button>
+          {/if}
         </div>
       {/if}
     </div>
+  </header>
 
-    <label class="search">
-      <Icon name="search" />
-      <span class="sr-only">Search stacks</span>
-      <input bind:value={query} placeholder="Search stacks" spellcheck="false" />
-    </label>
-
-    <nav class="list">
-      {#if stacks === null}
-        {#each [1, 2, 3, 4] as i (i)}
-          <div class="stack-item"><span class="skeleton" style="width:8px;height:8px;border-radius:50%"></span><span class="skeleton" style="height:10px;width:{60 + i * 12}px"></span></div>
-        {/each}
-      {:else if filtered.length === 0}
-        <p class="meta empty">{query ? 'No stack matches.' : listError ? '' : 'No stacks yet.'}</p>
-      {:else if hasCoolifyGroups}
-        {#each groupedStacks as grp (grp.key)}
-          {@const collapsed = !!collapsedGroups[grp.key] && !query.trim()}
-          <div class="sgrp">
-            <button type="button" class="sgrp-btn" onclick={() => toggleGroup(grp.key)} aria-expanded={!collapsed}>
-              <Icon name={collapsed ? 'chevronDown' : 'chevronDown'} />
-              <span class="sgrp-lbl">{grp.label}</span>
-              <span class="meta num">{grp.items.length}</span>
-            </button>
-            {#if !collapsed}
-              {#each grp.items as s (s.name)}
-                <a class="stack-item" href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}>
-                  <span class="dot {s.status}" title={statusLabel[s.status]}></span>
-                  <span class="name">{s.displayName || s.name}</span>
-                  {#if s.busy || s.coolifyDeploying}<span class="busy" title="Deploying"></span>{/if}
-                  {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
-                </a>
+  <div class="body" class:collapsed={sideCollapsed}>
+    <aside class="side card" aria-label="Stacks">
+      <div class="side-top">
+        <div class="hostsw" use:dismiss={() => (hostMenu = false)}>
+          <button class="host-btn" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}
+            title={cur?.name ?? (hostsLoaded && !app.hosts.length ? 'No hosts yet' : 'Host')}>
+            <span class="dot {hostDot(cur)}"></span>
+            <span class="hname">{cur?.name ?? (hostsLoaded && !app.hosts.length ? 'No hosts yet' : 'Host')}</span>
+            {#if cur?.readOnly}<span class="ro" title="Read-only host"><Icon name="lock" /></span>{/if}
+            <span class="hsel"><Icon name="selector" /></span>
+          </button>
+          {#if hostMenu}
+            <div class="menu card" role="menu">
+              {#each app.hosts as h (h.id)}
+                <button role="menuitemradio" aria-checked={h.id === app.host} class:on={h.id === app.host}
+                  onclick={() => { hostMenu = false; setHost(h.id); }}>
+                  <span class="dot {hostDot(h)}"></span>
+                  <span class="mname">{h.name}</span>
+                  <span class="mmeta">{h.connected ? (h.kind === 'local' ? 'this server' : h.readOnly ? 'read-only' : '') : seen(h.lastSeen)}</span>
+                </button>
               {/each}
-            {/if}
-          </div>
-        {/each}
-      {:else}
-        {#each filtered as s (s.name)}
-          <a class="stack-item" href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}>
-            <span class="dot {s.status}" title={statusLabel[s.status]}></span>
-            <span class="name">{s.displayName || s.name}</span>
-            {#if s.busy || s.coolifyDeploying}<span class="busy" title="Operation running"></span>{/if}
-            {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
-          </a>
-        {/each}
-      {/if}
-    </nav>
-
-    <div class="side-foot">
-      {#if listError}<p class="warn"><Icon name="alert" /> {listError}</p>{/if}
-      <div class="host">
-        <span class="dot" class:up={host?.reachable} class:down={host && !host.reachable}></span>
-        <span class="meta truncate">{engineLabel(host) || (cur?.connected === false ? 'Agent offline' : 'Docker')}{host?.stacksDir ? ` · ${host.stacksDir}` : ''}</span>
-      </div>
-      <div class="foot-row">
-        <span class="meta num">{`${stacks?.length ?? 0} stacks · ${counts.up} up`}{#if counts.issues}<span class="issues">{` · ${counts.issues} need attention`}</span>{/if}</span>
-      </div>
-    </div>
-  </aside>
-
-  <main class="main">
-    <header class="topbar card">
-      <button class="btn btn-ghost nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen}>
-        <Icon name={navOpen ? 'x' : 'menu'} /> Menu
-      </button>
-      {#if assistantOn}
-        <button type="button" id="assistant-toggle" class="tab pal-btn" onclick={() => (chat.open ? (chat.open = false) : openAssistant())} title="Assistant (Ctrl+J)" aria-label="Assistant" aria-expanded={chat.open}>
-          <Icon name="wand" />
+              {#if app.hosts.length}<hr />{/if}
+              <a role="menuitem" href="#/settings/hosts" onclick={() => (hostMenu = false)}><Icon name="server" /> {isAdmin() ? 'Manage hosts' : 'All hosts'}</a>
+            </div>
+          {/if}
+        </div>
+        <button type="button" class="btn btn-ghost btn-icon collapse-btn" onclick={toggleSidebar}
+          aria-label={sideCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={sideCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+          <Icon name={sideCollapsed ? 'chevronRight' : 'chevronLeft'} />
         </button>
-      {/if}
-      <button type="button" class="tab pal-btn" onclick={() => (paletteOpen = true)} title="Quick search (Ctrl+K)" aria-label="Quick search">
-        <Icon name="search" /> <kbd class="kbd-hint">Ctrl K</kbd>
-      </button>
-      <div class="pop user" use:dismiss={() => (userMenu = false)}>
-        <button class="tab user-btn" class:cur={app.route.page === 'account'} onclick={() => (userMenu = !userMenu)}
-          aria-haspopup="menu" aria-expanded={userMenu} title="Your account">
-          <Icon name="userCircle" /> <span class="uname">{app.user?.username}</span> <Icon name="chevronDown" />
-        </button>
-        {#if userMenu}
-          <div class="menu card end" role="menu" use:menuKeys>
-            {#if !app.demo}<a role="menuitem" href="#/account" onclick={() => (userMenu = false)}><Icon name="userCircle" /> Account</a>{/if}
-            <button role="menuitem" onclick={() => { toggleTheme(); userMenu = false; }}>
-              <Icon name={app.theme === 'dark' ? 'sun' : 'moon'} /> {app.theme === 'dark' ? 'Light theme' : 'Dark theme'}
-            </button>
-            {#if !app.demo}
-              <hr />
-              <button role="menuitem" onclick={signOut}><Icon name="logout" /> Sign out</button>
-            {/if}
-          </div>
+      </div>
+
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <label class="search" onclick={() => { if (sideCollapsed) { toggleSidebar(); setTimeout(() => searchInput?.focus(), 20); } }}>
+        <Icon name="search" />
+        <span class="sr-only">Search stacks</span>
+        <input bind:this={searchInput} bind:value={query} placeholder="Search stacks" spellcheck="false" />
+      </label>
+
+      <nav class="list">
+        {#if stacks === null}
+          {#each [1, 2, 3, 4] as i (i)}
+            <div class="stack-item"><span class="skeleton" style="width:8px;height:8px;border-radius:50%"></span><span class="skeleton slbl" style="height:10px;width:{60 + i * 12}px"></span></div>
+          {/each}
+        {:else if filtered.length === 0}
+          <p class="meta empty slbl">{query ? 'No stack matches.' : listError ? '' : 'No stacks yet.'}</p>
+        {:else if hasCoolifyGroups}
+          {#each groupedStacks as grp (grp.key)}
+            {@const collapsed = !!collapsedGroups[grp.key] && !query.trim()}
+            <div class="sgrp">
+              <button type="button" class="sgrp-btn" onclick={() => toggleGroup(grp.key)} aria-expanded={!collapsed}>
+                <Icon name="chevronDown" />
+                <span class="sgrp-lbl">{grp.label}</span>
+                <span class="meta num">{grp.items.length}</span>
+              </button>
+              {#if !collapsed}
+                {#each grp.items as s (s.name)}
+                  {@const disp = s.displayName || s.name}
+                  <a class="stack-item" href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
+                    title={`${disp} · ${statusLabel[s.status]}`}>
+                    <span class="dot {s.status}" title={statusLabel[s.status]}></span>
+                    <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
+                    <span class="name">{disp}</span>
+                    {#if s.busy || s.coolifyDeploying}<span class="busy" title="Deploying"></span>{/if}
+                    {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
+                  </a>
+                {/each}
+              {/if}
+            </div>
+          {/each}
+        {:else}
+          {#each filtered as s (s.name)}
+            {@const disp = s.displayName || s.name}
+            <a class="stack-item" href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
+              title={`${disp} · ${statusLabel[s.status]}`}>
+              <span class="dot {s.status}" title={statusLabel[s.status]}></span>
+              <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
+              <span class="name">{disp}</span>
+              {#if s.busy || s.coolifyDeploying}<span class="busy" title="Operation running"></span>{/if}
+              {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
+            </a>
+          {/each}
         {/if}
+      </nav>
+
+      <div class="side-foot">
+        {#if listError}<p class="warn"><Icon name="alert" /> {listError}</p>{/if}
+        <div class="host">
+          <span class="dot" class:up={host?.reachable} class:down={host && !host.reachable}></span>
+          <span class="meta truncate">{engineLabel(host) || (cur?.connected === false ? 'Agent offline' : 'Docker')}{host?.stacksDir ? ` · ${host.stacksDir}` : ''}</span>
+        </div>
+        <div class="foot-row">
+          <span class="meta num">{`${stacks?.length ?? 0} stacks · ${counts.up} up`}{#if counts.issues}<span class="issues">{` · ${counts.issues} need attention`}</span>{/if}</span>
+        </div>
       </div>
-    </header>
+    </aside>
+
+    <main class="main">
     {#each selfNotices as n (n.hostId + n.stack)}
       <div class="card self-banner" role="alert">
         <Icon name="rollback" />
@@ -699,6 +737,7 @@
       <Home {stacks} {host} />
     {/if}
   </main>
+  </div>
 </div>
 
 <CommandPalette bind:open={paletteOpen} />
@@ -753,13 +792,67 @@
 
 <style>
   .shell {
-    display: grid;
-    grid-template-columns: var(--sidebar) minmax(0, 1fr);
-    gap: 12px;
-    padding: 12px;
     min-height: 100vh;
     max-width: 1464px;
     margin: 0 auto;
+    padding: 0 12px 12px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 12px;
+  }
+  .topnav {
+    position: sticky;
+    top: 8px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    margin-top: 8px;
+  }
+  .top-pages {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .pg {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: var(--r-md);
+    color: var(--mist);
+    text-decoration: none;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .pg:hover {
+    background: var(--rope);
+    color: var(--foam);
+    text-decoration: none;
+  }
+  .pg[aria-current='page'] {
+    background: var(--buoy-wash);
+    color: var(--foam);
+    font-weight: 500;
+  }
+  .top-grow {
+    flex: 1;
+  }
+  .top-icon {
+    padding: 0 8px;
+  }
+  .body {
+    display: grid;
+    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+    transition: grid-template-columns 150ms var(--ease-out);
+  }
+  .body.collapsed {
+    grid-template-columns: 56px minmax(0, 1fr);
   }
   .toasts {
     position: fixed;
@@ -789,17 +882,27 @@
   }
   .side {
     position: sticky;
-    top: 12px;
-    height: calc(100vh - 24px);
+    top: 62px;
+    height: calc(100vh - 74px);
     display: flex;
     flex-direction: column;
     padding: 8px;
   }
-  .side-head {
+  .side-top {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 4px 4px 10px 8px;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+  .side-top .hostsw {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0;
+  }
+  .collapse-btn {
+    flex: none;
+    width: 32px;
+    height: 32px;
   }
   .brand {
     display: flex;
@@ -807,6 +910,8 @@
     gap: 8px;
     color: var(--foam);
     text-decoration: none;
+    margin-right: 10px;
+    flex: none;
   }
   .logo {
     width: 22px;
@@ -834,6 +939,7 @@
     background: var(--well);
     color: var(--murk);
     box-shadow: inset 0 0 0 1px var(--rope);
+    cursor: text;
   }
   .search:focus-within {
     box-shadow:
@@ -879,6 +985,68 @@
     background: var(--buoy-wash);
     color: var(--foam);
     font-weight: 500;
+  }
+  .ini {
+    display: none;
+    position: relative;
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
+    background: var(--pier-raised);
+    color: var(--mist);
+    font-size: 11px;
+    font-weight: 600;
+    place-items: center;
+    flex: none;
+  }
+  .ini .dot {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 7px;
+    height: 7px;
+    box-shadow: 0 0 0 2px var(--pier);
+  }
+  .body.collapsed .side-top {
+    flex-direction: column;
+    gap: 4px;
+  }
+  .body.collapsed .hostsw {
+    width: 100%;
+  }
+  .body.collapsed .host-btn {
+    justify-content: center;
+    padding: 0;
+  }
+  .body.collapsed .hname,
+  .body.collapsed .hsel,
+  .body.collapsed .host-btn .ro,
+  .body.collapsed .search input,
+  .body.collapsed .slbl,
+  .body.collapsed .stack-item > .dot,
+  .body.collapsed .stack-item .name,
+  .body.collapsed .stack-item .ro,
+  .body.collapsed .stack-item .busy,
+  .body.collapsed .sgrp-btn,
+  .body.collapsed .side-foot {
+    display: none;
+  }
+  .body.collapsed .search {
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
+  }
+  .body.collapsed .stack-item {
+    justify-content: center;
+    padding: 0;
+  }
+  .body.collapsed .ini {
+    display: grid;
+  }
+  .body.collapsed .hostsw .menu {
+    left: 0;
+    right: auto;
+    min-width: 210px;
   }
   .name {
     flex: 1;
@@ -937,37 +1105,6 @@
   }
   .empty {
     padding: 8px 10px;
-  }
-  .pages {
-    display: grid;
-    gap: 2px;
-    padding: 0 0 8px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid var(--rope);
-  }
-  .page-link {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    height: 34px;
-    padding: 0 10px;
-    border-radius: var(--r-md);
-    color: var(--mist);
-    text-decoration: none;
-    font-size: 13px;
-  }
-  .page-link:hover {
-    background: var(--rope);
-    color: var(--foam);
-    text-decoration: none;
-  }
-  .page-link[aria-current='page'] {
-    background: var(--buoy-wash);
-    color: var(--foam);
-    font-weight: 500;
-  }
-  .pname {
-    flex: 1;
   }
   .cnt {
     min-width: 20px;
@@ -1139,17 +1276,6 @@
   .nav-toggle {
     display: none;
   }
-  .topbar {
-    position: sticky;
-    top: 12px;
-    z-index: 15;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 4px;
-    margin-bottom: 12px;
-    justify-content: flex-end;
-  }
   .tab {
     display: inline-flex;
     align-items: center;
@@ -1298,36 +1424,39 @@
     box-shadow: inset 0 0 0 1px var(--rope);
   }
 
-  @media (max-width: 767px) {
-    .kbd-hint {
+  @media (max-width: 900px) {
+    .pg .t,
+    .kbd-hint,
+    .uname {
       display: none;
     }
+  }
+
+  @media (max-width: 767px) {
     .shell {
+      padding: 0 8px 8px;
+    }
+    .body,
+    .body.collapsed {
       grid-template-columns: minmax(0, 1fr);
-      padding: 8px;
     }
     .side {
       display: none;
       position: static;
       height: auto;
-      min-height: calc(100vh - 16px);
+      min-height: calc(100vh - 64px);
     }
     .nav-open .side {
       display: flex;
     }
-    .nav-open .main > :global(:not(.topbar)) {
+    .nav-open .main {
       display: none;
     }
-    .topbar {
-      top: 8px;
-      margin-bottom: 8px;
-    }
-    .nav-open .main {
-      order: -1;
+    .collapse-btn {
+      display: none;
     }
     .nav-toggle {
       display: inline-flex;
-      margin-right: auto;
     }
   }
 </style>

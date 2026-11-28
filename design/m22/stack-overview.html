@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M22 · Stack overview</title>
+<link rel="stylesheet" href="base.css">
+<style>
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 14px; align-items: start; }
+  .col { display: grid; gap: 14px; align-content: start; min-height: 60px; }
+  .svc { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 4px; border-bottom: 1px solid var(--rope); align-items: center; }
+  .svc:last-child { border-bottom: 0; }
+  .svc .sub { grid-column: 2 / -1; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .attn { display: flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: var(--r-md); background: var(--signal-wash); color: var(--signal); font-size: 13px; }
+  .attn.info { background: var(--info-wash); color: var(--info-text); }
+  .kv { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 6px 10px; font-size: 13px; margin: 8px 0 0; }
+  .kv dt { color: var(--haze); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+  .tl { display: grid; gap: 8px; font-size: 13px; margin-top: 8px; }
+  .tl div { display: grid; grid-template-columns: 70px 10px minmax(0, 1fr); gap: 8px; align-items: baseline; }
+  .tl .when { color: var(--haze); font-size: 12px; }
+  .mark { width: 8px; height: 8px; border-radius: 50%; background: var(--haze); }
+  .mark.deploy { background: var(--info); } .mark.alert { background: var(--adrift); } .mark.ok { background: var(--afloat); }
+  .chart { height: 90px; width: 100%; }
+  .seg { display: inline-flex; background: var(--well); border-radius: var(--r-sm); padding: 2px; }
+  .seg span { padding: 1px 7px; border-radius: 5px; font-size: 12px; color: var(--haze); }
+  .seg span.on { background: var(--pier-raised); color: var(--foam); }
+  .bars { display: flex; gap: 2px; height: 20px; }
+  .bars i { flex: 1; border-radius: 2px; background: var(--afloat); opacity: .8; }
+  .bars i.d { background: var(--adrift); }
+  .num { font-variant-numeric: tabular-nums; }
+
+  /* customize mode */
+  .w { position: relative; }
+  .handle, .wtools { display: none; }
+  .editing .w { box-shadow: inset 0 0 0 1px var(--rope-stronger), 0 0 0 1px var(--buoy-wash); cursor: grab; }
+  .editing .w > :not(.handle):not(.wtools) { opacity: .45; pointer-events: none; }
+  .editing .handle { display: flex; align-items: center; gap: 8px; margin: -4px 0 8px; font-weight: 600; font-size: 13px; }
+  .editing .handle::before { content: "⋮⋮"; color: var(--haze); letter-spacing: -2px; }
+  .editing .wtools { display: flex; gap: 4px; position: absolute; top: 8px; right: 10px; }
+  .editing .w.drag { opacity: .4; }
+  .editing .col.over { outline: 2px dashed var(--buoy); outline-offset: 4px; border-radius: var(--r-lg); }
+  .tray { display: none; }
+  .editing .tray { display: flex; }
+  .tray .chip { display: inline-flex; gap: 6px; align-items: center; padding: 5px 10px; border-radius: 999px; background: var(--pier-raised); box-shadow: inset 0 0 0 1px var(--rope-stronger); font-size: 13px; cursor: grab; }
+  .edit-only { display: none; } .editing .edit-only { display: inline-flex; } .editing .view-only { display: none; }
+  @media (max-width: 1100px) { .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="topnav">
+  <a class="brand" href="shell.html"><i></i> Moorage</a>
+  <a class="pg on" href="shell.html">⌂ <span class="t">Home</span></a>
+  <a class="pg" href="#">☰ <span class="t">Logs</span></a>
+  <a class="pg" href="#">∿ <span class="t">Monitoring</span></a>
+  <a class="pg" href="#">⑂ <span class="t">Dependencies</span></a>
+  <a class="pg" href="#">⇪ <span class="t">Image updates</span> <span class="cnt">55</span></a>
+  <a class="pg" href="#">⚙ <span class="t">Settings</span></a>
+  <span class="grow"></span>
+  <button class="icon" title="Quick search (Ctrl K)">⌕</button>
+  <button class="icon" title="Assistant (Ctrl J)">✦</button>
+  <button class="icon" title="david">◉</button>
+</header>
+<div class="body" id="b">
+  <aside class="side">
+    <div class="row between" style="flex-wrap:nowrap"><span class="hostbtn grow"><span class="dot up"></span><span>ep-pi ▾</span></span><button class="icon" onclick="document.getElementById('b').classList.toggle('collapsed')" title="Collapse">⟨</button></div>
+    <label class="search">⌕ <span>Search stacks</span></label>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">be<span class="dot up"></span></span><span class="lbl">beszel</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">dk<span class="dot up"></span></span><span class="lbl">dockge</span></a>
+    <a class="stk on" href="#"><span class="dot up"></span><span class="ini">hp<span class="dot up"></span></span><span class="lbl">homepage</span></a>
+    <a class="stk" href="#"><span class="dot up"></span><span class="ini">uk<span class="dot up"></span></span><span class="lbl">uptime-kuma</span></a>
+    <div class="foot meta">9 stacks · 9 up</div>
+  </aside>
+
+  <main class="main" id="m">
+    <div class="row">
+      <h1>homepage</h1><span class="pill ok">Up · 2/2</span>
+      <a href="#">https://ep-pi.tail1234.ts.net:3000 ↗</a>
+      <span class="grow"></span>
+      <button class="btn">Restart</button><button class="btn">Stop</button><button class="btn primary">Update (1)</button><button class="btn ghost">More ▾</button>
+    </div>
+    <nav class="tabs" style="align-items:center"><a class="on" href="#">Overview</a><a href="#">Logbook</a><a href="#">Compose</a><a href="#">Logs</a><a href="#">Files</a><a href="#">More ▾</a>
+      <span class="grow"></span>
+      <button class="btn ghost sm view-only" onclick="edit(true)">⚙ Customize</button>
+      <span class="edit-only row" style="gap:6px"><button class="btn sm ghost" onclick="reset()">Reset to default</button><button class="btn sm primary" onclick="edit(false)">Done</button></span>
+    </nav>
+
+    <div class="tray row" id="tray">
+      <span class="meta">Hidden – drag into a column, or</span>
+    </div>
+
+    <div class="two">
+      <div class="col" data-col="left"></div>
+      <aside class="col" data-col="right"></aside>
+    </div>
+
+    <div class="note">
+      Your choice: left 1 Needs attention, 2 Services, 4 Recent activity; right 3 Resources, 5 Checks, 6 Setup. Data and Dependencies are hidden by default.
+      <b>Customize</b> (per user, the same for every stack): drag a section by its title within or between the columns, into the Hidden row, or back.
+      Keyboard and touch: the arrow buttons on each section do the same. On a narrow screen the right column goes under the left one.
+      Needs attention shows only when something is wrong, wherever it is placed.
+    </div>
+  </main>
+</div>
+
+<template id="sections">
+  <section class="card w" data-id="attention">
+    <div class="handle">Needs attention</div>
+    <div style="display:grid;gap:6px">
+      <div class="attn">⇪ <span class="grow">Image update: gethomepage/homepage v0.9.10 → v0.9.13</span><button class="btn sm">Changelog</button><button class="btn sm primary">Update</button></div>
+      <div class="attn info">ⓘ <span class="grow">docker-proxy has no link – it only serves homepage inside the stack.</span><button class="btn sm ghost">Hide</button></div>
+    </div>
+  </section>
+  <section class="card w" data-id="services">
+    <div class="handle">Services</div>
+    <div class="row between"><h2>Services</h2><span class="meta">2 running</span></div>
+    <div class="svc">
+      <span class="dot up"></span>
+      <div class="row"><strong>homepage</strong><span class="meta mono">ghcr.io/gethomepage/homepage:v0.9.10</span></div>
+      <div class="row"><button class="btn sm">Logs</button><button class="btn sm">Terminal</button><button class="btn sm">Restart</button></div>
+      <div class="sub"><a href="#">https://ep-pi.tail1234.ts.net:3000 ↗</a><span class="pill info">Tailscale Serve → 127.0.0.1:3000</span><span class="meta num">RAM 84 MB</span><span class="meta">up 3 d</span></div>
+    </div>
+    <div class="svc">
+      <span class="dot up"></span>
+      <div class="row"><strong>docker-proxy</strong><span class="meta mono">tecnativa/docker-socket-proxy:0.3</span></div>
+      <div class="row"><button class="btn sm">Logs</button><button class="btn sm">Restart</button></div>
+      <div class="sub"><span class="meta">inside the stack only (no published port)</span><span class="meta num">RAM 6 MB</span><span class="meta">up 3 d</span></div>
+    </div>
+  </section>
+  <section class="card w" data-id="activity">
+    <div class="handle">Recent activity</div>
+    <div class="row between"><h2>Recent activity</h2><a href="#">Open Logbook →</a></div>
+    <div class="tl">
+      <div><span class="when">3 d ago</span><span class="mark deploy"></span><span>Deploy by david · compose edited · <a href="#">diff</a></span></div>
+      <div><span class="when">5 d ago</span><span class="mark alert"></span><span>Check “homepage” down for 2 min, recovered</span></div>
+      <div><span class="when">12 d ago</span><span class="mark ok"></span><span>Snapshot before update · 18 MB</span></div>
+    </div>
+  </section>
+  <section class="card w" data-id="resources">
+    <div class="handle">Resources</div>
+    <div class="row between"><h2>Resources</h2><span class="seg"><span class="on">RAM</span><span>CPU</span></span></div>
+    <svg class="chart" viewBox="0 0 300 100" preserveAspectRatio="none"><polyline fill="none" stroke="#4CC38A" stroke-width="1.5" points="0,70 20,68 40,66 60,64 80,66 100,60 120,58 140,62 160,55 180,57 200,52 220,54 240,50 260,53 280,49 300,51"/></svg>
+    <div class="row between"><span class="meta">now 90 MB · peak 112 MB</span><span class="seg"><span>1 h</span><span class="on">24 h</span><span>7 d</span></span></div>
+  </section>
+  <section class="card w" data-id="checks">
+    <div class="handle">Checks</div>
+    <div class="row between"><h2>Checks</h2><a href="#">+ Add</a></div>
+    <div class="row between" style="margin-top:8px"><span>homepage · HTTP</span><span class="num">99.8 % · 41 ms</span></div>
+    <div class="bars" style="margin-top:6px"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="d"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="meta">last 24 h</div>
+  </section>
+  <section class="card w" data-id="setup">
+    <div class="handle">Setup</div>
+    <h2>Setup</h2>
+    <dl class="kv">
+      <dt>Folder</dt><dd class="mono">/opt/stacks/homepage</dd>
+      <dt>Source</dt><dd>Local compose · <a href="#">Follow Git</a></dd>
+      <dt>Updates</dt><dd>Notify only · <a href="#">change</a></dd>
+      <dt>Domain</dt><dd>none · <a href="#">Add domain</a></dd>
+      <dt>Network</dt><dd>bridge · 127.0.0.1:3000</dd>
+    </dl>
+  </section>
+  <section class="card w" data-id="data">
+    <div class="handle">Data</div>
+    <h2>Data</h2>
+    <dl class="kv"><dt>./config</dt><dd class="num">1.2 MB · bind</dd><dt>Snapshot</dt><dd>12 d ago · <a href="#">Take one</a></dd><dt>Backup</dt><dd>tonight 03:00</dd></dl>
+  </section>
+  <section class="card w" data-id="deps">
+    <div class="handle">Dependencies</div>
+    <h2>Dependencies</h2>
+    <div class="meta" style="margin-top:6px">Uses: Docker socket (via docker-proxy) · Used by: nothing</div>
+  </section>
+</template>
+
+<script>
+  // Mock of the customize mode: the layout is { left: [...], right: [...] }; everything
+  // else is hidden. The real page stores it in the user's preferences.
+  const DEFAULT = { left: ['attention', 'services', 'activity'], right: ['resources', 'checks', 'setup'] };
+  const NAMES = { attention: 'Needs attention', services: 'Services', activity: 'Recent activity', resources: 'Resources', checks: 'Checks', setup: 'Setup', data: 'Data', deps: 'Dependencies' };
+  const tpl = document.getElementById('sections').content;
+  let layout = structuredClone(DEFAULT);
+  let dragId = null;
+
+  function tools(id, col, i, n) {
+    const t = document.createElement('div');
+    t.className = 'wtools';
+    const b = (label, title, fn, off) => { const x = document.createElement('button'); x.className = 'btn sm'; x.textContent = label; x.title = title; x.disabled = !!off; x.onclick = fn; t.append(x); };
+    b('↑', 'Move up', () => move(id, col, i - 1), i === 0);
+    b('↓', 'Move down', () => move(id, col, i + 1), i === n - 1);
+    b(col === 'left' ? '→' : '←', 'Other column', () => move(id, col === 'left' ? 'right' : 'left', 0));
+    b('✕', 'Hide', () => hide(id));
+    return t;
+  }
+  function render() {
+    for (const col of ['left', 'right']) {
+      const el = document.querySelector(`[data-col="${col}"]`);
+      el.innerHTML = '';
+      layout[col].forEach((id, i) => {
+        const s = tpl.querySelector(`[data-id="${id}"]`).cloneNode(true);
+        s.append(tools(id, col, i, layout[col].length));
+        s.draggable = document.getElementById('m').classList.contains('editing');
+        s.ondragstart = () => { dragId = id; s.classList.add('drag'); };
+        s.ondragend = () => { dragId = null; render(); };
+        s.ondragover = (e) => { e.preventDefault(); };
+        s.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); if (dragId && dragId !== id) move(dragId, col, layout[col].indexOf(id)); };
+        el.append(s);
+      });
+      el.ondragover = (e) => { e.preventDefault(); el.classList.add('over'); };
+      el.ondragleave = () => el.classList.remove('over');
+      el.ondrop = (e) => { e.preventDefault(); el.classList.remove('over'); if (dragId) move(dragId, col, layout[col].length); };
+    }
+    const tray = document.getElementById('tray');
+    tray.querySelectorAll('.chip').forEach((c) => c.remove());
+    const hidden = Object.keys(NAMES).filter((id) => !layout.left.includes(id) && !layout.right.includes(id));
+    for (const id of hidden) {
+      const c = document.createElement('span');
+      c.className = 'chip'; c.draggable = true; c.textContent = '＋ ' + NAMES[id];
+      c.title = 'Add to the left column';
+      c.onclick = () => move(id, 'left', layout.left.length);
+      c.ondragstart = () => { dragId = id; };
+      tray.append(c);
+    }
+    if (!hidden.length) { const c = document.createElement('span'); c.className = 'chip meta'; c.textContent = 'nothing hidden'; tray.append(c); }
+    tray.ondragover = (e) => e.preventDefault();
+    tray.ondrop = (e) => { e.preventDefault(); if (dragId) hide(dragId); };
+  }
+  function strip(id) { layout.left = layout.left.filter((x) => x !== id); layout.right = layout.right.filter((x) => x !== id); }
+  function move(id, col, at) { strip(id); layout[col].splice(Math.max(0, Math.min(at, layout[col].length)), 0, id); render(); }
+  function hide(id) { strip(id); render(); }
+  function reset() { layout = structuredClone(DEFAULT); render(); }
+  function edit(on) { document.getElementById('m').classList.toggle('editing', on); render(); }
+  render();
+</script>
+</body>
+</html>

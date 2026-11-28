@@ -29,11 +29,12 @@ func TestFromEnvMetricsToken(t *testing.T) {
 	t.Setenv("MOORAGE_DATA_DIR", dir+"/data")
 	t.Setenv("MOORAGE_STACKS_DIR", dir+"/stacks")
 	t.Setenv("MOORAGE_METRICS_TOKEN", "too-short")
-	if _, err := FromEnv(); err == nil {
-		t.Fatal("short MOORAGE_METRICS_TOKEN accepted")
+	c, err := FromEnv()
+	if err != nil || c.MetricsToken != "" || len(c.StartWarnings) == 0 {
+		t.Fatalf("short MOORAGE_METRICS_TOKEN should warn and disable endpoint, got err=%v token=%q warns=%v", err, c.MetricsToken, c.StartWarnings)
 	}
 	t.Setenv("MOORAGE_METRICS_TOKEN", "a-long-enough-metrics-token")
-	c, err := FromEnv()
+	c, err = FromEnv()
 	if err != nil || c.MetricsToken != "a-long-enough-metrics-token" {
 		t.Fatalf("%v %q", err, c.MetricsToken)
 	}
@@ -117,24 +118,84 @@ func TestFromEnvProxy(t *testing.T) {
 		t.Fatalf("off by default: %+v %v", c.Proxy, err)
 	}
 	t.Setenv("MOORAGE_TRUSTED_PROXIES", "10.0.0.0/8, 192.168.1.5")
-	if _, err := FromEnv(); err == nil {
-		t.Fatal("trusted proxies without a user header accepted")
+	if c, err := FromEnv(); err != nil || len(c.Proxy.Trusted) != 0 || c.Proxy.Err == "" {
+		t.Fatalf("trusted proxies without a user header should warn and disable: %+v %v", c.Proxy, err)
 	}
 	t.Setenv("MOORAGE_PROXY_USER_HEADER", "Remote-User")
 	t.Setenv("MOORAGE_PROXY_ADMIN_GROUPS", "admins, ops")
 	c, err := FromEnv()
 	if err != nil || len(c.Proxy.Trusted) != 2 || c.Proxy.Trusted[1].String() != "192.168.1.5/32" ||
-		len(c.Proxy.Roles.AdminGroups) != 2 || c.Proxy.Roles.DefaultRole != "none" {
+		len(c.Proxy.Roles.AdminGroups) != 2 || c.Proxy.Roles.DefaultRole != "none" || c.Proxy.Err != "" {
 		t.Fatalf("%+v %v", c.Proxy, err)
 	}
 	t.Setenv("MOORAGE_TRUSTED_PROXIES", "10.0.0.0/33")
-	if _, err := FromEnv(); err == nil {
-		t.Fatal("bad CIDR accepted")
+	if c, err := FromEnv(); err != nil || len(c.Proxy.Trusted) != 0 || c.Proxy.Err == "" {
+		t.Fatalf("bad CIDR should warn and disable: %+v %v", c.Proxy, err)
 	}
 	t.Setenv("MOORAGE_TRUSTED_PROXIES", "10.0.0.1")
 	t.Setenv("MOORAGE_PROXY_DEFAULT_ROLE", "admin")
-	if _, err := FromEnv(); err == nil {
-		t.Fatal("default role admin accepted")
+	if c, err := FromEnv(); err != nil || len(c.Proxy.Trusted) != 0 || c.Proxy.Err == "" {
+		t.Fatalf("default role admin should warn and disable: %+v %v", c.Proxy, err)
+	}
+}
+
+func TestM22ConfigMatrix(t *testing.T) {
+	dir := t.TempDir()
+	base := func() {
+		t.Setenv("MOORAGE_DATA_DIR", dir+"/data")
+		t.Setenv("MOORAGE_STACKS_DIR", dir+"/stacks")
+	}
+
+	// Tolerant bools, quotes, trailing spaces, CRLF
+	base()
+	t.Setenv("MOORAGE_READ_ONLY", "\"yes\"\r")
+	t.Setenv("MOORAGE_TERMINAL", " 'on' ")
+	t.Setenv("MOORAGE_PROBES", "no\r")
+	t.Setenv("MOORAGE_LISTEN", `":5080" `)
+	c, err := FromEnv()
+	if err != nil {
+		t.Fatalf("tolerant parsing failed: %v", err)
+	}
+	if !c.ReadOnly || !c.Terminal || c.Probes || c.Listen != ":5080" {
+		t.Fatalf("unexpected parsed values: %+v", c)
+	}
+
+	// PUID without PGID, quoted PUID, bad update channel, bad non-essential listen
+	base()
+	t.Setenv("MOORAGE_PUID", `"1000"`)
+	t.Setenv("MOORAGE_PGID", "")
+	t.Setenv("MOORAGE_UPDATE_CHANNEL", "beta")
+	t.Setenv("MOORAGE_AGENT_LISTEN", "badhost")
+	c, err = FromEnv()
+	if err != nil {
+		t.Fatalf("non-essential settings must warn, not fail: %v", err)
+	}
+	if c.PUID != -1 || c.PGID != -1 || c.UpdateChannel != "stable" || c.AgentListen != "" || len(c.StartWarnings) < 3 {
+		t.Fatalf("unexpected fallbacks: PUID=%d PGID=%d ch=%q agent=%q warns=%v", c.PUID, c.PGID, c.UpdateChannel, c.AgentListen, c.StartWarnings)
+	}
+
+	// PUID + PGID both quoted -> parsed cleanly
+	base()
+	t.Setenv("MOORAGE_PUID", `"1000"`)
+	t.Setenv("MOORAGE_PGID", "1000\r")
+	t.Setenv("MOORAGE_UPDATE_CHANNEL", "pre")
+	c, err = FromEnv()
+	if err != nil || c.PUID != 1000 || c.PGID != 1000 || c.UpdateChannel != "pre" {
+		t.Fatalf("PUID/PGID failed: %d/%d ch=%q err=%v", c.PUID, c.PGID, c.UpdateChannel, err)
+	}
+
+	// config.Check without filesystem touch
+	errs, warns := Check(map[string]string{
+		"MOORAGE_LISTEN":         "badlisten",
+		"MOORAGE_UPDATE_CHANNEL": "beta",
+		"MOORAGE_METRICS_TOKEN":  "short",
+		"MOORAGE_LOG_LEVEL":      "loud",
+	})
+	if len(errs) != 1 || !strings.Contains(errs[0], "MOORAGE_LISTEN") {
+		t.Fatalf("want MOORAGE_LISTEN error, got %v", errs)
+	}
+	if len(warns) < 3 {
+		t.Fatalf("want at least 3 warnings, got %v", warns)
 	}
 }
 

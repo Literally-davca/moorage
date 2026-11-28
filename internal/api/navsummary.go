@@ -29,6 +29,8 @@ type navSummaryDTO struct {
 	MCPDrafts int `json:"mcpDrafts"`
 	// Settings: one-line state per Settings section for the side list (M21D, admins only).
 	Settings map[string]navSectionState `json:"settings,omitempty"`
+	// StartWarnings: non-fatal startup configuration warnings (M22, admins only).
+	StartWarnings []string `json:"startWarnings,omitempty"`
 }
 
 type navFailingCheck struct {
@@ -104,6 +106,7 @@ func (s *Server) navSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	if currentUser(r).Role == "admin" {
 		out.Settings = s.settingsStates(ctx)
+		out.StartWarnings = s.startWarnings()
 		if drafts, err := s.store.MCPDrafts(ctx, "pending"); err == nil {
 			for _, d := range drafts {
 				if !strings.HasPrefix(d.TokenName, assistantDraftPrefix) { // M20G: only MCP token drafts

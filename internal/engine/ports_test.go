@@ -123,3 +123,31 @@ func TestDeclaredPorts(t *testing.T) {
 		t.Fatal("broken compose should yield nothing")
 	}
 }
+
+func TestHostNetworkPorts(t *testing.T) {
+	compose := `services:
+  beszel-agent:
+    image: henrygd/beszel-agent
+    network_mode: host
+    expose:
+      - "45876"
+      - "53/udp"
+  web:
+    image: nginx
+    network_mode: host
+    ports:
+      - "8080:80"
+  bridge:
+    image: nginx
+    ports:
+      - "80:80"
+`
+	got := HostNetworkPorts(context.Background(), "demo", compose, "")
+	want := map[string][]int{
+		"beszel-agent": {45876},
+		"web":          {8080},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+}

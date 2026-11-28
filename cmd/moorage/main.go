@@ -90,7 +90,7 @@ func runServer(mode string) error {
 	for _, w := range logWarns {
 		log.Warn(w)
 	}
-	reexec, err := run(mode, log)
+	reexec, err := run(mode, log, logWarns)
 	if err != nil {
 		log.Error("moorage stopped", "err", err)
 		return err
@@ -220,16 +220,24 @@ func setMemoryLimit() {
 	}
 }
 
-func run(mode string, log *slog.Logger) (func() error, error) {
+func run(mode string, log *slog.Logger, logWarns []string) (func() error, error) {
 	cfg, err := config.FromEnv()
 	if err != nil {
 		return nil, err
+	}
+	if len(logWarns) > 0 {
+		cfg.StartWarnings = append(append([]string(nil), logWarns...), cfg.StartWarnings...)
 	}
 	for _, w := range cfg.ListenWarnings {
 		log.Warn("listen address corrected", "problem", w, "help", "docs/troubleshooting.md")
 	}
 	for _, w := range cfg.DirWarnings {
 		log.Warn("data folder", "problem", w)
+	}
+	for _, w := range cfg.StartWarnings {
+		if !containsString(cfg.ListenWarnings, w) && !containsString(cfg.DirWarnings, w) {
+			log.Warn("startup configuration", "problem", w)
+		}
 	}
 	// A freshly installed binary that keeps failing to come up (crash loop under systemd,
 	// where the watcher dies with the service) restores moorage.prev and execs it here.
@@ -424,17 +432,36 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	}
 
 	var hub *tunnel.Hub
+	var agentLn net.Listener
 	errc := make(chan error, 4)
 	if cfg.AgentListen != "" {
 		ca, err := tunnel.LoadOrCreateCA(filepath.Join(cfg.DataDir, "ca"))
 		if err != nil {
 			return nil, fmt.Errorf("certificate authority: %w", err)
 		}
-		hubName := localName
-		if hubName == "" {
-			hubName, _ = os.Hostname()
+		if ln, err := net.Listen("tcp", cfg.AgentListen); err != nil {
+			msg := config.ListenError("MOORAGE_AGENT_LISTEN", cfg.AgentListen, err).Error() + " – agent pairing disabled, web UI keeps running"
+			log.Warn("agent port unavailable, web UI keeps running", "addr", cfg.AgentListen, "err", err)
+			cfg.StartWarnings = append(cfg.StartWarnings, msg)
+		} else {
+			agentLn = ln
+			hubName := localName
+			if hubName == "" {
+				hubName, _ = os.Hostname()
+			}
+			hub = &tunnel.Hub{CA: ca, St: db, Reg: reg, Log: log, HubName: hubName, PublicURL: cfg.PublicURL, MaintenanceUntil: mon.AllScopeUntil}
 		}
-		hub = &tunnel.Hub{CA: ca, St: db, Reg: reg, Log: log, HubName: hubName, PublicURL: cfg.PublicURL, MaintenanceUntil: mon.AllScopeUntil}
+	}
+
+	var statusLn net.Listener
+	if cfg.WebUI && cfg.StatusListen != "" {
+		if ln, err := net.Listen("tcp", cfg.StatusListen); err != nil {
+			msg := config.ListenError("MOORAGE_STATUS_LISTEN", cfg.StatusListen, err).Error() + " – separate status listener disabled, web UI keeps running"
+			log.Warn("status page listener unavailable, web UI keeps running", "addr", cfg.StatusListen, "err", err)
+			cfg.StartWarnings = append(cfg.StartWarnings, msg)
+		} else {
+			statusLn = ln
+		}
 	}
 
 	apiSrv := api.New(cfg, authSvc, db, reg, hub, mon, log, version)
@@ -456,7 +483,11 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 			}
 			return u
 		}
-		go func() { errc <- hub.Serve(ctx, cfg.AgentListen) }()
+		go func() {
+			if err := hub.ServeListener(ctx, agentLn); err != nil {
+				log.Warn("agent port stopped", "err", err)
+			}
+		}()
 	}
 
 	// A window starting or ending changes status pages and, for "everything" windows,
@@ -505,10 +536,17 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	if cfg.SocketPath != "" {
 		var sockCleanup func()
 		sockLn, sockCleanup, err = listenLocalSocket(cfg.SocketPath)
-		if err != nil {
-			return nil, err
+		switch {
+		case err != nil && cfg.WebUI && cfg.Listen != "":
+			// The web UI still works; only the local CLI is gone, so don't crash-loop over it.
+			log.Warn("local CLI socket unavailable, the web UI keeps running", "err", err)
+			apiSrv.AddStartWarning("Local CLI socket unavailable (web UI keeps running): " + err.Error())
+			err = nil
+		case err != nil:
+			return nil, err // headless: the socket is the only way in
+		default:
+			defer sockCleanup()
 		}
-		defer sockCleanup()
 		if sockLn != nil {
 			sockSrv = &http.Server{
 				Handler:           apiSrv.SocketHandler(),
@@ -546,7 +584,7 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	sysUpd.MarkServing()
 
 	var statusSrv *http.Server
-	if cfg.WebUI && cfg.StatusListen != "" {
+	if statusLn != nil {
 		statusSrv = &http.Server{
 			Addr:              cfg.StatusListen,
 			Handler:           apiSrv.StatusHandler(),
@@ -554,7 +592,9 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 		}
 		go func() {
 			log.Info("status page listener starting", "addr", cfg.StatusListen)
-			errc <- statusSrv.ListenAndServe()
+			if err := statusSrv.Serve(statusLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Warn("status page listener stopped", "err", err)
+			}
 		}()
 	}
 
@@ -620,4 +660,13 @@ func helperHostNetwork(ctx context.Context, eng *engine.Engine) bool {
 		}
 	}
 	return true
+}
+
+func containsString(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
 }

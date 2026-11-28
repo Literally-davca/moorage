@@ -235,6 +235,72 @@ func DeclaredPorts(ctx context.Context, name, compose, env string) []DeclaredPor
 	return out
 }
 
+// HostNetworkPorts returns sorted unique TCP ports declared via expose: or ports: for
+// services running with network_mode: host (M22).
+func HostNetworkPorts(ctx context.Context, name, compose, env string) map[string][]int {
+	vars := map[string]string{}
+	if strings.TrimSpace(env) != "" {
+		if parsed, err := dotenv.UnmarshalBytesWithLookup([]byte(env), nil); err == nil {
+			vars = parsed
+		}
+	}
+	dir := filepath.Join(os.TempDir(), "moorage-ports", name)
+	proj, err := loader.LoadWithContext(ctx, types.ConfigDetails{
+		WorkingDir:  dir,
+		ConfigFiles: []types.ConfigFile{{Filename: filepath.Join(dir, "compose.yaml"), Content: []byte(compose)}},
+		Environment: vars,
+	}, func(o *loader.Options) {
+		o.SetProjectName(name, true)
+		o.SkipResolveEnvironment = true
+		o.SkipInclude = true
+	})
+	if err != nil {
+		return nil
+	}
+	out := map[string][]int{}
+	for _, svc := range proj.ServiceNames() {
+		s := proj.Services[svc]
+		if s.NetworkMode != "host" {
+			continue
+		}
+		seen := map[int]bool{}
+		var ports []int
+		add := func(p int) {
+			if p > 0 && p <= 65535 && !seen[p] {
+				seen[p] = true
+				ports = append(ports, p)
+			}
+		}
+		for _, raw := range s.Expose {
+			base, proto, _ := strings.Cut(strings.TrimSpace(raw), "/")
+			if proto != "" && !strings.EqualFold(proto, "tcp") {
+				continue
+			}
+			lo, hi := publishedRange(base)
+			for p := lo; p > 0 && p <= hi; p++ {
+				add(p)
+			}
+		}
+		for _, p := range s.Ports {
+			if p.Protocol != "" && !strings.EqualFold(p.Protocol, "tcp") {
+				continue
+			}
+			if lo, hi := publishedRange(p.Published); lo > 0 {
+				for port := lo; port <= hi; port++ {
+					add(port)
+				}
+			} else if p.Target > 0 {
+				add(int(p.Target))
+			}
+		}
+		if len(ports) > 0 {
+			sort.Ints(ports)
+			out[svc] = ports
+		}
+	}
+	return out
+}
+
 func publishedRange(published string) (int, int) {
 	lo, hi, isRange := strings.Cut(strings.TrimSpace(published), "-")
 	a, err := strconv.Atoi(lo)

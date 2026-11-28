@@ -94,6 +94,9 @@ type Server struct {
 	// it runs only after StartStatusSnapshot, never in demo mode.
 	snapshot        *snapshot.Publisher
 	snapshotRunning atomic.Bool
+
+	startWarnMu sync.Mutex
+	startWarns  []string
 }
 
 // TerminalLimits allows overriding terminal timeouts and concurrency limits in tests.
@@ -167,7 +170,35 @@ func New(cfg config.Config, a *auth.Service, st *store.Store, reg *host.Registry
 	}
 	s.autoRestart = newAutoRestarter(s)
 	s.initNotifyIdentity()
+	if len(cfg.StartWarnings) > 0 {
+		s.startWarns = append([]string(nil), cfg.StartWarnings...)
+	}
 	return s
+}
+
+// AddStartWarning records a non-fatal startup warning for diagnostics and nav-summary (M22).
+func (s *Server) AddStartWarning(msg string) {
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		return
+	}
+	s.startWarnMu.Lock()
+	defer s.startWarnMu.Unlock()
+	for _, existing := range s.startWarns {
+		if existing == msg {
+			return
+		}
+	}
+	s.startWarns = append(s.startWarns, msg)
+}
+
+func (s *Server) startWarnings() []string {
+	s.startWarnMu.Lock()
+	defer s.startWarnMu.Unlock()
+	if len(s.startWarns) == 0 {
+		return nil
+	}
+	return append([]string(nil), s.startWarns...)
 }
 
 // StartAutoRestart runs the dependency auto-restart watcher in the background.
@@ -1206,18 +1237,28 @@ func (s *Server) listStacks(w http.ResponseWriter, r *http.Request) {
 	proxyOn, _ := s.store.AddonEnabled(ctx, addonProxyLabels)
 	coolifyOn, _ := s.store.AddonEnabled(ctx, addonCoolify)
 	hostIP, altAddrs := s.hostLinkAddresses(ctx, hostID)
+	manual := s.manualLinks(ctx, hostID)
+	tsByLocal, _ := tsLocalPortMap(s.hostTailscaleStatus(ctx, hostID, h))
 	var portByProject map[string][]string
+	var hostNetPortsByProj map[string][]int
 	var ctrs []engine.ContainerInfo
+	var native map[int]bool
 	if cm, isCM := h.(host.ContainerManager); isCM {
 		if fetched, cerr := cm.Containers(ctx); cerr == nil {
 			ctrs = fetched
-			if hostIP != "" {
-				portByProject = map[string][]string{}
-				for _, c := range ctrs {
-					if c.Project != "" && c.State == "running" && len(c.URLs) == 0 {
-						portByProject[c.Project] = append(portByProject[c.Project], c.Ports...)
-					}
+			portByProject = map[string][]string{}
+			hostNetPortsByProj = map[string][]int{}
+			for _, c := range ctrs {
+				if c.Project == "" || c.State != "running" || len(c.URLs) > 0 {
+					continue
 				}
+				portByProject[c.Project] = append(portByProject[c.Project], c.Ports...)
+				if c.HostNetwork && len(c.ExposedPorts) > 0 {
+					hostNetPortsByProj[c.Project] = mergeIntPorts(hostNetPortsByProj[c.Project], c.ExposedPorts)
+				}
+			}
+			if len(hostNetPortsByProj) > 0 && hostIP != "" {
+				native = s.nativeListening(ctx, hostID, h)
 			}
 		}
 	}
@@ -1243,13 +1284,42 @@ func (s *Server) listStacks(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		seenProj[list[i].Name] = true
+		proj := list[i].Name
 		hasExplicit := len(list[i].URLs) > 0
 		if proxyOn && len(list[i].ProxyURLs) > 0 {
 			list[i].URLs = mergeURLs(list[i].URLs, list[i].ProxyURLs, 10)
 		}
-		if !hasExplicit && hostIP != "" && len(portByProject[list[i].Name]) > 0 {
-			list[i].URLs = mergeURLs(list[i].URLs, hostPortURLs(hostIP, portByProject[list[i].Name]), 10)
-			list[i].AltURLs = hostAltURLs(altAddrs, portByProject[list[i].Name])
+		if !hasExplicit {
+			for k, urls := range manual {
+				if strings.HasPrefix(k, proj+"/") {
+					list[i].URLs = mergeURLs(urls, list[i].URLs, 10)
+				}
+			}
+			if hostIP != "" && len(portByProject[proj]) > 0 {
+				list[i].URLs = mergeURLs(list[i].URLs, hostPortURLs(hostIP, portByProject[proj]), 10)
+				list[i].AltURLs = hostAltURLs(altAddrs, portByProject[proj])
+			}
+			if len(tsByLocal) > 0 {
+				for _, raw := range portByProject[proj] {
+					if b, ok := engine.ParsePortString(raw); ok && engine.IsLoopbackIP(b.IP) {
+						for _, e := range tsByLocal[b.Public] {
+							list[i].URLs = mergeURLs(list[i].URLs, []string{e.URL}, 10)
+						}
+					}
+				}
+				for _, p := range hostNetPortsByProj[proj] {
+					for _, e := range tsByLocal[p] {
+						list[i].URLs = mergeURLs(list[i].URLs, []string{e.URL}, 10)
+					}
+				}
+			}
+			if len(list[i].URLs) == 0 && hostIP != "" && len(hostNetPortsByProj[proj]) > 0 {
+				for _, p := range hostNetPortsByProj[proj] {
+					if native[p] {
+						list[i].URLs = mergeURLs(list[i].URLs, []string{portLink(hostIP, p)}, 10)
+					}
+				}
+			}
 		}
 		list[i].ProxyURLs = nil
 		if coolifyOn {

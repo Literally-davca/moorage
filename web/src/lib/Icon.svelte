@@ -28,6 +28,8 @@
   import wand from '@tabler/icons/outline/wand.svg?raw';
   import menu from '@tabler/icons/outline/menu-2.svg?raw';
   import chevronLeft from '@tabler/icons/outline/chevron-left.svg?raw';
+  import chevronRight from '@tabler/icons/outline/chevron-right.svg?raw';
+  import gripVertical from '@tabler/icons/outline/grip-vertical.svg?raw';
   import wrap from '@tabler/icons/outline/text-wrap.svg?raw';
   import history from '@tabler/icons/outline/history.svg?raw';
   import rollback from '@tabler/icons/outline/arrow-back-up.svg?raw';
@@ -76,7 +78,7 @@
   const icons = {
     qr, maximize, minimize, message, home,
     anchor, search, plus, play, stop, refresh, download, trash, lock, dots, x, check, alert, logout, sun, moon,
-    arrowDown, arrowUp, pause, eraser, terminal, server, power, cloudDown, wand, menu, chevronLeft, wrap, history, rollback, selector, copy, plug, pulse, bell, world, clipboardList, tool, hierarchy,
+    arrowDown, arrowUp, pause, eraser, terminal, server, power, cloudDown, wand, menu, chevronLeft, chevronRight, gripVertical, wrap, history, rollback, selector, copy, plug, pulse, bell, world, clipboardList, tool, hierarchy,
     template, eye, eyeOff, external, users, userCircle, key, chevronDown, settings,
     info, zoomIn, zoomOut, fit, columns, logs, shield, clock, filter, link, puzzle, robot, webhook, upload, bolt, calendar, merge, swap, code,
 

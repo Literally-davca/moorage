@@ -7,6 +7,13 @@ export type ExperienceMode = 'beginner' | 'advanced' | 'custom';
 export type ComposeViewMode = 'form' | 'yaml-comments' | 'yaml-clean';
 export type EnvViewMode = 'vars' | 'raw';
 
+export type StackOverviewSectionId = 'attention' | 'services' | 'activity' | 'resources' | 'checks' | 'setup' | 'data' | 'deps';
+export interface StackOverviewLayout {
+  left: StackOverviewSectionId[];
+  right: StackOverviewSectionId[];
+  hidden: StackOverviewSectionId[];
+}
+
 export interface UserPreferences {
   mode: ExperienceMode;
   composeView: ComposeViewMode;
@@ -21,6 +28,8 @@ export interface UserPreferences {
   depsView?: 'compact' | 'detailed';
   /** M21D: stacks on Home as tiles (default) or a list. */
   homeView?: 'list';
+  /** M22: customized Stack Overview layout. */
+  stackOverview?: StackOverviewLayout;
 }
 
 export interface CoolifyNameMeta {
@@ -534,11 +543,23 @@ export interface Container {
   altUrls?: AltUrl[];
   hostNetwork?: boolean;
 }
+export interface ServiceLink {
+  service: string;
+  container?: string;
+  url?: string;
+  alternatives?: AltUrl[];
+  source?: string;
+  reason?: string;
+  note?: string;
+  ports?: string[];
+}
+
 export interface Stack extends StackSummary {
   composeFile?: string;
   compose: string;
   env: string;
   containers: Container[];
+  serviceLinks?: ServiceLink[];
   /** Outcome of the last Apply & restart of Moorage's own stack. */
   selfResult?: {
     at: string;
@@ -783,6 +804,8 @@ export interface NavSummary {
   mcpDrafts?: number;
   /** M21D: one-line state per Settings section (admins only), keyed by the tab id. */
   settings?: Record<string, SectionState>;
+  /** M22: non-fatal startup configuration warnings (admins only). */
+  startWarnings?: string[];
 }
 export interface MoveCheck {
   problems: string[];

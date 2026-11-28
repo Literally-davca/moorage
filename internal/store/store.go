@@ -707,13 +707,13 @@ func Open(dataDir string) (*Store, error) {
 		"?_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open database %s: %w – if the file is corrupted, stop Moorage and restore from a backup (see docs/backups.md)", dbPath, err)
 	}
 	db.SetMaxOpenConns(1) // SQLite: one writer, avoids SQLITE_BUSY
 	s := &Store{db: db}
 	if err := s.migrate(); err != nil {
 		db.Close()
-		return nil, err
+		return nil, fmt.Errorf("open database %s: %w – if the file is corrupted, stop Moorage and restore from a backup (see docs/backups.md)", dbPath, err)
 	}
 	return s, nil
 }

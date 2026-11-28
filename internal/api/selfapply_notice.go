@@ -106,7 +106,7 @@ func (s *Server) selfApplyBlocked(r *http.Request, hostID string, h host.Host, n
 		switch is.Code {
 		case "ports-ignored", "ports-conflict-network":
 			return is.Message + " Moorage would not be reachable after the restart."
-		case "self-port-taken", "self-listen-invalid":
+		case "self-port-taken", "self-listen-invalid", "self-env-invalid":
 			return is.Message
 		}
 	}

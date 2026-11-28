@@ -73,6 +73,15 @@ func (h *Hub) NewJoinToken(ctx context.Context, name string) (string, time.Time,
 
 // Serve listens on addr until ctx ends.
 func (h *Hub) Serve(ctx context.Context, addr string) error {
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		return err
+	}
+	return h.ServeListener(ctx, ln)
+}
+
+// ServeListener serves mTLS agent connections on an already bound listener until ctx ends.
+func (h *Hub) ServeListener(ctx context.Context, ln net.Listener) error {
 	cert, err := h.CA.ServerCertificate()
 	if err != nil {
 		return err
@@ -80,7 +89,6 @@ func (h *Hub) Serve(ctx context.Context, addr string) error {
 	pool := x509.NewCertPool()
 	pool.AddCert(h.CA.Cert)
 	srv := &http.Server{
-		Addr:              addr,
 		Handler:           h.handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ErrorLog:          slog.NewLogLogger(h.Log.Handler(), slog.LevelDebug),
@@ -96,10 +104,6 @@ func (h *Hub) Serve(ctx context.Context, addr string) error {
 		<-ctx.Done()
 		srv.Close()
 	}()
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return err
-	}
 	h.Log.Info("agent port listening", "addr", ln.Addr().String())
 	err = srv.ServeTLS(ln, "", "")
 	if errors.Is(err, http.ErrServerClosed) {

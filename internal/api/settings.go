@@ -426,6 +426,14 @@ func (s *Server) generateMetricsToken(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) buildDiagnostics(ctx context.Context, pubURL string) []diagnosticItem {
 	out := []diagnosticItem{}
+	for i, w := range s.startWarnings() {
+		out = append(out, diagnosticItem{
+			Level:  "warn",
+			ID:     fmt.Sprintf("start_warn_%d", i),
+			Title:  "Startup warning",
+			Detail: w,
+		})
+	}
 	if s.cfg.RestoreFile != "" { // M20K: one-time variable, later starts ignore it
 		var rep RestoreReport
 		b, _ := os.ReadFile(filepath.Join(s.cfg.DataDir, "restored-from.json"))

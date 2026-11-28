@@ -247,10 +247,18 @@ func (e *Engine) Tailscale() (*tsserve.Client, error) {
 	if !e.cfg.TailscaleServe {
 		return nil, tsserve.ErrDisabled
 	}
+	return e.TailscaleClient(), nil
+}
+
+// TailscaleServeEnabled reports whether Moorage may modify Tailscale Serve on this node.
+func (e *Engine) TailscaleServeEnabled() bool { return e.cfg.TailscaleServe }
+
+// TailscaleClient returns the read/write LocalAPI client for this node's tailscaled socket (M22).
+func (e *Engine) TailscaleClient() *tsserve.Client {
 	e.selfMu.Lock()
 	defer e.selfMu.Unlock()
 	if e.ts == nil {
 		e.ts = &tsserve.Client{Socket: e.cfg.TailscaleSocket, DataDir: e.cfg.DataDir}
 	}
-	return e.ts, nil
+	return e.ts
 }

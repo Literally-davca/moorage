@@ -78,6 +78,9 @@ func (e *Engine) AllContainers(ctx context.Context) ([]ContainerInfo, error) {
 				ci.Labels[k] = v
 			}
 		}
+		if ci.HostNetwork && ci.State == "running" {
+			ci.ExposedPorts = e.inspectExposedTCPPorts(ctx, ci.ID, ci.Image)
+		}
 		out = append(out, ci)
 	}
 	sort.Slice(out, func(i, j int) bool {

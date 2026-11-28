@@ -1,0 +1,62 @@
+/* M22 mockups: tokens from .interface-design/system.md (dark "deep water"). Static, mock data only. */
+:root {
+  --deep-water: #0f1a1f; --pier: #16242a; --pier-raised: #1c2d34; --well: #0b1418;
+  --foam: #e8eeee; --mist: #b7c4c6; --haze: #7d8f93; --murk: #5e7074;
+  --rope: rgba(232, 238, 238, .06); --rope-strong: rgba(232, 238, 238, .10); --rope-stronger: rgba(232, 238, 238, .14);
+  --buoy: #ff7a45; --buoy-ink: #2a1206; --buoy-wash: rgba(255, 122, 69, .12); --buoy-text: #ff9a6e;
+  --afloat: #4cc38a; --adrift: #f2555a; --adrift-text: #ff8a8e; --adrift-wash: rgba(242, 85, 90, .15);
+  --signal: #f5c451; --signal-wash: rgba(245, 196, 81, .14); --info: #4da3ff; --info-text: #8cc4ff; --info-wash: rgba(77, 163, 255, .16);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep-water); color: var(--foam); font: 14px/1.5 "Onest", system-ui, sans-serif; }
+a { color: var(--buoy-text); text-decoration: none; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.meta { color: var(--haze); font-size: 12px; }
+h1 { font-size: 22px; margin: 0; } h2 { font-size: 15px; margin: 0; } h3 { font-size: 12px; margin: 0; color: var(--haze); font-weight: 500; text-transform: uppercase; letter-spacing: .05em; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.up { background: var(--afloat); } .deg { background: var(--signal); } .down { background: var(--adrift); } .off { background: var(--haze); }
+.card { background: var(--pier); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: inset 0 0 0 1px var(--rope); }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.between { justify-content: space-between; }
+.grow { flex: 1; }
+.btn { background: var(--pier-raised); color: var(--foam); border: 0; box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.btn.sm { padding: 3px 9px; font-size: 12px; }
+.btn.primary { background: var(--buoy); color: var(--buoy-ink); box-shadow: none; font-weight: 600; }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--mist); }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); white-space: nowrap; }
+.pill.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); } .pill.deg { background: var(--signal-wash); color: var(--signal); }
+.pill.down { background: var(--adrift-wash); color: var(--adrift-text); } .pill.info { background: var(--info-wash); color: var(--info-text); }
+.kbd { font-size: 11px; color: var(--murk); border: 1px solid var(--rope-stronger); border-radius: 4px; padding: 0 5px; }
+.ann { font-size: 11px; color: var(--buoy-text); margin: 0 0 4px; }
+.note { font-size: 12px; color: var(--haze); border-left: 2px solid var(--buoy); padding: 6px 10px; background: var(--buoy-wash); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+
+/* shell: top bar with pages, collapsible stack panel on the left */
+.topnav { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 6px; padding: 8px 14px; background: var(--pier); border-bottom: 1px solid var(--rope-strong); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-right: 14px; color: var(--foam); }
+.brand i { width: 24px; height: 24px; border-radius: 7px; background: var(--buoy); display: inline-block; }
+.topnav .pg { display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.topnav .pg.on { background: var(--buoy-wash); color: var(--foam); }
+.cnt { font-size: 11px; padding: 0 7px; border-radius: 999px; background: var(--info-wash); color: var(--info-text); }
+.cnt.red { background: var(--adrift-wash); color: var(--adrift-text); }
+.icon { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-sm); color: var(--mist); background: transparent; border: 0; cursor: pointer; font-size: 15px; }
+.icon:hover, .pg:hover { background: var(--pier-raised); }
+.body { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-height: calc(100vh - 49px); transition: grid-template-columns .15s; }
+.body.collapsed { grid-template-columns: 52px minmax(0, 1fr); }
+.side { background: var(--pier); border-right: 1px solid var(--rope); padding: 10px 8px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
+.hostbtn { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--r-sm); background: var(--pier-raised); color: var(--foam); }
+.search { display: flex; align-items: center; gap: 8px; background: var(--well); border-radius: var(--r-sm); padding: 7px 10px; color: var(--haze); }
+.stk { display: flex; align-items: center; gap: 9px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); white-space: nowrap; }
+.stk.on { background: var(--buoy-wash); color: var(--foam); }
+.stk .ini { display: none; width: 22px; height: 22px; border-radius: 6px; background: var(--pier-raised); font-size: 11px; place-items: center; color: var(--mist); position: relative; }
+.stk .ini .dot { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; box-shadow: 0 0 0 2px var(--pier); }
+.collapsed .side .lbl, .collapsed .side .search span, .collapsed .side .hostbtn span:not(.dot), .collapsed .side .foot { display: none; }
+.collapsed .side .stk > .dot { display: none; }
+.collapsed .side .stk .ini { display: grid; }
+.collapsed .side .stk, .collapsed .side .hostbtn, .collapsed .side .search { justify-content: center; padding: 7px 0; }
+.side .foot { margin-top: auto; padding: 6px 10px; }
+.main { padding: 18px 24px; display: grid; gap: 14px; align-content: start; max-width: 1280px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rope-strong); }
+.tabs a { padding: 8px 12px; color: var(--mist); border-bottom: 2px solid transparent; }
+.tabs a.on { color: var(--foam); border-color: var(--buoy); }
+@media (max-width: 900px) { .topnav .pg span.t { display: none; } }

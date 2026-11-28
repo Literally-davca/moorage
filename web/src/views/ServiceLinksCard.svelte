@@ -216,7 +216,7 @@
             </a>
             <div class="svc-urls">
               {#each r.links.filter((l) => l.url) as l (l.service + l.url)}
-                <a class="svc-url" href={l.url} target="_blank" rel="noopener noreferrer" title={`${l.service} · ${l.url} (${l.source === 'manual' ? 'set in Moorage' : l.source})`}>
+                <a class="svc-url" href={l.url} target="_blank" rel="noopener noreferrer" title={`${l.service} · ${l.url} (${l.source === 'manual' ? 'set in Moorage' : l.source === 'tailscale' ? 'Tailscale Serve' : l.source})`}>
                   <Icon name="external" /> <span>{shortUrl(l.url ?? '')}</span>
                 </a>
                 <QrLink url={l.url ?? ''} />
@@ -255,7 +255,7 @@
               </a>
               <span class="meta">{m.l.note}</span>
               {#if isAdmin() && !m.r.self}
-                <button type="button" class="btn btn-sm" onclick={() => openFix(m.r.stack, m.l)}>{m.l.reason === 'loopback' && m.r.managed ? 'Fix' : 'Set link'}</button>
+                <button type="button" class="btn btn-sm" onclick={() => openFix(m.r.stack, m.l)}>{m.l.reason === 'loopback' && m.r.managed && (m.l.ports?.length ?? 0) > 0 ? 'Fix' : 'Set link'}</button>
               {/if}
             </li>
           {/each}
@@ -265,7 +265,7 @@
     {#if fixing}
       <div class="fix card-inset" role="dialog" aria-label="Fix the link of {fixing.l.service}">
         <strong>{fixing.stack} · {fixing.l.service}</strong>
-        {#if fixing.l.reason === 'loopback' && rows?.find((r) => r.stack === fixing?.stack)?.managed}
+        {#if fixing.l.reason === 'loopback' && rows?.find((r) => r.stack === fixing?.stack)?.managed && (fixing.l.ports?.length ?? 0) > 0}
           <div class="acts">
             <button type="button" class="btn btn-sm" onclick={() => previewFix('vpn')} disabled={busy}>Publish on Tailscale / VPN address</button>
             <button type="button" class="btn btn-sm" onclick={() => previewFix('all')} disabled={busy}>Publish on all addresses</button>

@@ -95,3 +95,22 @@ func TestParseListen(t *testing.T) {
 		}
 	}
 }
+
+func TestSelfEnvCheck(t *testing.T) {
+	compose := `services:
+  moorage:
+    image: ghcr.io/literally-davca/moorage:0.1.7
+    environment:
+      MOORAGE_LISTEN: ":5080"
+      MOORAGE_UPDATE_CHANNEL: "beta"
+      MOORAGE_METRICS_TOKEN: "short"
+      MOORAGE_WEB_UI: "maybe"
+`
+	got := selfCodes(t, compose, "", Options{Name: "moorage", Self: &SelfLint{Service: "moorage"}})
+	if is, ok := got["self-env-invalid"]; !ok || is.Severity != DeployError || !strings.Contains(is.Message, "MOORAGE_WEB_UI") {
+		t.Fatalf("want self-env-invalid for MOORAGE_WEB_UI, got %+v", got)
+	}
+	if is, ok := got["self-env-warning"]; !ok || is.Severity != Warning {
+		t.Fatalf("want self-env-warning for non-essential vars, got %+v", got)
+	}
+}

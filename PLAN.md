@@ -1747,3 +1747,49 @@ Všechny body naprogramované najednou místo po vlnách (uživatel), `check.sh`
 - M21E: Caddy pro DNS-01 potřebuje image s modulem Cloudflare (běžný `caddy-docker-proxy` ho nemá). Vybrat udržovaný image, nebo DNS-01 u Caddy zatím nenabízet a doporučit Traefik. Rozhodne se ve vlně B podle dostupných image.
 - M21D: Které změny rozložení UI se udělají, rozhodne uživatel po průzkumu.
 - ~~Apply & restart na Pi: smyčka `listen :5080: bind: address already in use`~~ → příčina zjištěna, viz M21L.
+
+## M22 – Odolný start v Dockeru, odkazy služeb a přepracované rozložení UI (implementováno 2026-11-28, necommitnuto)
+
+Cíl: drobnost v env nebo ve volume nesmí poslat Moorage do smyčky restartů; problém je vidět v UI, ne jen v `docker logs`.
+
+### Zjištění (matice 36 případů, Docker 29 ve WSL, image s aktuální binárkou)
+- Spadne do smyčky: bool `yes`, mezera na konci, uvozovky (`docker --env-file`), CRLF z Windows (`true\r`); PUID s uvozovkami; PUID bez PGID; krátký `MOORAGE_METRICS_TOKEN`; `MOORAGE_UPDATE_CHANNEL=beta`; `MOORAGE_TRUSTED_PROXIES` bez hlavičky nebo s hostname; `MOORAGE_PROXY_DEFAULT_ROLE=admin`; obsazený port agentů nebo status stránek; soubor místo `/data/ca`; poškozená `moorage.db` („file is not a database (26)“); chybějící restore soubor/heslo; `--user 1000` bez práv na `/opt`.
+- Potichu bez webu: compose `MOORAGE_LISTEN: ${MOORAGE_LISTEN}` bez hodnoty v `.env` přepíše `:5080` z image prázdným řetězcem → headless, log nic neříká.
+- Už v pořádku: holý port, chybějící Docker socket, OIDC chyby (jen vypnou SSO), složka/soubor na `moorage.sock` (oprava z 2026-11-28), chybějící extra složka stacků, `templates` jako soubor.
+
+### Rozhodnutí
+- **[U] Prázdné `MOORAGE_LISTEN`** (nastavené, ale prázdné) = web na `:5080` + varování; bez webu jen `off` nebo `MOORAGE_WEB_UI=false`. Kolize s M16B (nenastavený LISTEN = headless u nativní binárky): nenastavený zůstává headless, mění se jen prázdná hodnota.
+- **[U] Nepodstatná nastavení varují místo pádu** a varování se ukáže v UI (Home → Needs attention, Settings) i v logu: metrics token (endpoint vypnut), update channel (stable), forward-auth (vypnut, jako dnes OIDC), PUID/PGID (ignorovány oba), port status stránek a agentů (ta část nejede, web ano).
+- **[A] Tolerantní čtení hodnot:** ořez mezer, `\r` a obklopujících uvozovek u všech `MOORAGE_*`; bool bere i `yes/no/on/off`. Bezpečné: dnes tyto hodnoty jen shodí start.
+- **[A] Fatální zůstává:** poškozená DB (lepší text: cesta + rada obnovit zálohu), CA, `MOORAGE_RESTORE_*` (prázdný Moorage by nabídl Setup komukoli), nezapisovatelná datová složka a složka stacků, headless bez soketu.
+- **[A] Apply & restart vlastního stacku** ověří nové `MOORAGE_*` stejnou funkcí jako start a chybu ukáže před restartem (dnes kontroluje jen porty).
+
+### Technicky
+- `config.FromEnv` čte přes funkci `get(key)`; nový `config.Check(env map)` vrací chyby i varování → volá ho start i lint vlastního stacku.
+- `Config.StartWarnings []string` → `nav-summary` (admin) a karta Needs attention; log `WARN` jako dnes.
+- Listener agentů a status stránek: chyba → varování místo `errc`.
+- Test: tabulkový test `config` na případy z matice; skript matice do `scripts/dev/` není (potřebuje Docker), výsledky výše.
+
+
+### UI (doplněno 2026-11-28, mockupy `design/m22/`, čeká na schválení)
+- **[U] Stránky do horní lišty:** Home, Logs, Monitoring, Dependencies, Image updates, Settings jsou v horní liště (vrací se horní navigace z M21D), vpravo New stack, hledání, asistent a účet. Prázdná lišta zmizí. Kolize s M21D (dřív horní taby přetékaly): pod 900 px jen ikony s tooltipem.
+- **[U] Levý panel jen host + stacky, sklopný do tlačítek:** ⟨ sbalí na 52 px pruh (iniciály stacku s tečkou stavu, jméno v tooltipu); stav si pamatuje prohlížeč (`localStorage`, každé zařízení má jinou šířku). Mobil: panel jako dnes vysouvací.
+- **[U] Overview stacku** (`design/m22/stack-overview.html`): výchozí rozložení vlevo Needs attention, Services, Recent activity (posledních 5 záznamů); vpravo Resources, Checks, Setup. Data a Dependencies jsou v nabídce, ve výchozím stavu skryté. `[A]` Overview je první tab, Logbook jen historie, tab Containers zanikne (jeho obsah je sekce Services); Needs attention se ukáže jen při problému, ať je kdekoli.
+- **[U] Vlastní rozložení Overview:** tlačítko Customize → přetahování sekcí za titulek v rámci sloupce, mezi sloupci a do řádku Hidden (a zpět); Reset to default; Done. `[A]` Platí pro uživatele a pro všechny stacky stejně, uloží se do `UserPreferences.StackOverview` (`{left: [...], right: [...]}`, neznámé a zdvojené ID se při načtení zahodí, nové sekce budoucích verzí se objeví ve výchozím místě), takže je stejné na všech zařízeních; viewer si ho může upravit také (jen jeho vzhled). Klávesnice a dotyk: šipky ↑ ↓ ← → a ✕ na každé sekci dělají totéž co přetažení. Úzká obrazovka: jeden sloupec, levý nad pravým. Demo: rozložení jen v prohlížeči, neukládá se.
+- **[U] Karta Services na Home zůstává**; chybí v ní odkazy kvůli chybám níže.
+- **Opraveno hned:** zvýraznění řádku na Home přetékalo vlevo přes okraj karty (`.row-link` měl `margin: 0 -12px` při `width: 100%`, `.rows` přebíjelo padding `.list`).
+
+### Odkazy na služby (proč chybí)
+- **Chyba M19F:** u `network_mode: host` se odkaz nikdy nenajde: `DeclaredPorts` služby v host módu přeskakuje a `EXPOSE` z image se nečte, přestože to plán M19F slibuje. Oprava: kandidáti = `EXPOSE` image + compose `expose:`/`ports:` + vlastní port Moorage; odkaz, když host na portu opravdu naslouchá (Moorage v host/nativním módu vidí `/proc/net`). `[A]`
+- **Tailscale Serve:** služby publikované jen na `127.0.0.1` (beszel, dockge, homepage, uptime-kuma) jsou z prohlížeče dostupné nejspíš přes `tailscale serve` na tailnet adrese. Moorage čte serve-config jen pro správu svých položek a TCP položky nečte vůbec. Oprava: z namountovaného `tailscaled.sock` číst Web i TCP položky; cíl `127.0.0.1:P`/`localhost:P` → odkaz `https://<magicdns>:port` (Web) nebo `http://<tailnet IP>:port` (TCP), zdroj „Tailscale Serve“. Jen čtení, i bez `MOORAGE_TAILSCALE_SERVE`. `[A]`
+- **Kolize:** tlačítko **Fix** u „only on 127.0.0.1“ přepíše bind na všechny adresy; když port forwarduje Tailscale Serve, služba by spadla na „address already in use“ (stejně jako Moorage na 5080). Fix se u takové služby skryje. `[A]`
+- Ověřit u uživatele: `tailscale serve status` na Pi (předpoklad, že jde o Serve).
+### Mimo rozsah
+- Nouzový „safe mode“ web, když start selže fatálně (riziko vystavení Setupu).
+- Nový setup token při každém restartu ve smyčce (kosmetika).
+
+### Stav implementace (2026-11-28)
+Implementovány všechny tři části M22:
+- **Odolný start a `config.Check`:** tolerantní čtení `MOORAGE_*` (ořez mezer, `\r`, uvozovek; bool `yes/no/on/off`), prázdné nastavené `MOORAGE_LISTEN` = `:5080` s varováním (nenastavené dál headless), nepodstatné volby (`MOORAGE_METRICS_TOKEN`, `MOORAGE_UPDATE_CHANNEL`, `MOORAGE_PUID`/`PGID`, `MOORAGE_TRUSTED_PROXIES`/forward-auth, `MOORAGE_AGENT_LISTEN`, `MOORAGE_STATUS_LISTEN`, `MOORAGE_WATCHDOG_LISTEN`, `MOORAGE_SOCKET`) jen varují do logu, `nav-summary` (`startWarnings`) a Diagnostics (Settings → General) + Home → Needs attention. `store.Open` přidává cestu DB a odkaz na obnovu zálohy. `lint.Lint` vlastního stacku kontroluje `MOORAGE_*` přes `config.Check` před Apply & restart.
+- **Odkazy na služby:** `network_mode: host` čte `ExposedPorts` z inspectu kontejneru/image i compose `expose:`/`ports:` a páruje s naslouchajícími porty hostu (`nativeListening`); `tsserve.Status` čte Web (HTTPS/HTTP) i TCP forward položky ze socketu `tailscaled.sock` i bez zapnutého `MOORAGE_TAILSCALE_SERVE`; odkazy na `127.0.0.1` se doplní a Fix se skryje pro porty držené Tailscale Serve.
+- **UI (Shell + Stack Overview):** horní lišta se 6 hlavními stránkami (pod 900 px jen ikony), sklopný levý panel host + stacky (`localStorage`), nový `StackOverview.svelte` jako výchozí první záložka stacku se 2 sloupci, režimem Customize (drag-and-drop, klávesnice/dotyk, řádek Hidden, Reset to default, uložení do `UserPreferences.StackOverview`, v demu jen v prohlížeči), Logbook samostatně, záložka Containers zrušena.

@@ -1,17 +1,15 @@
 <script lang="ts">
   import { dismiss } from '../lib/dismiss';
-  import ProblemsCard from './ProblemsCard.svelte';
   import SnapshotsPanel from './SnapshotsPanel.svelte';
+  import StackOverview from './StackOverview.svelte';
   import {
     api,
-    formatBytes,
     statusLabel,
     type Anchor,
     type AutoRollback,
     type Check,
     type ImageCheckRow,
     type ImagePolicy,
-    type ImageStatus,
     type ImageUpdate,
     type NodeUpdateStatus,
     type Op,
@@ -35,14 +33,11 @@
   import TerminalPanel from './TerminalPanel.svelte';
   import HistoryView from './HistoryView.svelte';
   import StackDeps from './StackDeps.svelte';
-  import Strip from '../lib/Strip.svelte';
-  import MetricChart from '../lib/MetricChart.svelte';
   import GitPanel from './GitPanel.svelte';
   import MovePanel from './MovePanel.svelte';
   let moveOpen = $state(false); // M21K
   // M21G: compose comes from Git, so the editor is read-only (.env stays editable)
   let gitLinked = $state(false);
-  import { checkStatusLabel, pct } from '../lib/checks';
   import { untilText } from '../lib/maintenance';
   import type { ActiveMaintenance, DeployStrategy, LintIssue, LintResult } from '../lib/api';
   import { untrack } from 'svelte';
@@ -71,12 +66,13 @@
       /* ignore */
     }
   }
-  // A link to the timeline (#/h/<host>/stacks/<name>/history?at=…) opens the History tab.
+  // A link to the timeline (#/h/<host>/stacks/<name>/history?at=…) opens the Logbook tab.
   const routeTab = $derived(app.route.page === 'stack' ? app.route.tab : undefined);
   const routeAt = $derived(app.route.page === 'stack' ? app.route.at : undefined);
-  // M21D (stack D, "Logbook first"): the Logbook opens by default; stacks without one
-  // (not managed by Moorage) fall back to Containers once loaded.
-  let tab = $state<'overview' | 'compose' | 'logs' | 'deps' | 'history' | 'snapshots' | 'files'>('history');
+  // M22: Overview is the default first tab; deep-links to /history open Logbook.
+  let tab = $state<'overview' | 'compose' | 'logs' | 'deps' | 'history' | 'snapshots' | 'files'>('overview');
+  let editingOverview = $state(false);
+  let overviewRef = $state<{ resetLayout: () => void; saveAndClose: () => Promise<void> } | null>(null);
   $effect(() => {
     // primitives only: the effect re-runs when the link changes, never on a poll
     if (routeTab === 'history' || routeAt) untrack(() => (tab = 'history'));
@@ -263,9 +259,6 @@
       selfNode = null;
     }
   }
-  const selfPendingImage = $derived(
-    !!imgInfo?.services.some((s) => s.status === 'update-available' || s.status === 'pulled-not-applied'),
-  );
   async function updateMoorage() {
     if (!selfNode) return;
     updatingSelf = true;
@@ -357,54 +350,6 @@
     }
   }
 
-  function imgStatusLabel(s: ImageCheckRow): string {
-    switch (s.status) {
-      case 'up-to-date':
-        return 'Up to date';
-      case 'update-available':
-        return 'Update available';
-      case 'pulled-not-applied':
-        return 'Pulled, not applied';
-      case 'pinned':
-        return 'Pinned digest';
-      case 'built':
-        return 'Built locally';
-      case 'local-only':
-        return 'Local image only';
-      case 'unsupported':
-        return s.error || 'Update the agent to check images';
-      case 'unreachable':
-        return s.error ? `Unreachable (${s.error})` : 'Unreachable';
-      default:
-        return s.status || 'Not checked';
-    }
-  }
-
-  function imgBadgeClass(st: ImageStatus): string {
-    switch (st) {
-      case 'up-to-date':
-        return 'ok';
-      case 'update-available':
-      case 'pulled-not-applied':
-        return 'warn';
-      case 'unreachable':
-      case 'unsupported':
-        return 'bad';
-      default:
-        return 'neutral';
-    }
-  }
-
-  // Services whose image changed; an update lists every service of the stack.
-  function changedServices(u: ImageUpdate) {
-    return (u.services ?? []).filter((s) => (s.oldDigest || s.oldId) !== (s.newDigest || s.newId));
-  }
-
-  function shortDigest(d?: string): string {
-    if (!d) return '';
-    return d.replace(/^sha256:/, '').slice(0, 7);
-  }
-
   function shortUrlLabel(raw: string): string {
     try {
       const u = new URL(raw);
@@ -424,7 +369,7 @@
     const t = setInterval(() => {
       if (document.hidden) return;
       load();
-      if (tab === 'overview' || tab === 'history') loadStats();
+      if (tab === 'overview') loadStats();
       if (++n % 3 === 0) {
         loadHealth();
         loadImages();
@@ -629,13 +574,6 @@
     } finally {
       movingAddons = false;
     }
-  }
-
-  function since(unix: number): string {
-    const s = Math.max(0, Date.now() / 1000 - unix);
-    if (s < 3600) return `${Math.round(s / 60)} min`;
-    if (s < 86400) return `${Math.round(s / 3600)} h`;
-    return `${Math.round(s / 86400)} d`;
   }
 </script>
 
@@ -929,22 +867,34 @@
       {/if}
 
       <div class="tabs" role="tablist">
+        <button class="tab" role="tab" aria-selected={tab === 'overview'} onclick={() => (tab = 'overview')}>Overview</button>
         {#if stack.managed || isCoolify}
-          <button class="tab" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>Logbook</button>
+          <button class="tab" role="tab" aria-selected={tab === 'history'} onclick={() => { editingOverview = false; tab = 'history'; }}>Logbook</button>
         {/if}
-        <button class="tab" role="tab" aria-selected={tab === 'overview'} onclick={() => (tab = 'overview')}>Containers</button>
         {#if stack.managed || isCoolify}
-          <button class="tab" role="tab" aria-selected={tab === 'compose'} onclick={() => { tab = 'compose'; if (isCoolify) void loadCoolifyEnvs(); }}>
+          <button class="tab" role="tab" aria-selected={tab === 'compose'} onclick={() => { editingOverview = false; tab = 'compose'; if (isCoolify) void loadCoolifyEnvs(); }}>
             {isCoolify ? 'Variables & Compose' : 'Compose'}{#if dirty}<span class="unsaved" title="Unsaved changes"></span>{/if}
           </button>
         {/if}
-        <button class="tab" role="tab" aria-selected={tab === 'logs'} onclick={() => (tab = 'logs')}>Logs</button>
-        <button class="tab" role="tab" aria-selected={tab === 'deps'} onclick={() => (tab = 'deps')}>Dependencies</button>
-        {#if stack.managed && !stack.self}
-          <button class="tab" role="tab" aria-selected={tab === 'snapshots'} onclick={() => (tab = 'snapshots')}>Snapshots</button>
-        {/if}
+        <button class="tab" role="tab" aria-selected={tab === 'logs'} onclick={() => { editingOverview = false; tab = 'logs'; }}>Logs</button>
         {#if stack.managed && isAdmin()}
-          <button class="tab" role="tab" aria-selected={tab === 'files'} onclick={() => (tab = 'files')}>Files</button>
+          <button class="tab" role="tab" aria-selected={tab === 'files'} onclick={() => { editingOverview = false; tab = 'files'; }}>Files</button>
+        {/if}
+        <button class="tab" role="tab" aria-selected={tab === 'deps'} onclick={() => { editingOverview = false; tab = 'deps'; }}>Dependencies</button>
+        {#if stack.managed && !stack.self}
+          <button class="tab" role="tab" aria-selected={tab === 'snapshots'} onclick={() => { editingOverview = false; tab = 'snapshots'; }}>Snapshots</button>
+        {/if}
+        {#if tab === 'overview'}
+          <span class="tab-right">
+            {#if editingOverview}
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => overviewRef?.resetLayout()}>Reset to default</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick={() => void overviewRef?.saveAndClose()}>Done</button>
+            {:else}
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => (editingOverview = true)}>
+                <Icon name="settings" /> Customize
+              </button>
+            {/if}
+          </span>
         {/if}
       </div>
     </section>
@@ -972,293 +922,40 @@
       {/key}
     {/if}
 
-    {#if tab === 'overview' && stack.managed && health}
-      <section class="card health" aria-label="Checks of this stack">
-        {#if health.checks.length}
-          {#each health.checks as c (c.id)}
-            <a class="hrow" href={'#/checks/' + c.id}>
-              <span class="dot {c.state.status}" title={checkStatusLabel[c.state.status]}></span>
-              <span class="hname">{c.name}</span>
-              <span class="hstrip"><Strip ticks={c.ticks} anchors={health.anchors} /></span>
-              <span class="hup num">{pct(c.uptime24h)}</span>
-            </a>
-          {/each}
-        {:else if editable}
-          <p class="meta hempty">
-            No check watches this stack yet.
-            <a href={`#/checks/new?host=${encodeURIComponent(app.host)}&stack=${encodeURIComponent(stack.name)}`}>Add a check</a>
-            to get alerts with its last log lines when it goes down.
-          </p>
-        {/if}
-      </section>
-    {/if}
-
     {#if tab === 'overview'}
-      {#if stack.containers.length > 0}
-        <ProblemsCard {name} compose={savedCompose} env={savedEnv} editable={editable && !stack.self} onTab={(t) => (tab = t)} onSaved={() => load()} onCount={(c) => (problemCounts = c)} />
-      {/if}
-      <section class="card">
-        {#if stack.containers.length === 0}
-          <div class="empty">
-            <p class="section-title">Not deployed</p>
-            <p class="meta">{editable ? 'This stack has no containers yet. Deploy it to start them.' : 'This stack has no containers yet.'}</p>
-          </div>
-        {:else}
-          <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Container</th>
-                <th>State</th>
-                <th class="r">CPU</th>
-                <th class="r">Memory</th>
-                <th>Ports</th>
-                {#if isAdmin()}<th class="r"></th>{/if}
-              </tr>
-            </thead>
-            <tbody>
-              {#each stack.containers as c (c.id)}
-                {@const st = stats[c.id]}
-                <tr>
-                  <td>
-                    <div class="cname">{c.service || c.name}{#if problemCounts[c.name]}<span class="badge down pbadge">{problemCounts[c.name]} {problemCounts[c.name] === 1 ? 'problem' : 'problems'}</span>{/if}</div>
-                    <div class="meta mono img" title={c.image}>{c.image}</div>
-                    {#if c.urls?.length}
-                      <div class="curls" class:muted={c.state !== 'running'}>
-                        {#each c.urls as u (u)}
-                          <a class="curl" href={u} target="_blank" rel="noopener noreferrer" title={u}>
-                            <Icon name="external" />
-                            <span>{shortUrlLabel(u)}</span>
-                          </a>
-                        {/each}
-                        <AltUrls urls={c.altUrls} compact />
-                      </div>
-                    {/if}
-                  </td>
-                  <td>
-                    <span class="state">
-                      <span class="dot {c.state === 'running' ? (c.health === 'unhealthy' ? 'degraded' : 'up') : c.exitCode ? 'down' : ''}"></span>
-                      <span>{c.status}</span>
-                    </span>
-                    {#if c.health && c.health !== 'none'}<div class="meta">{c.health}</div>{/if}
-                  </td>
-                  <td class="r mono">
-                    {#if st?.cpuNote}<span title={st.cpuNote} aria-label="CPU not reported: {st.cpuNote}">–</span>{:else}{st ? st.cpu.toFixed(1) + '%' : '–'}{/if}
-                  </td>
-                  <td class="r mono">
-                    {#if st?.memNote}<span title={st.memNote} aria-label="Memory not reported: {st.memNote}">–</span>
-                    {:else if st}{formatBytes(st.memUsed)}{#if st.memLimit}<span class="lim"> / {formatBytes(st.memLimit)}</span>{/if}
-                    {:else}–{/if}
-                  </td>
-                  <td class="mono ports">{c.ports?.join(', ') || '–'}</td>
-                  {#if isAdmin()}
-                    <td class="r">
-                      {#if c.state === 'running'}
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          disabled={!canTerminal}
-                          title={canTerminal ? 'Open container shell' : terminalHint}
-                          onclick={() =>
-                            (activeTerm = {
-                              containerId: c.id,
-                              containerName: c.name || c.id,
-                              service: c.service || c.name,
-                            })}
-                        >
-                          <Icon name={canTerminal ? 'terminal' : 'lock'} /> Terminal
-                        </button>
-                      {/if}
-                    </td>
-                  {/if}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-          </div>
-          {#if statNote}<p class="meta foot">– {statNote}</p>{/if}
-          <p class="meta foot">Created {since(Math.min(...stack.containers.map((c) => c.created)))} ago · refreshes every 5 s</p>
-        {/if}
-      </section>
-
-      {#if imgInfo}
-        <section class="card card-pad images-card" aria-label="Images">
-          <div class="img-head">
-            <div class="img-title-row">
-              <span class="section-title">Images</span>
-              {#if imgInfo.checkedAt && !imgInfo.checkedAt.startsWith('0001-')}
-                <span class="meta">Checked {new Date(imgInfo.checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-              {/if}
-            </div>
-
-            <div class="img-controls">
-              {#if isAdmin()}
-                <div class="seg" role="group" aria-label="Image update policy">
-                  <button type="button" class:active={imgInfo.policy === 'off'} onclick={() => setImgPolicy('off')}>Off</button>
-                  <button type="button" class:active={imgInfo.policy === 'notify'} onclick={() => setImgPolicy('notify')}>Notify</button>
-                  <button
-                    type="button"
-                    class:active={imgInfo.policy === 'auto'}
-                    disabled={Boolean(imgInfo.autoReason)}
-                    title={imgInfo.autoReason || 'Auto-apply same-tag digest updates inside the apply window'}
-                    onclick={() => setImgPolicy('auto')}
-                  >Auto</button>
-                </div>
-                <button
-                  type="button"
-                  class="btn"
-                  onclick={checkImagesNow}
-                  disabled={checkingImgs}
-                  aria-busy={checkingImgs}
-                >
-                  <Icon name="refresh" /> {checkingImgs ? 'Checking…' : 'Check now'}
-                </button>
-                {#if stack.self}
-                  {#if selfNode?.updateAvailable && selfNode.selfUpdate && selfNode.canUpdate}
-                    <button
-                      type="button"
-                      class="btn btn-primary"
-                      onclick={() =>
-                        maybeConfirm(
-                          `Update Moorage to ${selfNode?.latest}?`,
-                          'Update Moorage',
-                          'Installs the signed release through Moorage updates. Moorage restarts and rolls back if the new version does not come up.',
-                          updateMoorage,
-                        )}
-                      disabled={updatingSelf || stack.busy}
-                      aria-busy={updatingSelf}
-                    >
-                      <Icon name="cloudDown" /> {updatingSelf ? 'Starting…' : `Update Moorage to ${selfNode.latest}`}
-                    </button>
-                  {/if}
-                {:else if editable}
-                  <button
-                    type="button"
-                    class="btn"
-                    onclick={updateImagesNow}
-                    disabled={updatingImgs || stack.busy}
-                    aria-busy={updatingImgs}
-                  >
-                    <Icon name="cloudDown" /> {updatingImgs ? 'Updating…' : 'Update now'}
-                  </button>
-                {/if}
-              {:else}
-                <span class="img-badge neutral">Policy: {imgInfo.policy}</span>
-              {/if}
-            </div>
-          </div>
-          {#if stack.self && isAdmin() && selfPendingImage}
-            <p class="meta self-update-note">
-              {#if selfNode && !selfNode.selfUpdate}
-                <Icon name="lock" /> <strong>Manual updates only</strong> on this host (MOORAGE_SELF_UPDATE=false). Update it on the
-                host: <code>docker compose pull && docker compose up -d</code>
-              {:else if selfNode?.updateAvailable}
-                Moorage {selfNode.latest} is available. It installs through
-                <a href="#/settings/hosts">Moorage updates</a> (signed release, automatic rollback).
-              {:else}
-                This image isn't a newer Moorage release (own build, fork or another registry). Change the tag in compose.yaml and use
-                <strong>Apply & restart</strong>.
-              {/if}
-            </p>
-          {/if}
-
-          {#if imgMsg}
-            <div class="img-msg {imgMsg.ok ? 'ok' : 'bad'}" role="status">
-              <Icon name={imgMsg.ok ? 'check' : 'alert'} />
-              <span>{imgMsg.text}</span>
-            </div>
-          {/if}
-
-          {#if imgInfo.services.length === 0}
-            <p class="meta">Click <strong>Check now</strong> to inspect local and remote digests and version tags.</p>
-          {:else}
-            <div class="img-list">
-              {#each imgInfo.services as svc (svc.service)}
-                <div class="img-row">
-                  <div class="img-ident">
-                    <span class="svc-name mono">{svc.service}</span>
-                    <span class="svc-ref mono">{svc.ref || '—'}</span>
-                  </div>
-                  <div class="img-badges">
-                    <span class="img-badge {imgBadgeClass(svc.status)}">{imgStatusLabel(svc)}</span>
-                    {#if svc.localDigest || svc.remoteDigest}
-                      <span class="meta mono">
-                        {#if svc.localDigest && svc.remoteDigest && svc.localDigest !== svc.remoteDigest}
-                          {shortDigest(svc.localDigest)} → {shortDigest(svc.remoteDigest)}
-                        {:else}
-                          {shortDigest(svc.remoteDigest || svc.localDigest)}
-                        {/if}
-                      </span>
-                    {/if}
-                    {#if svc.newerTag}
-                      {#if editable}
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          disabled={changingTag !== '' || stack.busy}
-                          onclick={() => changeTagTo(svc, svc.newerTag!)}
-                        >
-                          Change to <span class="mono">{svc.newerTag}</span>
-                        </button>
-                      {:else}
-                        <span class="img-badge warn">New tag: <span class="mono">{svc.newerTag}</span></span>
-                      {/if}
-                    {/if}
-                    {#if svc.newerMajor}
-                      {#if editable}
-                        <button
-                          type="button"
-                          class="btn btn-sm"
-                          disabled={changingTag !== '' || stack.busy}
-                          title="Major version upgrade"
-                          onclick={() => changeTagTo(svc, svc.newerMajor!)}
-                        >
-                          Change to <span class="mono">{svc.newerMajor}</span> (major)
-                        </button>
-                      {:else}
-                        <span class="img-badge warn">Major tag: <span class="mono">{svc.newerMajor}</span></span>
-                      {/if}
-                    {/if}
-                  </div>
-                </div>
-              {/each}
-            </div>
-          {/if}
-
-          {#if imgInfo.lastUpdate}
-            {@const lu = imgInfo.lastUpdate}
-            <div class="last-update">
-              <div class="lu-info meta">
-                <span>
-                  Last update ({lu.result}) by <strong class="mono">{lu.actor}</strong> ·
-                  {new Date(lu.startedAt).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                </span>
-                {#if changedServices(lu).length}
-                  <span class="mono">
-                    {#each changedServices(lu) as us, idx (us.service)}
-                      {#if idx > 0}, {/if}{us.service} ({shortDigest(us.oldDigest || us.oldId)} → {shortDigest(us.newDigest || us.newId)})
-                    {/each}
-                  </span>
-                {/if}
-              </div>
-              {#if editable && (lu.result === 'ok' || lu.result === 'up-failed') && lu.services?.some((s) => s.oldId || s.oldDigest)}
-                <button
-                  type="button"
-                  class="btn"
-                  disabled={rollingBack || stack.busy}
-                  aria-busy={rollingBack}
-                  onclick={() => rollbackUpdate(lu)}
-                >
-                  <Icon name="rollback" /> {rollingBack ? 'Rolling back…' : 'Roll back update'}
-                </button>
-              {/if}
-            </div>
-            {#if lu.logTail && (lu.result === 'up-failed' || lu.result === 'pull-failed')}
-              <pre class="lu-tail mono">{lu.logTail}</pre>
-            {/if}
-          {/if}
-        </section>
-      {/if}
+      <StackOverview
+        bind:this={overviewRef}
+        bind:editing={editingOverview}
+        bind:problemCounts
+        {stack}
+        {stats}
+        {statNote}
+        {health}
+        {imgInfo}
+        {selfNode}
+        {editable}
+        {canTerminal}
+        {terminalHint}
+        {historyRefresh}
+        {savedCompose}
+        {savedEnv}
+        {checkingImgs}
+        {updatingImgs}
+        {updatingSelf}
+        {rollingBack}
+        {changingTag}
+        {imgMsg}
+        onTab={(t) => { editingOverview = false; tab = t; }}
+        onReloadStack={() => void load()}
+        onTerminal={(t) => (activeTerm = t)}
+        onRunAction={(act) => void run(act)}
+        onSetImgPolicy={(p) => void setImgPolicy(p)}
+        onCheckImages={() => void checkImagesNow()}
+        onUpdateImages={() => void updateImagesNow()}
+        onUpdateMoorage={() => void updateMoorage()}
+        onChangeTag={(svc, tag) => void changeTagTo(svc, tag)}
+        onRollbackUpdate={(upd) => void rollbackUpdate(upd)}
+      />
     {:else if tab === 'compose' && isCoolify}
       <section class="card card-pad compose">
         <div class="ed-head env">
@@ -1334,58 +1031,7 @@
     {:else if tab === 'files'}
       <StackFiles name={stack.name} editable={editable && !stack.self} />
     {:else if tab === 'history'}
-      <!-- M21D: "what changed?" is the main column, the current state sits in the rail -->
-      <div class="logbook-page">
-        <div class="lb-main">
-          {#if stack.containers.length > 0}
-            <ProblemsCard {name} compose={savedCompose} env={savedEnv} editable={editable && !stack.self} onTab={(t) => (tab = t)} onSaved={() => load()} onCount={(c) => (problemCounts = c)} />
-          {/if}
-          <HistoryView name={stack.name} coolifyUuid={stack.coolifyUuid} at={routeAt} {editable} {dirty} refresh={historyRefresh} onRestored={(o) => { if (o) op = o; load(true); onChanged(); }} />
-        </div>
-        <aside class="lb-rail">
-          <section class="card card-pad">
-            <div class="rail-head">
-              <h2 class="section-title">Services</h2>
-              <button type="button" class="linkish meta" onclick={() => (tab = 'overview')}>Manage</button>
-            </div>
-            {#if stack.containers.length === 0}
-              <p class="meta">Not deployed.</p>
-            {:else}
-              <ul class="rail-list">
-                {#each stack.containers as c (c.id)}
-                  {@const st = stats[c.id]}
-                  {@const failed = c.state !== 'running' && !!c.exitCode}
-                  <li>
-                    <span class="dot {c.state === 'running' ? (c.health === 'unhealthy' ? 'degraded' : 'up') : failed ? 'down' : 'stopped'}"></span>
-                    <span class="rname">{c.service || c.name}</span>
-                    <span class="meta num" class:bad={failed}>{failed ? `exit ${c.exitCode}` : c.state !== 'running' ? c.state : st && !st.memNote ? formatBytes(st.memUsed) : ''}</span>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </section>
-          {#if stack.managed}
-            <section class="card card-pad">
-              <h2 class="section-title">Resources</h2>
-              <MetricChart stack={stack.name} compact />
-            </section>
-          {/if}
-          {#if health?.checks.length}
-            <section class="card card-pad">
-              <h2 class="section-title">Checks · 24 h</h2>
-              <ul class="rail-list">
-                {#each health.checks as c (c.id)}
-                  <li>
-                    <span class="dot {c.state.status}" title={checkStatusLabel[c.state.status]}></span>
-                    <a class="rname" href={'#/checks/' + c.id}>{c.name}</a>
-                    <span class="meta num">{pct(c.uptime24h)}</span>
-                  </li>
-                {/each}
-              </ul>
-            </section>
-          {/if}
-        </aside>
-      </div>
+      <HistoryView name={stack.name} coolifyUuid={stack.coolifyUuid} at={routeAt} {editable} {dirty} refresh={historyRefresh} onRestored={(o) => { if (o) op = o; load(true); onChanged(); }} />
     {:else}
       <section class="card card-pad">
         <LogViewer stack={stack.name} containers={stack.containers} />
@@ -1593,73 +1239,19 @@
     font-size: 13px;
     max-width: 70ch;
   }
-  .logbook-page {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-    gap: 12px;
-    align-items: start;
-  }
-  .lb-main {
-    min-width: 0;
-    display: grid;
-    gap: 12px;
-    align-content: start;
-  }
-  .lb-rail {
-    display: grid;
-    gap: 12px;
-    position: sticky;
-    top: 72px;
-  }
-  .rail-head {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-  }
-  .rail-list {
-    list-style: none;
-    margin: 8px 0 0;
-    padding: 0;
-    display: grid;
-    gap: 6px;
-    font-size: 13px;
-  }
-  .rail-list li {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .rname {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--foam);
-  }
-  .rail-list .bad {
-    color: var(--adrift-text);
-  }
-  .linkish {
-    border: 0;
-    background: none;
-    padding: 0;
-    color: var(--buoy-text);
-    font: inherit;
-    cursor: pointer;
-  }
-  @media (max-width: 1023px) {
-    .logbook-page {
-      grid-template-columns: minmax(0, 1fr);
-    }
-    .lb-rail {
-      position: static;
-      order: -1;
-    }
-  }
   .tabs {
     margin-top: 18px;
     margin-left: -4px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .tab-right {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .unsaved {
     display: inline-block;
@@ -1669,94 +1261,6 @@
     background: var(--buoy);
     margin-left: 6px;
     vertical-align: middle;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-  }
-  th {
-    text-align: left;
-    font-size: 11px;
-    font-weight: 500;
-    letter-spacing: 0.04em;
-    color: var(--haze);
-    padding: 14px 12px 8px;
-  }
-  td {
-    padding: 10px 12px;
-    border-top: 1px solid var(--rope);
-    vertical-align: top;
-  }
-  th:first-child,
-  td:first-child {
-    padding-left: 20px;
-  }
-  th:last-child,
-  td:last-child {
-    padding-right: 20px;
-  }
-  .r {
-    text-align: right;
-  }
-  td.mono {
-    font-size: 12px;
-    padding-top: 12px;
-  }
-  .cname {
-    font-weight: 500;
-  }
-  .curls {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    margin-top: 4px;
-  }
-  .curl {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 12px;
-    color: var(--buoy-text);
-    text-decoration: none;
-    max-width: 280px;
-  }
-  .curl span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .curl:hover {
-    text-decoration: underline;
-  }
-  .curls.muted .curl {
-    color: var(--haze);
-  }
-  .img {
-    max-width: 280px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .state {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    color: var(--mist);
-  }
-  .lim {
-    color: var(--haze);
-  }
-  .ports {
-    color: var(--mist);
-  }
-  .foot {
-    padding: 10px 20px 14px;
-    border-top: 1px solid var(--rope);
-  }
-  .empty {
-    padding: 24px 20px;
-    display: grid;
-    gap: 4px;
   }
   .compose {
     display: grid;
@@ -1796,218 +1300,9 @@
     font-size: 12px;
     white-space: pre-wrap;
   }
-  .invalid .icon {
-    margin-top: 2px;
-  }
-
-  .table-wrap {
-    overflow-x: auto;
-  }
-  .health {
-    padding: 6px 0;
-  }
-  .hrow {
-    display: grid;
-    grid-template-columns: 8px minmax(100px, 200px) minmax(0, 1fr) 64px;
-    gap: 14px;
-    align-items: center;
-    padding: 8px 20px;
-    color: inherit;
-    text-decoration: none;
-  }
-  .hrow:hover {
-    background: var(--rope);
-    text-decoration: none;
-  }
-  .hname {
-    font-weight: 500;
-    color: var(--foam);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .hstrip {
-    min-width: 0;
-  }
-  .hup {
-    text-align: right;
-    font-weight: 600;
-    color: var(--foam);
-  }
-  .hempty {
-    padding: 8px 20px;
-  }
-  td.mono {
-    white-space: nowrap;
-  }
-  .images-card {
-    display: grid;
-    gap: 12px;
-  }
-  .img-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .img-title-row {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-  }
-  .img-controls {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .seg {
-    display: inline-flex;
-    background: var(--well);
-    border-radius: var(--r-md);
-    padding: 2px;
-    box-shadow: inset 0 0 0 1px var(--rope);
-  }
-  .seg button {
-    border: 0;
-    background: transparent;
-    color: var(--mist);
-    font: 500 12px var(--font);
-    padding: 4px 10px;
-    border-radius: var(--r-sm);
-    cursor: pointer;
-  }
-  .seg button.active {
-    background: var(--buoy-wash);
-    color: var(--foam);
-  }
-  .seg button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-  }
-  .img-msg {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    border-radius: var(--r-md);
-    font-size: 13px;
-  }
-  .img-msg.ok {
-    background: var(--afloat-wash);
-    color: var(--afloat-text);
-  }
-  .img-msg.bad {
-    background: var(--adrift-wash);
-    color: var(--adrift-text);
-  }
-  .img-list {
-    display: grid;
-    gap: 8px;
-  }
-  .img-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 8px 12px;
-    border-radius: var(--r-md);
-    background: var(--well);
-    flex-wrap: wrap;
-  }
-  .img-ident {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .svc-name {
-    font-weight: 600;
-    color: var(--foam);
-  }
-  .svc-ref {
-    color: var(--mist);
-    font-size: 13px;
-  }
-  .img-badges {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .img-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 11px;
-    font-weight: 500;
-    padding: 2px 8px;
-    border-radius: 999px;
-  }
-  .img-badge.ok {
-    background: var(--afloat-wash);
-    color: var(--afloat-text);
-  }
-  .img-badge.warn {
-    background: var(--signal-wash);
-    color: var(--signal-text);
-  }
-  .img-badge.bad {
-    background: var(--adrift-wash);
-    color: var(--adrift-text);
-  }
-  .img-badge.neutral {
-    background: var(--rope);
-    color: var(--mist);
-  }
   .btn-sm {
     height: 26px;
     padding: 0 10px;
     font-size: 12px;
-  }
-  .last-update {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding-top: 10px;
-    border-top: 1px solid var(--rope);
-    flex-wrap: wrap;
-  }
-  .lu-info {
-    display: grid;
-    gap: 2px;
-    font-size: 12px;
-  }
-  .lu-tail {
-    margin: 0;
-    padding: 10px 12px;
-    border-radius: var(--r-md);
-    background: var(--well);
-    color: var(--adrift-text);
-    font-size: 11px;
-    overflow-x: auto;
-    max-height: 180px;
-  }
-
-  @media (max-width: 767px) {
-    th:nth-child(5),
-    td:nth-child(5),
-    .lim {
-      display: none;
-    }
-    th,
-    td {
-      padding-left: 8px;
-      padding-right: 8px;
-    }
-    .img {
-      max-width: 140px;
-    }
-  }
-  .pbadge {
-    margin-left: 6px;
-    font-size: 11px;
   }
 </style>

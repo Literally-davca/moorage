@@ -55,6 +55,44 @@ func TestCompatStream(t *testing.T) {
 	}
 }
 
+// Gemini (OpenAI-compatible) signs a tool call in extra_content; the next request must
+// send it back with the call, or Gemini answers 400 "missing a thought_signature".
+func TestCompatThoughtSignature(t *testing.T) {
+	var second map[string]any
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if n == 2 {
+			_ = json.NewDecoder(r.Body).Decode(&second)
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"done\"}}]}\n\ndata: [DONE]\n\n")
+			return
+		}
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","extra_content":{"google":{"thought_signature":"sig=="}},"function":{"name":"list_stacks","arguments":"{}"}}]}}]}`+"\n\n")
+		fmt.Fprint(w, `data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"c2","function":{"name":"list_stacks","arguments":"{}"}}]}}]}`+"\n\ndata: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	s, err := NewSession(Config{Provider: ProviderOllama, Model: "m", BaseURL: srv.URL}, "sys", "", []Message{{Role: "user", Text: "hi"}}, []ToolDef{{Name: "list_stacks"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn, err := s.Next(context.Background())
+	if err != nil || len(turn.Calls) != 2 {
+		t.Fatalf("turn %+v, %v", turn, err)
+	}
+	s.AddResults([]ToolResult{{ID: "c1", Content: "[]"}, {ID: "c2", Content: "[]"}})
+	if _, err := s.Next(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(second["messages"])
+	if !strings.Contains(string(raw), `"extra_content":{"google":{"thought_signature":"sig=="}}`) {
+		t.Fatalf("signature not sent back: %s", raw)
+	}
+	if strings.Count(string(raw), "extra_content") != 1 {
+		t.Fatalf("an unsigned call must not get extra_content: %s", raw)
+	}
+}
+
 func TestDescribeStatusCodes(t *testing.T) {
 	for code, want := range map[int]string{401: CodeAuth, 403: CodeForbidden, 429: CodeRateLimit, 402: CodeQuota, 404: CodeModel, 504: CodeTimeout, 503: CodeUnreachable} {
 		if got := describeStatus(code, "").Code; got != want {

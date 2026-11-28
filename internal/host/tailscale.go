@@ -20,11 +20,12 @@ type TailscaleServer interface {
 }
 
 func (l Local) TailscaleStatus(ctx context.Context) (tsserve.Status, error) {
-	c, err := l.E.Tailscale()
-	if err != nil {
-		return tsserve.Status{Entries: []tsserve.Entry{}, Reason: err.Error()}, nil
+	st := l.E.TailscaleClient().Status(ctx)
+	if !l.E.TailscaleServeEnabled() {
+		st.Available = false
+		st.Reason = tsserve.ErrDisabled.Error()
 	}
-	return c.Status(ctx), nil
+	return st, nil
 }
 
 func (l Local) TailscaleServe(ctx context.Context, port int, target string) (tsserve.Entry, error) {

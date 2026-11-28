@@ -18,10 +18,15 @@ func listenLocalSocket(path string) (net.Listener, func(), error) {
 		return nil, nil, fmt.Errorf("create socket dir: %w", err)
 	}
 	if fi, err := os.Lstat(path); err == nil {
-		if fi.Mode()&os.ModeSocket == 0 {
+		if fi.IsDir() {
+			// An empty folder left by an old compose mount on this path goes; a mounted one can't.
+			if os.Remove(path) != nil {
+				return nil, nil, fmt.Errorf("%s is a folder, usually a compose volume mounted on this path: "+
+					"remove that mount (or mount a folder such as /run/moorage and set MOORAGE_SOCKET=/run/moorage/moorage.sock)", path)
+			}
+		} else if fi.Mode()&os.ModeSocket == 0 {
 			return nil, nil, fmt.Errorf("%s already exists and is not a socket", path)
-		}
-		if err := os.Remove(path); err != nil {
+		} else if err := os.Remove(path); err != nil {
 			return nil, nil, fmt.Errorf("remove stale socket: %w", err)
 		}
 	}

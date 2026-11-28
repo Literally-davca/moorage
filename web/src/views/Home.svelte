@@ -149,6 +149,8 @@
 
   const attentionStacks = $derived((stacks ?? []).filter((s) => s.status === 'down' || s.status === 'degraded'));
   const attentionChecks = $derived(checks.filter((c) => c.enabled && (c.state.status === 'down' || c.state.status === 'pending')));
+  const startWarnings = $derived(isAdmin() ? (app.nav?.startWarnings ?? []) : []);
+  const attentionCount = $derived(attentionStacks.length + attentionChecks.length + startWarnings.length);
   const runningCount = $derived((stacks ?? []).filter((s) => s.status === 'up').length);
 
   // M21D (Home mix): the stacks as tiles or a list (remembered per user), with filter chips
@@ -314,13 +316,23 @@
     </section>
 
     <!-- M21D: what needs me comes first, as its own card; hidden when all is fine -->
-    {#if attentionStacks.length || attentionChecks.length}
+    {#if attentionCount > 0}
       <section class="card card-pad attention">
         <div class="sec-head">
           <h2 class="section-title">Needs attention</h2>
-          <span class="meta num">{attentionStacks.length + attentionChecks.length}</span>
+          <span class="meta num">{attentionCount}</span>
         </div>
         <ul class="rows">
+          {#each startWarnings as w (w)}
+            <li>
+              <a class="row-link" href="#/settings/general">
+                <span class="dot degraded"></span>
+                <span class="n">{w}</span>
+                <span class="badge degraded">Config</span>
+                <span class="meta">Settings</span>
+              </a>
+            </li>
+          {/each}
           {#each attentionStacks as s (s.name)}
             <li>
               <a class="row-link" href={link('stacks/' + encodeURIComponent(s.name))}>
@@ -748,7 +760,7 @@
     color: var(--info-text);
     text-decoration: none;
   }
-  .list {
+  .rows.list {
     padding: 6px 24px;
   }
   .grow-url {
@@ -766,7 +778,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    width: 100%;
+    /* the hover fill reaches 12px into the card padding on both sides, never past it */
+    width: calc(100% + 24px);
     min-height: 42px;
     padding: 6px 12px;
     margin: 0 -12px;

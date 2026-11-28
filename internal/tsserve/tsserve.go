@@ -33,9 +33,10 @@ var ErrDisabled = errors.New("Tailscale Serve is off on this host: set MOORAGE_T
 // Entry is one served port.
 type Entry struct {
 	Port    int    `json:"port"`
-	URL     string `json:"url"`    // https://node.tailnet.ts.net:port
-	Target  string `json:"target"` // http://127.0.0.1:3001
+	URL     string `json:"url"`            // https://node.tailnet.ts.net or http://100.x.y.z:port
+	Target  string `json:"target"`         // http://127.0.0.1:3001 or 127.0.0.1:3001
 	Moorage bool   `json:"moorage"`
+	Kind    string `json:"kind,omitempty"` // "web" | "tcp"
 }
 
 // Status is what the UI shows.
@@ -43,6 +44,7 @@ type Status struct {
 	Available bool    `json:"available"`
 	Reason    string  `json:"reason,omitempty"`
 	DNSName   string  `json:"dnsName,omitempty"`
+	IP        string  `json:"ip,omitempty"`
 	Entries   []Entry `json:"entries"`
 }
 
@@ -135,25 +137,43 @@ func (s serveConfig) MarshalJSON() ([]byte, error) {
 }
 
 func (c *Client) dnsName(ctx context.Context) (string, error) {
+	name, _, err := c.nodeInfo(ctx)
+	return name, err
+}
+
+func (c *Client) nodeInfo(ctx context.Context) (string, string, error) {
 	_, b, err := c.do(ctx, http.MethodGet, "status?peers=false", nil, nil)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var st struct {
 		BackendState string
-		Self         struct{ DNSName string }
+		Self         struct {
+			DNSName      string
+			TailscaleIPs []string
+		}
 	}
 	if err := json.Unmarshal(b, &st); err != nil {
-		return "", err
+		return "", "", err
 	}
 	if st.BackendState != "Running" {
-		return "", fmt.Errorf("Tailscale isn't running (%s)", st.BackendState)
+		return "", "", fmt.Errorf("Tailscale isn't running (%s)", st.BackendState)
 	}
 	name := strings.TrimSuffix(st.Self.DNSName, ".")
 	if name == "" {
-		return "", errors.New("this node has no MagicDNS name: turn on MagicDNS and HTTPS certificates in the tailnet settings")
+		return "", "", errors.New("this node has no MagicDNS name: turn on MagicDNS and HTTPS certificates in the tailnet settings")
 	}
-	return name, nil
+	ip := ""
+	for _, cand := range st.Self.TailscaleIPs {
+		if !strings.Contains(cand, ":") {
+			ip = cand
+			break
+		}
+		if ip == "" {
+			ip = cand
+		}
+	}
+	return name, ip, nil
 }
 
 func (c *Client) config(ctx context.Context) (serveConfig, string, error) {
@@ -199,23 +219,44 @@ type webHandlers struct {
 	} `json:"Handlers"`
 }
 
+type tcpConfig struct {
+	HTTPS      bool   `json:"HTTPS,omitempty"`
+	HTTP       bool   `json:"HTTP,omitempty"`
+	TCPForward string `json:"TCPForward,omitempty"`
+}
+
 // Status lists the served ports and whether Serve can be used here.
 func (c *Client) Status(ctx context.Context) Status {
 	st := Status{Entries: []Entry{}}
-	name, err := c.dnsName(ctx)
+	sock := c.Socket
+	if sock == "" {
+		sock = DefaultSocket
+	}
+	if _, err := os.Stat(sock); err != nil {
+		st.Reason = fmt.Sprintf("can't reach tailscaled: %v", err)
+		return st
+	}
+	name, ip, err := c.nodeInfo(ctx)
 	if err != nil {
 		st.Reason = err.Error()
 		return st
 	}
-	st.DNSName, st.Available = name, true
+	st.DNSName, st.IP, st.Available = name, ip, true
 	sc, _, err := c.config(ctx)
 	if err != nil {
 		st.Available, st.Reason = false, err.Error()
 		return st
 	}
 	own := c.own()
+	tcpByPort := map[string]tcpConfig{}
+	for portS, raw := range sc.TCP {
+		var tc tcpConfig
+		if json.Unmarshal(raw, &tc) == nil {
+			tcpByPort[portS] = tc
+		}
+	}
 	for hp, raw := range sc.Web {
-		_, portS, ok := strings.Cut(hp, ":")
+		host, portS, ok := strings.Cut(hp, ":")
 		if !ok {
 			continue
 		}
@@ -225,10 +266,57 @@ func (c *Client) Status(ctx context.Context) Status {
 		target := ""
 		if h, ok := wh.Handlers["/"]; ok {
 			target = h.Proxy
+		} else {
+			for _, h := range wh.Handlers {
+				if h.Proxy != "" {
+					target = h.Proxy
+					break
+				}
+			}
 		}
-		st.Entries = append(st.Entries, Entry{Port: port, URL: "https://" + hp, Target: target, Moorage: own[port]})
+		scheme := "https"
+		if tc, ok := tcpByPort[portS]; ok && tc.HTTP && !tc.HTTPS {
+			scheme = "http"
+		}
+		urlHost := hp
+		if (scheme == "https" && port == 443) || (scheme == "http" && port == 80) {
+			urlHost = host
+		}
+		st.Entries = append(st.Entries, Entry{Port: port, URL: scheme + "://" + urlHost, Target: target, Moorage: own[port], Kind: "web"})
 	}
-	sort.Slice(st.Entries, func(i, j int) bool { return st.Entries[i].Port < st.Entries[j].Port })
+	for portS, tc := range tcpByPort {
+		if tc.TCPForward == "" {
+			continue
+		}
+		port, _ := strconv.Atoi(portS)
+		if port <= 0 {
+			continue
+		}
+		host := st.IP
+		if host == "" {
+			host = st.DNSName
+		}
+		if strings.Contains(host, ":") {
+			host = "[" + host + "]"
+		}
+		scheme := "http"
+		if port == 443 || port == 8443 {
+			scheme = "https"
+		}
+		st.Entries = append(st.Entries, Entry{
+			Port:    port,
+			URL:     scheme + "://" + host + ":" + portS,
+			Target:  tc.TCPForward,
+			Moorage: own[port],
+			Kind:    "tcp",
+		})
+	}
+	sort.Slice(st.Entries, func(i, j int) bool {
+		if st.Entries[i].Port != st.Entries[j].Port {
+			return st.Entries[i].Port < st.Entries[j].Port
+		}
+		return st.Entries[i].Kind < st.Entries[j].Kind
+	})
 	return st
 }
 

@@ -16,6 +16,7 @@
     confirmActions: 'all',
     onboardingDone: true,
     manualOverrides: { ...(app.user?.preferences?.manualOverrides ?? {}) },
+    stackOverview: app.user?.preferences?.stackOverview,
   };
 
   const ADVANCED: UserPreferences = {
@@ -28,6 +29,7 @@
     confirmActions: 'destructive',
     onboardingDone: true,
     manualOverrides: { ...(app.user?.preferences?.manualOverrides ?? {}) },
+    stackOverview: app.user?.preferences?.stackOverview,
   };
 
   async function choose(preset: UserPreferences) {

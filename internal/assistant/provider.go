@@ -74,6 +74,9 @@ type ToolCall struct {
 	ID    string
 	Name  string
 	Input json.RawMessage
+	// Extra is the call's extra_content (Gemini's thought_signature), sent back unchanged:
+	// Gemini refuses the next request with 400 without it.
+	Extra json.RawMessage
 }
 
 // ToolResult answers a call.
@@ -385,7 +388,11 @@ func (s *compatSession) Next(ctx context.Context) (Turn, error) {
 	if len(t.Calls) > 0 && !t.Truncated {
 		var calls []map[string]any
 		for _, c := range t.Calls {
-			calls = append(calls, map[string]any{"id": c.ID, "type": "function", "function": map[string]any{"name": c.Name, "arguments": string(c.Input)}})
+			call := map[string]any{"id": c.ID, "type": "function", "function": map[string]any{"name": c.Name, "arguments": string(c.Input)}}
+			if len(c.Extra) > 0 && string(c.Extra) != "null" {
+				call["extra_content"] = c.Extra
+			}
+			calls = append(calls, call)
 		}
 		msg["tool_calls"] = calls
 	} else {
@@ -396,9 +403,10 @@ func (s *compatSession) Next(ctx context.Context) (Turn, error) {
 }
 
 type compatToolCall struct {
-	Index    int    `json:"index"`
-	ID       string `json:"id"`
-	Function struct {
+	Index        int             `json:"index"`
+	ID           string          `json:"id"`
+	ExtraContent json.RawMessage `json:"extra_content"`
+	Function     struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
 	} `json:"function"`
@@ -443,7 +451,7 @@ func toolCall(tc compatToolCall) ToolCall {
 	if strings.TrimSpace(args) == "" {
 		args = "{}"
 	}
-	return ToolCall{ID: tc.ID, Name: tc.Function.Name, Input: json.RawMessage(args)}
+	return ToolCall{ID: tc.ID, Name: tc.Function.Name, Input: json.RawMessage(args), Extra: tc.ExtraContent}
 }
 
 // readStream parses Server-Sent Events of a streamed answer: text deltas go out as they
@@ -515,6 +523,9 @@ func (s *compatSession) readStream(r io.Reader) (Turn, error) {
 				}
 				if tc.Function.Name != "" {
 					c.Function.Name = tc.Function.Name
+				}
+				if len(tc.ExtraContent) > 0 {
+					c.ExtraContent = tc.ExtraContent
 				}
 				c.Function.Arguments += tc.Function.Arguments
 			}

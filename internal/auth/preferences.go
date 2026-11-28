@@ -5,6 +5,13 @@ import (
 	"strings"
 )
 
+// StackOverviewLayout stores the user's customized Stack Overview section placement (M22).
+type StackOverviewLayout struct {
+	Left   []string `json:"left"`
+	Right  []string `json:"right"`
+	Hidden []string `json:"hidden"`
+}
+
 // UserPreferences stores per-user UX mode, editor defaults, and manual add-on overrides.
 type UserPreferences struct {
 	Mode            string          `json:"mode,omitempty"` // "" | "beginner" | "advanced" | "custom"
@@ -20,6 +27,8 @@ type UserPreferences struct {
 	DepsView string `json:"depsView,omitempty"`
 	// M21D: stacks on Home as "tiles" (default) or "list".
 	HomeView string `json:"homeView,omitempty"`
+	// M22: customized Stack Overview column layout.
+	StackOverview *StackOverviewLayout `json:"stackOverview,omitempty"`
 }
 
 // PresetPreferences returns the built-in defaults for "beginner" or "advanced".
@@ -79,6 +88,7 @@ func (p UserPreferences) Normalize() UserPreferences {
 			if p.HomeView == "list" {
 				preset.HomeView = p.HomeView
 			}
+			preset.StackOverview = cleanStackOverview(p.StackOverview)
 			return preset
 		}
 	}
@@ -114,10 +124,81 @@ func (p UserPreferences) Normalize() UserPreferences {
 		p.HomeView = ""
 	}
 	p.ManualOverrides = cleanOverrides(p.ManualOverrides)
+	p.StackOverview = cleanStackOverview(p.StackOverview)
 	if p.Mode == "" && p.OnboardingDone {
 		p.Mode = "custom"
 	}
 	return p
+}
+
+var (
+	defaultOverviewLeft   = []string{"attention", "services", "activity"}
+	defaultOverviewRight  = []string{"resources", "checks", "setup"}
+	defaultOverviewHidden = []string{"data", "deps"}
+	overviewDefaultCol    = map[string]string{
+		"attention": "left",
+		"services":  "left",
+		"activity":  "left",
+		"resources": "right",
+		"checks":    "right",
+		"setup":     "right",
+		"data":      "hidden",
+		"deps":      "hidden",
+	}
+)
+
+func cleanStackOverview(in *StackOverviewLayout) *StackOverviewLayout {
+	if in == nil {
+		return nil
+	}
+	out := &StackOverviewLayout{
+		Left:   []string{},
+		Right:  []string{},
+		Hidden: []string{},
+	}
+	seen := map[string]bool{}
+	filter := func(src []string, dst *[]string) {
+		for _, id := range src {
+			if _, ok := overviewDefaultCol[id]; !ok || seen[id] {
+				continue
+			}
+			seen[id] = true
+			*dst = append(*dst, id)
+		}
+	}
+	filter(in.Left, &out.Left)
+	filter(in.Right, &out.Right)
+	filter(in.Hidden, &out.Hidden)
+
+	all := make([]string, 0, len(defaultOverviewLeft)+len(defaultOverviewRight)+len(defaultOverviewHidden))
+	all = append(all, defaultOverviewLeft...)
+	all = append(all, defaultOverviewRight...)
+	all = append(all, defaultOverviewHidden...)
+
+	if in.Hidden == nil {
+		for _, id := range all {
+			if !seen[id] {
+				seen[id] = true
+				out.Hidden = append(out.Hidden, id)
+			}
+		}
+	} else {
+		for _, id := range all {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			switch overviewDefaultCol[id] {
+			case "left":
+				out.Left = append(out.Left, id)
+			case "right":
+				out.Right = append(out.Right, id)
+			default:
+				out.Hidden = append(out.Hidden, id)
+			}
+		}
+	}
+	return out
 }
 
 func cleanOverrides(in map[string]bool) map[string]bool {
