@@ -269,7 +269,14 @@ func (s *Server) assistantModels(w http.ResponseWriter, r *http.Request) {
 	if models == nil {
 		models = []assistant.ModelInfo{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"models": models, "error": e.err, "at": e.at, "paid": paidProvider(p.Type)})
+	// M21A: models ticked earlier that can't chat get a label in the settings
+	notChat := []string{}
+	for _, m := range p.Models {
+		if !assistant.ChatModel(p.Type, m) {
+			notChat = append(notChat, m)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"models": models, "error": e.err, "at": e.at, "paid": paidProvider(p.Type), "notChat": notChat})
 }
 
 // assistantTest: POST /api/addons/assistant/test (a providerProbe, admin).

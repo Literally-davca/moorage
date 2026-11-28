@@ -466,7 +466,9 @@ func newBackupCmd(opts *rootOpts, hooks ServerHooks) *cobra.Command {
 		Args:  cobra.RangeArgs(0, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if localFile != "" {
-				if hooks.RestoreLocal == nil || localPassFile == "" {
+				// --file remote[:<name>] (M21C) may use MOORAGE_BACKUP_PASSWORD instead
+				remote := localFile == "remote" || strings.HasPrefix(localFile, "remote:")
+				if hooks.RestoreLocal == nil || (localPassFile == "" && !remote) {
 					return fmt.Errorf("--file needs --password-file")
 				}
 				return hooks.RestoreLocal(localFile, localPassFile)

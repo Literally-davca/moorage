@@ -18,6 +18,8 @@ type UserPreferences struct {
 	ManualOverrides map[string]bool `json:"manualOverrides,omitempty"`
 	// M19F: dependency graph view, "compact" (default) or "detailed".
 	DepsView string `json:"depsView,omitempty"`
+	// M21D: stacks on Home as "tiles" (default) or "list".
+	HomeView string `json:"homeView,omitempty"`
 }
 
 // PresetPreferences returns the built-in defaults for "beginner" or "advanced".
@@ -74,6 +76,9 @@ func (p UserPreferences) Normalize() UserPreferences {
 			preset.OnboardingDone = p.OnboardingDone
 			preset.ManualOverrides = cleanOverrides(p.ManualOverrides)
 			preset.DepsView = p.DepsView
+			if p.HomeView == "list" {
+				preset.HomeView = p.HomeView
+			}
 			return preset
 		}
 	}
@@ -104,6 +109,9 @@ func (p UserPreferences) Normalize() UserPreferences {
 	}
 	if p.DepsView != "compact" && p.DepsView != "detailed" {
 		p.DepsView = ""
+	}
+	if p.HomeView != "list" {
+		p.HomeView = ""
 	}
 	p.ManualOverrides = cleanOverrides(p.ManualOverrides)
 	if p.Mode == "" && p.OnboardingDone {

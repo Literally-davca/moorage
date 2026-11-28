@@ -51,7 +51,7 @@
       {#if isAdmin()}
         <a class="btn" href="#/settings/templates"><Icon name="world" /> Template sources</a>
       {/if}
-      <a class="btn btn-ghost" href={link('new')}><Icon name="plus" /> Blank stack</a>
+      <a class="btn btn-ghost" href={link('new')}><Icon name="plus" /> Other sources</a>
     </div>
   </section>
 

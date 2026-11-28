@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"moorage/internal/engine"
 	"moorage/internal/tsserve"
 )
 
@@ -32,6 +33,13 @@ func (l Local) TailscaleServe(ctx context.Context, port int, target string) (tss
 	}
 	c, err := l.E.Tailscale()
 	if err != nil {
+		return tsserve.Entry{}, err
+	}
+	var ls []tsserve.Listener
+	for _, p := range engine.ReadNativePorts() {
+		ls = append(ls, tsserve.Listener{IP: p.IP, Port: p.Port, Proto: p.Proto})
+	}
+	if err := tsserve.PortConflict(ls, port); err != nil {
 		return tsserve.Entry{}, err
 	}
 	return c.Serve(ctx, port, target)

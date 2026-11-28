@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"fmt"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -26,6 +27,8 @@ type Snapshotter interface {
 	SnapshotConfig(ctx context.Context, stack, id string) (compose, env string, err error)
 	// DownloadSnapshot streams the file to w.
 	DownloadSnapshot(ctx context.Context, stack, id string, w io.Writer) (stacksnap.Manifest, error)
+	// ImportSnapshot stores a snapshot file made on another host (M21K move).
+	ImportSnapshot(ctx context.Context, stack string, r io.Reader) (stacksnap.Manifest, error)
 }
 
 // ---- Local ---------------------------------------------------------------------------
@@ -88,6 +91,13 @@ func (l Local) DownloadSnapshot(_ context.Context, stack, id string, w io.Writer
 	return m, err
 }
 
+func (l Local) ImportSnapshot(_ context.Context, stack string, r io.Reader) (stacksnap.Manifest, error) {
+	if l.ReadOnly {
+		return stacksnap.Manifest{}, ErrHostReadOnly
+	}
+	return l.E.ImportSnapshot(stack, r)
+}
+
 // ---- Remote (hub side of an agent) ----------------------------------------------------
 
 func snapPath(stack, id string) string { return p(stack) + "/snapshots/" + url.PathEscape(id) }
@@ -148,6 +158,32 @@ func (rm *Remote) DownloadSnapshot(ctx context.Context, stack, id string, w io.W
 	}
 	_, err = io.Copy(w, &rateReader{r: resp.Body, rate: snapshotDownloadRate, start: time.Now()})
 	return m, err
+}
+
+// ImportSnapshot streams the file to the agent (M21K); an older agent answers 404.
+func (rm *Remote) ImportSnapshot(ctx context.Context, stack string, r io.Reader) (stacksnap.Manifest, error) {
+	var m stacksnap.Manifest
+	ctx, cancel := context.WithTimeout(ctx, 6*time.Hour)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, agentBase+p(stack)+"/snapshots/import", &rateReader{r: r, rate: snapshotDownloadRate, start: time.Now()})
+	if err != nil {
+		return m, err
+	}
+	req.Header.Set("Content-Type", "application/zstd")
+	resp, err := rm.c.Do(req)
+	if err != nil {
+		return m, fmt.Errorf("%w: %v", ErrOffline, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		var e struct{ Code, Error string }
+		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&e)
+		if resp.StatusCode == http.StatusNotFound && e.Code == "" {
+			return m, errRouteNotFound
+		}
+		return m, FromCode(e.Code, e.Error)
+	}
+	return m, json.NewDecoder(resp.Body).Decode(&m)
 }
 
 type rateReader struct {
@@ -221,6 +257,9 @@ func snapshotRoutes(mux *http.ServeMux, h Host, write func(http.HandlerFunc) htt
 		c, e, err := sn.SnapshotConfig(r.Context(), r.PathValue("name"), r.PathValue("id"))
 		reply(w)(struct{ Compose, Env string }{c, e}, err)
 	})
+	mux.HandleFunc("POST /stacks/{name}/snapshots/import", write(func(w http.ResponseWriter, r *http.Request) {
+		reply(w)(sn.ImportSnapshot(r.Context(), r.PathValue("name"), r.Body))
+	}))
 	mux.HandleFunc("GET /stacks/{name}/snapshots/{id}/download", func(w http.ResponseWriter, r *http.Request) {
 		name, id := r.PathValue("name"), r.PathValue("id")
 		list, err := sn.ListSnapshots(r.Context(), name)

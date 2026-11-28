@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M21D · Home C · Dense list</title>
+<style>
+/* M21D mockups: tokens from .interface-design/system.md (dark "deep water"). Static, mock data only. */
+:root {
+  --deep-water: #0f1a1f; --pier: #16242a; --pier-raised: #1c2d34; --well: #0b1418;
+  --foam: #e8eeee; --mist: #b7c4c6; --haze: #7d8f93; --murk: #5e7074;
+  --rope: rgba(232, 238, 238, .06); --rope-strong: rgba(232, 238, 238, .10); --rope-stronger: rgba(232, 238, 238, .14);
+  --buoy: #ff7a45; --buoy-ink: #2a1206; --buoy-wash: rgba(255, 122, 69, .12); --buoy-text: #ff9a6e;
+  --afloat: #4cc38a; --adrift: #f2555a; --adrift-text: #ff8a8e; --adrift-wash: rgba(242, 85, 90, .15);
+  --signal: #f5c451; --signal-wash: rgba(245, 196, 81, .14); --info: #4da3ff; --info-text: #8cc4ff; --info-wash: rgba(77, 163, 255, .16);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep-water); color: var(--foam); font: 14px/1.5 "Onest", system-ui, sans-serif; }
+a { color: var(--buoy-text); text-decoration: none; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.meta { color: var(--haze); font-size: 12px; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; } h3 { font-size: 13px; margin: 0; color: var(--mist); }
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--pier); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--rope); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 2px 8px 10px; }
+.brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--buoy); display: inline-block; }
+.search { background: var(--well); border-radius: var(--r-sm); padding: 7px 10px; color: var(--haze); display: flex; justify-content: space-between; margin-bottom: 8px; }
+.kbd { font-size: 11px; color: var(--murk); border: 1px solid var(--rope-stronger); border-radius: 4px; padding: 0 5px; }
+.nav a, .nav div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.nav a.on { background: var(--buoy-wash); color: var(--foam); }
+.nav .count { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 999px; }
+.count.red { background: var(--adrift-wash); color: var(--adrift-text); } .count.blue { background: var(--info-wash); color: var(--info-text); }
+.sect { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--murk); padding: 12px 10px 4px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.up { background: var(--afloat); } .deg { background: var(--signal); } .down { background: var(--adrift); } .off { background: var(--haze); }
+.side .foot { margin-top: auto; padding: 8px 10px; }
+.main { padding: 18px 24px; display: grid; gap: 14px; align-content: start; max-width: 1240px; }
+.top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.grow { flex: 1; }
+.card { background: var(--pier); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: inset 0 0 0 1px var(--rope); }
+.row { display: flex; align-items: center; gap: 10px; }
+.between { justify-content: space-between; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.btn { background: var(--pier-raised); color: var(--foam); border: 0; box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.btn.primary { background: var(--buoy); color: var(--buoy-ink); box-shadow: none; font-weight: 600; }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--mist); }
+.btn.sm { padding: 3px 9px; font-size: 12px; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); white-space: nowrap; }
+.pill.deg { background: var(--signal-wash); color: var(--signal); } .pill.down { background: var(--adrift-wash); color: var(--adrift-text); }
+.pill.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); } .pill.info { background: var(--info-wash); color: var(--info-text); }
+.pill.try { background: var(--buoy-wash); color: var(--buoy-text); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--haze); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--rope-strong); }
+td { padding: 8px; border-bottom: 1px solid var(--rope); vertical-align: middle; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rope-strong); flex-wrap: wrap; }
+.tabs a { padding: 8px 12px; color: var(--mist); border-bottom: 2px solid transparent; }
+.tabs a.on { color: var(--foam); border-color: var(--buoy); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--rope-stronger); color: var(--mist); }
+.chip.on { background: var(--buoy-wash); color: var(--foam); box-shadow: none; }
+.spark { display: block; width: 100%; height: 34px; }
+.bar { height: 6px; border-radius: 3px; background: var(--rope-strong); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--afloat); }
+.bar i.warn { background: var(--signal); }
+.callout { border-radius: var(--r-md); padding: 10px 12px; background: var(--signal-wash); color: var(--signal); }
+.callout.red { background: var(--adrift-wash); color: var(--adrift-text); }
+details summary { cursor: pointer; color: var(--mist); }
+.logs { background: var(--well); border-radius: var(--r-md); padding: 10px 12px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; color: var(--mist); white-space: pre-wrap; overflow-x: auto; }
+.logs .e { color: var(--adrift-text); }
+.tl { display: grid; gap: 0; }
+.tl > div { display: grid; grid-template-columns: 70px 14px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
+.tl .when { color: var(--haze); font-size: 12px; text-align: right; }
+.tl .mark { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--haze); }
+.tl .mark.deploy { background: var(--buoy); } .tl .mark.alert { background: var(--adrift); } .tl .mark.ok { background: var(--afloat); }
+.note { border-left: 3px solid var(--buoy); padding: 6px 12px; background: var(--well); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--mist); font-size: 13px; }
+@media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .side { display: none; } .main { padding: 12px 16px; } }
+</style>
+<style> td { padding: 6px 8px; } tr.bad td { background: rgba(245, 196, 81, .05); } </style>
+</head>
+<body>
+<div class="shell" style="grid-template-columns: 64px minmax(0,1fr)">
+  <!-- icon rail: maximum width for the list -->
+  <aside class="side" style="align-items:center;padding:14px 6px">
+    <div class="brand" style="padding:0 0 10px"><i></i></div>
+    <nav class="nav" style="text-align:center">
+      <a class="on" href="home-c.html" title="Home">⌂</a><a href="#" title="Logs">≡</a>
+      <a href="#" title="Monitoring">♥</a><a href="#" title="Updates">↓</a>
+    </nav>
+    <div class="foot nav"><a href="settings-c.html" title="Settings">⚙</a></div>
+  </aside>
+  <main class="main" style="max-width:none">
+    <div class="top">
+      <div class="search" style="flex:1;max-width:520px;margin:0">Filter stacks, services, images… <span class="kbd">Ctrl K</span></div>
+      <div class="chips">
+        <span class="chip on">All 6</span><span class="chip">Problems 1</span><span class="chip">Updates 2</span><span class="chip">Trying 1</span><span class="chip">Stopped 1</span>
+      </div>
+      <span class="grow"></span>
+      <span class="meta">ep-pi · CPU 18 % · RAM 39 % · <span style="color:var(--signal)">Disk 78 %</span></span>
+      <a class="btn primary" href="new-stack-c.html">New stack</a>
+    </div>
+    <section class="card" style="padding:6px 8px">
+      <table>
+        <tr><th></th><th>Stack</th><th>Services</th><th>Open</th><th>CPU</th><th>RAM</th><th>Image</th><th>Last change</th><th></th></tr>
+        <tr class="bad"><td><span class="dot deg"></span></td><td><strong>immich</strong><div class="meta">machine-learning: out of memory</div></td><td>3/4</td><td><a href="#">photos.example.com</a></td><td>5 %</td><td>1.9 GB</td><td><span class="pill info">v1.121.0</span></td><td class="meta">deploy 2 d ago</td><td><button class="btn sm">Fix</button></td></tr>
+        <tr><td><span class="dot up"></span></td><td><strong>jellyfin</strong></td><td>1/1</td><td><a href="#">jellyfin.example.com</a></td><td>2 %</td><td>610 MB</td><td class="meta">latest</td><td class="meta">update 5 d ago</td><td><button class="btn ghost sm">⋯</button></td></tr>
+        <tr><td><span class="dot up"></span></td><td><strong>nextcloud</strong></td><td>3/3</td><td><a href="#">cloud.example.com</a></td><td>1 %</td><td>420 MB</td><td><span class="pill info">2 updates</span></td><td class="meta">edit 9 d ago</td><td><button class="btn ghost sm">⋯</button></td></tr>
+        <tr><td><span class="dot up"></span></td><td><strong>vaultwarden</strong></td><td>1/1</td><td><a href="#">vault.example.com</a></td><td>0.1 %</td><td>38 MB</td><td class="meta">1.32.5</td><td class="meta">update 12 d ago</td><td><button class="btn ghost sm">⋯</button></td></tr>
+        <tr><td><span class="dot up"></span></td><td><strong>uptime-kuma</strong> <span class="pill try">Trying 19 h</span></td><td>1/1</td><td><a href="#">kuma.lan:3001</a></td><td>0.4 %</td><td>86 MB</td><td class="meta">2</td><td class="meta">try 5 h ago</td><td><button class="btn sm">Keep</button></td></tr>
+        <tr><td><span class="dot off"></span></td><td><strong>homeassistant</strong></td><td>0/1</td><td class="meta">–</td><td>–</td><td>–</td><td class="meta">stable</td><td class="meta">stop 2 d ago</td><td><button class="btn sm">Start</button></td></tr>
+      </table>
+    </section>
+    <div class="note">C · Dense list: one table for everything (Dockge/Portainer style), filter chips instead of separate pages for problems/updates/trying, host vitals in one line, navigation as an icon rail. Best for many stacks and wide screens; on a phone the table collapses to rows with name, state and link.</div>
+  </main>
+</div>
+</body>
+</html>

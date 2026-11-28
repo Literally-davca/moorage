@@ -858,3 +858,47 @@ func humanBytes(n int64) string {
 	}
 	return fmt.Sprintf("%d B", n)
 }
+
+// ImportSnapshot stores a snapshot file made on another host (M21K move): the stream is
+// written next to the others and its manifest is read from inside the archive.
+func (e *Engine) ImportSnapshot(stack string, r io.Reader) (stacksnap.Manifest, error) {
+	dir, err := e.snapshotDir(stack)
+	if err != nil {
+		return stacksnap.Manifest{}, err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return stacksnap.Manifest{}, err
+	}
+	tmp, err := os.CreateTemp(dir, "import-*"+stacksnap.PartialSuffix)
+	if err != nil {
+		return stacksnap.Manifest{}, err
+	}
+	defer os.Remove(tmp.Name())
+	n, err := io.Copy(tmp, r)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return stacksnap.Manifest{}, err
+	}
+	f, err := os.Open(tmp.Name())
+	if err != nil {
+		return stacksnap.Manifest{}, err
+	}
+	m, err := stacksnap.ReadManifest(f)
+	f.Close()
+	if err != nil {
+		return m, fmt.Errorf("not a Moorage snapshot: %w", err)
+	}
+	if !validSnapID(m.ID) {
+		return m, errors.New("the snapshot has no valid id")
+	}
+	m.Stack, m.Size, m.Pinned = stack, n, true // pinned: the moved stack's data, kept until the user removes it
+	m.File = m.ID + ".tar.zst"
+	final := filepath.Join(dir, m.File)
+	if err := os.Rename(tmp.Name(), final); err != nil {
+		return m, err
+	}
+	b, _ := json.MarshalIndent(m, "", "  ")
+	return m, os.WriteFile(stacksnap.ManifestPath(final), b, 0o600)
+}

@@ -627,6 +627,65 @@ var migrations = []string{
 		max_latency_ms INTEGER NOT NULL DEFAULT 0,
 		PRIMARY KEY (check_id, hour)
 	);`,
+	// M21I: resource history. stack '' is the host (memory and fullest disk in percent),
+	// other rows a stack's summed CPU and memory. Samples every 5 min for 7 days, then
+	// hourly summaries for a year.
+	`CREATE TABLE metric_samples (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL DEFAULT '',
+		ts INTEGER NOT NULL,
+		cpu REAL NOT NULL DEFAULT 0,
+		mem INTEGER NOT NULL DEFAULT 0,
+		mem_pct REAL NOT NULL DEFAULT 0,
+		disk_pct REAL NOT NULL DEFAULT 0,
+		PRIMARY KEY (host_id, stack, ts)
+	);
+	CREATE TABLE metric_hourly (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL DEFAULT '',
+		hour INTEGER NOT NULL,
+		cpu_avg REAL NOT NULL DEFAULT 0,
+		cpu_max REAL NOT NULL DEFAULT 0,
+		mem_avg INTEGER NOT NULL DEFAULT 0,
+		mem_max INTEGER NOT NULL DEFAULT 0,
+		mem_pct_avg REAL NOT NULL DEFAULT 0,
+		mem_pct_max REAL NOT NULL DEFAULT 0,
+		disk_pct_max REAL NOT NULL DEFAULT 0,
+		PRIMARY KEY (host_id, stack, hour)
+	);`,
+	// M21J: stacks being tried, with their limits and end time. Keep or Remove deletes the row.
+	`CREATE TABLE trial_stacks (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL,
+		started_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL,
+		mem_limit TEXT NOT NULL DEFAULT '1g',
+		cpus TEXT NOT NULL DEFAULT '1',
+		stopped INTEGER NOT NULL DEFAULT 0,
+		created_by TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (host_id, stack)
+	);`,
+	// M21G: stacks linked to a Git repository (compose read-only in Moorage). secret is the
+	// token or the deploy key; ssh_host_key is pinned on the first connection.
+	`CREATE TABLE git_stacks (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL,
+		url TEXT NOT NULL,
+		branch TEXT NOT NULL DEFAULT 'main',
+		path TEXT NOT NULL DEFAULT 'compose.yaml',
+		auth TEXT NOT NULL DEFAULT 'none',
+		secret TEXT NOT NULL DEFAULT '',
+		ssh_host_key TEXT NOT NULL DEFAULT '',
+		auto_deploy INTEGER NOT NULL DEFAULT 1,
+		previews INTEGER NOT NULL DEFAULT 0,
+		webhook_hash TEXT NOT NULL DEFAULT '',
+		last_commit TEXT NOT NULL DEFAULT '',
+		pending_commit TEXT NOT NULL DEFAULT '',
+		last_check INTEGER NOT NULL DEFAULT 0,
+		last_error TEXT NOT NULL DEFAULT '',
+		preview_of TEXT NOT NULL DEFAULT '',
+		PRIMARY KEY (host_id, stack)
+	);`,
 }
 
 // Open opens (and migrates) moorage.db in dataDir.

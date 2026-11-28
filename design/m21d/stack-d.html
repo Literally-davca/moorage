@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M21D · Stack D · Logbook first</title>
+<style>
+/* M21D mockups: tokens from .interface-design/system.md (dark "deep water"). Static, mock data only. */
+:root {
+  --deep-water: #0f1a1f; --pier: #16242a; --pier-raised: #1c2d34; --well: #0b1418;
+  --foam: #e8eeee; --mist: #b7c4c6; --haze: #7d8f93; --murk: #5e7074;
+  --rope: rgba(232, 238, 238, .06); --rope-strong: rgba(232, 238, 238, .10); --rope-stronger: rgba(232, 238, 238, .14);
+  --buoy: #ff7a45; --buoy-ink: #2a1206; --buoy-wash: rgba(255, 122, 69, .12); --buoy-text: #ff9a6e;
+  --afloat: #4cc38a; --adrift: #f2555a; --adrift-text: #ff8a8e; --adrift-wash: rgba(242, 85, 90, .15);
+  --signal: #f5c451; --signal-wash: rgba(245, 196, 81, .14); --info: #4da3ff; --info-text: #8cc4ff; --info-wash: rgba(77, 163, 255, .16);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep-water); color: var(--foam); font: 14px/1.5 "Onest", system-ui, sans-serif; }
+a { color: var(--buoy-text); text-decoration: none; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.meta { color: var(--haze); font-size: 12px; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; } h3 { font-size: 13px; margin: 0; color: var(--mist); }
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--pier); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--rope); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 2px 8px 10px; }
+.brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--buoy); display: inline-block; }
+.search { background: var(--well); border-radius: var(--r-sm); padding: 7px 10px; color: var(--haze); display: flex; justify-content: space-between; margin-bottom: 8px; }
+.kbd { font-size: 11px; color: var(--murk); border: 1px solid var(--rope-stronger); border-radius: 4px; padding: 0 5px; }
+.nav a, .nav div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.nav a.on { background: var(--buoy-wash); color: var(--foam); }
+.nav .count { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 999px; }
+.count.red { background: var(--adrift-wash); color: var(--adrift-text); } .count.blue { background: var(--info-wash); color: var(--info-text); }
+.sect { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--murk); padding: 12px 10px 4px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.up { background: var(--afloat); } .deg { background: var(--signal); } .down { background: var(--adrift); } .off { background: var(--haze); }
+.side .foot { margin-top: auto; padding: 8px 10px; }
+.main { padding: 18px 24px; display: grid; gap: 14px; align-content: start; max-width: 1240px; }
+.top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.grow { flex: 1; }
+.card { background: var(--pier); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: inset 0 0 0 1px var(--rope); }
+.row { display: flex; align-items: center; gap: 10px; }
+.between { justify-content: space-between; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.btn { background: var(--pier-raised); color: var(--foam); border: 0; box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.btn.primary { background: var(--buoy); color: var(--buoy-ink); box-shadow: none; font-weight: 600; }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--mist); }
+.btn.sm { padding: 3px 9px; font-size: 12px; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); white-space: nowrap; }
+.pill.deg { background: var(--signal-wash); color: var(--signal); } .pill.down { background: var(--adrift-wash); color: var(--adrift-text); }
+.pill.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); } .pill.info { background: var(--info-wash); color: var(--info-text); }
+.pill.try { background: var(--buoy-wash); color: var(--buoy-text); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--haze); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--rope-strong); }
+td { padding: 8px; border-bottom: 1px solid var(--rope); vertical-align: middle; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rope-strong); flex-wrap: wrap; }
+.tabs a { padding: 8px 12px; color: var(--mist); border-bottom: 2px solid transparent; }
+.tabs a.on { color: var(--foam); border-color: var(--buoy); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--rope-stronger); color: var(--mist); }
+.chip.on { background: var(--buoy-wash); color: var(--foam); box-shadow: none; }
+.spark { display: block; width: 100%; height: 34px; }
+.bar { height: 6px; border-radius: 3px; background: var(--rope-strong); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--afloat); }
+.bar i.warn { background: var(--signal); }
+.callout { border-radius: var(--r-md); padding: 10px 12px; background: var(--signal-wash); color: var(--signal); }
+.callout.red { background: var(--adrift-wash); color: var(--adrift-text); }
+details summary { cursor: pointer; color: var(--mist); }
+.logs { background: var(--well); border-radius: var(--r-md); padding: 10px 12px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; color: var(--mist); white-space: pre-wrap; overflow-x: auto; }
+.logs .e { color: var(--adrift-text); }
+.tl { display: grid; gap: 0; }
+.tl > div { display: grid; grid-template-columns: 70px 14px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
+.tl .when { color: var(--haze); font-size: 12px; text-align: right; }
+.tl .mark { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--haze); }
+.tl .mark.deploy { background: var(--buoy); } .tl .mark.alert { background: var(--adrift); } .tl .mark.ok { background: var(--afloat); }
+.note { border-left: 3px solid var(--buoy); padding: 6px 12px; background: var(--well); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--mist); font-size: 13px; }
+@media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .side { display: none; } .main { padding: 12px 16px; } }
+</style>
+<style>
+  .two { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+  @media (max-width: 960px) { .two { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><i></i> Moorage</div>
+    <div class="search">Search or jump… <span class="kbd">Ctrl K</span></div>
+    <div class="sect">Stacks · ep-pi</div>
+    <nav class="nav">
+      <a class="on" href="stack-d.html"><span class="dot deg"></span> immich</a>
+      <a href="#"><span class="dot up"></span> jellyfin</a><a href="#"><span class="dot up"></span> nextcloud</a>
+    </nav>
+    <div class="foot nav"><a href="home-a.html">Home</a></div>
+  </aside>
+  <main class="main">
+    <div class="top">
+      <h1>immich</h1><span class="pill deg">Degraded · 3/4</span><a href="#">photos.example.com ↗</a>
+      <span class="grow"></span><button class="btn">Restart</button><button class="btn primary">Update (1)</button><button class="btn ghost">More ▾</button>
+    </div>
+    <nav class="tabs"><a class="on" href="#">Logbook</a><a href="#">Compose</a><a href="#">Logs</a><a href="#">Files</a></nav>
+    <div class="two">
+      <!-- the answer to "what changed?" is the main column -->
+      <section class="card">
+        <div class="row between"><h2>What happened</h2><div class="chips"><span class="chip on">All</span><span class="chip">Deploys</span><span class="chip">Alerts</span><span class="chip">Edits</span></div></div>
+        <div class="tl">
+          <div><span class="when">12:04</span><span class="mark alert"></span><span><strong>machine-learning out of memory</strong> · exit 137, restarting<div class="meta">Probably caused by: model change in v1.120.2 (deploy 2 d ago)</div><button class="btn sm primary" style="margin-top:4px">Raise limit to 3 GB</button> <button class="btn sm">Roll back to v1.119.0</button></span></div>
+          <div><span class="when">2 d ago</span><span class="mark deploy"></span><span>Deploy v1.119.0 → v1.120.2 by auto-update · <a href="#">diff</a></span></div>
+          <div><span class="when">5 d ago</span><span class="mark ok"></span><span>Check “Immich” back up after 2 min</span></div>
+          <div><span class="when">9 d ago</span><span class="mark"></span><span>Edit compose: mem_limit 2g by david · <a href="#">diff</a></span></div>
+          <div><span class="when">14 d ago</span><span class="mark deploy"></span><span>Created from template Immich</span></div>
+        </div>
+      </section>
+      <!-- right rail: current state -->
+      <aside style="display:grid;gap:12px">
+        <div class="card">
+          <h3>Services</h3>
+          <div class="row between"><span><span class="dot up"></span> server</span><span class="meta">392 MB</span></div>
+          <div class="row between"><span><span class="dot down"></span> machine-learning</span><span class="meta" style="color:var(--adrift-text)">137</span></div>
+          <div class="row between"><span><span class="dot up"></span> redis</span><span class="meta">9 MB</span></div>
+          <div class="row between"><span><span class="dot up"></span> database</span><span class="meta">141 MB</span></div>
+        </div>
+        <div class="card"><h3>Uptime 30 d</h3><strong>99.2 %</strong><div class="meta">2 incidents</div></div>
+        <div class="card"><h3>Image</h3><span class="pill info">v1.121.0 available</span></div>
+      </aside>
+    </div>
+    <div class="note">D · Logbook first: the design system's signature (Logbook) becomes the main view. It answers “is it fine, and if not, what changed?” directly: alert next to the deploy that likely caused it, with fix and rollback. Current state sits in the right rail.</div>
+  </main>
+</div>
+</body>
+</html>

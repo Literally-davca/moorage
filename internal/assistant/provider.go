@@ -332,6 +332,20 @@ func (s *compatSession) post(ctx context.Context, body map[string]any) (*http.Re
 	return resp, nil
 }
 
+// modelErr adds the model and address to a "doesn't know this model" error (M21A), so the
+// user sees which of the two is wrong instead of one general sentence.
+func (s *compatSession) modelErr(err error) error {
+	var pe *ProviderError
+	if errors.As(err, &pe) && pe.Code == CodeModel {
+		pe.Msg = fmt.Sprintf("The provider doesn't know the model %q", s.c.Model)
+		if !ChatModel(s.c.Provider, s.c.Model) {
+			pe.Msg += " – it isn't a chat model, pick another one in the assistant settings"
+		}
+		pe.Detail = fmt.Sprintf("%s/chat/completions: %s", strings.TrimSuffix(s.c.BaseURL, "/"), pe.Detail)
+	}
+	return err
+}
+
 func (s *compatSession) Next(ctx context.Context) (Turn, error) {
 	body := map[string]any{"model": s.c.Model, "messages": s.messages, "stream": true}
 	if len(s.tools) > 0 {
@@ -351,12 +365,12 @@ func (s *compatSession) Next(ctx context.Context) (Turn, error) {
 			s.noStreamOptions = true
 			return s.Next(ctx)
 		}
-		return Turn{}, statusErr(resp.StatusCode, raw)
+		return Turn{}, s.modelErr(statusErr(resp.StatusCode, raw))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		return Turn{}, statusErr(resp.StatusCode, raw)
+		return Turn{}, s.modelErr(statusErr(resp.StatusCode, raw))
 	}
 	var t Turn
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
@@ -605,6 +619,33 @@ func ListModels(ctx context.Context, c Config) ([]ModelInfo, error) {
 		return ms, nil
 	}
 	base := strings.TrimSuffix(BaseURL(c.Provider, c.BaseURL), "/")
+	// M21A: Gemini's OpenAI-compatible list also has models that can't chat (TTS, images,
+	// embeddings, Veo…), which answer 404 in the chat. The native list says which models
+	// support generateContent, so it comes first; the compatible list is the fallback.
+	var nativeErr error
+	if c.Provider == ProviderGemini {
+		nraw, nerr := get(strings.TrimSuffix(base, "/openai")+"/models?pageSize=1000", map[string]string{"x-goog-api-key": c.APIKey})
+		if nerr == nil {
+			var out struct {
+				Models []struct {
+					Name    string   `json:"name"`
+					Methods []string `json:"supportedGenerationMethods"`
+				} `json:"models"`
+			}
+			_ = json.Unmarshal(nraw, &out)
+			var ms []ModelInfo
+			for _, m := range out.Models {
+				id := strings.TrimPrefix(m.Name, "models/")
+				if slices.Contains(m.Methods, "generateContent") && ChatModel(c.Provider, id) {
+					ms = append(ms, ModelInfo{ID: id})
+				}
+			}
+			if len(ms) > 0 {
+				return ms, nil
+			}
+		}
+		nativeErr = nerr
+	}
 	hdr := map[string]string{}
 	if c.APIKey != "" {
 		hdr["Authorization"] = "Bearer " + c.APIKey
@@ -619,31 +660,33 @@ func ListModels(ctx context.Context, c Config) ([]ModelInfo, error) {
 		}
 		_ = json.Unmarshal(raw, &out)
 		for _, d := range out.Data {
-			ms = append(ms, ModelInfo{ID: strings.TrimPrefix(d.ID, "models/")})
-		}
-	}
-	// M20I: Gemini's OpenAI-compatible list can come back empty or fail; the native
-	// list (models that support generateContent) is the fallback.
-	if c.Provider == ProviderGemini && len(ms) == 0 {
-		nraw, nerr := get(strings.TrimSuffix(base, "/openai")+"/models?pageSize=1000", map[string]string{"x-goog-api-key": c.APIKey})
-		if nerr != nil {
-			return nil, nerr
-		}
-		var out struct {
-			Models []struct {
-				Name    string   `json:"name"`
-				Methods []string `json:"supportedGenerationMethods"`
-			} `json:"models"`
-		}
-		_ = json.Unmarshal(nraw, &out)
-		for _, m := range out.Models {
-			if slices.Contains(m.Methods, "generateContent") {
-				ms = append(ms, ModelInfo{ID: strings.TrimPrefix(m.Name, "models/")})
+			if id := strings.TrimPrefix(d.ID, "models/"); ChatModel(c.Provider, id) {
+				ms = append(ms, ModelInfo{ID: id})
 			}
 		}
-		return ms, nil
+	}
+	if nativeErr != nil && (err != nil || len(ms) == 0) {
+		return nil, nativeErr // the native error is the more telling one (e.g. "API key not valid")
 	}
 	return ms, err
+}
+
+// nonChat marks Gemini models that can't answer a chat (M21A).
+var nonChat = []string{"tts", "image", "embedding", "veo", "imagen", "aqa"}
+
+// ChatModel reports whether a model can be used in the chat. Only Gemini lists models that
+// can't; for other providers every listed model counts.
+func ChatModel(provider, id string) bool {
+	if provider != ProviderGemini {
+		return true
+	}
+	low := strings.ToLower(id)
+	for _, w := range nonChat {
+		if strings.Contains(low, w) {
+			return false
+		}
+	}
+	return true
 }
 
 // ollamaTools reads /api/show capabilities; nil when Ollama doesn't say (older version).

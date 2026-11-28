@@ -133,12 +133,15 @@ func selfIssues(proj *types.Project, o Options, line func(string) int, add func(
 		own[p] = true
 	}
 	for _, l := range listens {
-		if own[l.Port] {
-			continue
-		}
 		var clash []string
 		for _, r := range o.Running {
 			if r.Port != l.Port || protoOf(r.Proto) != "tcp" || r.Reserved || !ipsOverlap(r.IP, l.IP) {
+				continue
+			}
+			// The current Moorage container frees its port when it's recreated, but it holds
+			// it on all addresses or loopback (published or host network). A holder on one
+			// other address, like tailscaled on the tailnet IP, stays (M21L).
+			if own[l.Port] && !specificAddr(r.IP) {
 				continue
 			}
 			who := r.Owner
@@ -162,6 +165,12 @@ func selfIssues(proj *types.Project, o Options, line func(string) int, add func(
 		}
 		add(Issue{Severity: DeployError, Code: "self-port-taken", Service: s.Name, Line: ln, Message: msg + " See docs/troubleshooting.md."})
 	}
+}
+
+// specificAddr: one non-loopback address, not "all addresses".
+func specificAddr(ip string) bool {
+	a := net.ParseIP(ip)
+	return a != nil && !a.IsUnspecified() && !a.IsLoopback()
 }
 
 func dedupe(in []string) []string {

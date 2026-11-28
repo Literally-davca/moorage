@@ -24,6 +24,19 @@ In **Settings → Backups**, configure a schedule (daily `HH:MM`) and retention 
 
 Click **Backup & test now** to verify credentials immediately.
 
+## Restore on a new server (first start)
+
+Moorage can fill an empty data folder from a backup before it opens its database, so a rebuilt server comes back with its users, stacks, history and agent CA:
+
+| Variable | Value |
+|---|---|
+| `MOORAGE_RESTORE_FILE` | path to a `.mbk` in the container, `remote` (the newest backup in the remote storage) or `remote:<file name>` |
+| `MOORAGE_RESTORE_PASSWORD` / `MOORAGE_RESTORE_PASSWORD_FILE` | the backup password; with `remote` it may be left out, then `MOORAGE_BACKUP_PASSWORD` is used |
+
+`remote` reads the same `MOORAGE_BACKUP_S3_*` or `MOORAGE_BACKUP_WEBDAV_*` variables as the scheduled backups, so a server rebuilt with the old `.env` restores itself. The file is downloaded to `<data>/restore/` and removed after a successful restore.
+
+The restore runs only when `moorage.db` doesn't exist yet; later starts ignore the variable (Settings → General reminds you to remove it). A failure stops the start, so Moorage never comes up empty with Setup open. From the command line: `moorage backup restore --file remote` (or `--file <file.mbk> --password-file <file>`).
+
 ## Application Volume Backups (`restic-backup` add-on)
 
 For live application data inside Docker volumes (databases, uploads, configs):

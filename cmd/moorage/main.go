@@ -111,13 +111,15 @@ func restoreLocal(file, passwordFile string) error {
 	if err != nil {
 		return err
 	}
-	b, err := os.ReadFile(passwordFile)
-	if err != nil {
-		return err
+	var b []byte
+	if passwordFile != "" { // empty only with --file remote (M21C): MOORAGE_BACKUP_PASSWORD then
+		if b, err = os.ReadFile(passwordFile); err != nil {
+			return err
+		}
 	}
 	log, _ := config.NewLogger(os.Stderr)
 	_, err = api.RestoreAtStart(context.Background(), api.RestoreOptions{
-		File: file, Password: strings.TrimRight(string(b), "\r\n"), DataDir: cfg.DataDir, StacksDir: cfg.StacksDir,
+		File: file, Password: strings.TrimRight(string(b), "\r\n"), DataDir: cfg.DataDir, StacksDir: cfg.StacksDir, Env: cfg.Env,
 	}, log)
 	return err
 }
@@ -329,7 +331,7 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 		if mode == "all-in-one" && !cfg.Demo {
 			stacksDir = cfg.StacksDir
 		}
-		_, err := api.RestoreAtStart(ctx, api.RestoreOptions{File: cfg.RestoreFile, Password: cfg.RestorePassword, DataDir: cfg.DataDir, StacksDir: stacksDir}, log)
+		_, err := api.RestoreAtStart(ctx, api.RestoreOptions{File: cfg.RestoreFile, Password: cfg.RestorePassword, DataDir: cfg.DataDir, StacksDir: stacksDir, Env: cfg.Env}, log)
 		if errors.Is(err, api.ErrRestoreSkipped) {
 			log.Warn(err.Error())
 		} else if err != nil {
@@ -405,6 +407,9 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 		} else if seeded {
 			log.Info("demo data created")
 		}
+		if err := demo.SeedMetrics(ctx, db, host.LocalID); err != nil {
+			log.Warn("demo metrics", "err", err)
+		}
 	}
 
 	nodeUpd := &selfupdate.NodeUpdater{
@@ -477,6 +482,8 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	apiSrv.StartAutoRestart(ctx)
 	apiSrv.StartCoolify(ctx)
 	apiSrv.StartScheduler(ctx)
+	apiSrv.StartMetrics(ctx)
+	apiSrv.StartGitOps(ctx)
 	if !cfg.Demo { // the demo never publishes anything anywhere
 		apiSrv.StartStatusSnapshot(ctx)
 	}
@@ -523,7 +530,7 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 		}
 		ln, err := net.Listen("tcp", cfg.Listen)
 		if err != nil {
-			return nil, fmt.Errorf("listen %s: %w", cfg.Listen, err)
+			return nil, config.ListenError("MOORAGE_LISTEN", cfg.Listen, err)
 		}
 		go func() {
 			log.Info("moorage listening", "addr", cfg.Listen, "stacks", cfg.StacksDir, "version", version, "metrics", cfg.MetricsToken != "", "webUI", true)

@@ -27,6 +27,10 @@ Univerzální funkce pro každého správce Docker/Compose hostů:
 
 | Nápad | Proč | Poznámka | Zdroj |
 |---|---|---|---|
+| **Doručení alertů v historii** | Settings by ukázal „poslední alert doručen 12:04“ a nedoručené alerty by byly vidět. | Navazuje na M21D (stav Notifications); dnes se doručení neukládá. | agent |
+| **Grafy per kontejner a CPU/síť hostu** | M21I ukládá jen součet stacku a paměť/disk hostu. | Agent by musel posílat CPU a síť hostu; per kontejner je víc řádků v DB. | agent |
+| **Kontrola architektury image před přesunem** | M21K jen varuje; přesun na arm64 může selhat až při startu. | Dotaz na manifest v registru (imagefind už registry čte). | agent |
+| **Chyby certifikátu proxy v kartě domény** | Špatné DNS se dnes pozná jen z logu proxy. | Číst log Caddy/Traefiku nebo ACME stav. | agent |
 | **Tiché hodiny a opakované připomínky alertů** | Nerušit v noci u nekritických kontrol a připomenout trvající výpadek po X hodinách. | Malá; nastavení per kanál nebo globálně. | agent |
 | **Automatická instalace Moorage v okně údržby** | Policy auto u vlastního stacku by Moorage opravdu aktualizovala, ne jen oznámila. | Střední; staví na M19C. Riziko: Moorage se mění bez člověka. V M19 uživatel zvolil variantu bez toho (2026-11-27). | agent |
 | **Pull + Apply & restart pro vlastní buildy Moorage** | Update z kontroly image i pro image, které nejsou podepsaný release (fork, vlastní registr). | Malá; helper s rollbackem z M19A, bez ověření podpisu. | agent |
@@ -50,7 +54,7 @@ Vestavěné (`builtin`) funkce a integrace mimo univerzální jádro, zapínatel
 | **Shell completions a multi-profil CLI (`~/.config/moorage/config.json`)** | Automatické doplňování pro bash/zsh/fish a přepínání více vzdálených hubů bez opakování `--url` a `--token`. | nápad (po M16B) | agent |
 | **Windows Named Pipe pro lokální CLI** | Lokální CLI připojení bez TCP portu i na Windows hostech (v M16B lokálně přes Unix socket na Linuxu/macOS, na Windows přes `--url` + token). | nápad (po M16B) | agent |
 | **Vlastní klávesové mapování a motivy pro TUI** | Přizpůsobení zkratek a barevného schématu v `moorage cli` mimo výchozí paletu „klidný přístav“. | nápad (po M16B) | agent |
-| **GitOps sync (pull z Git repozitáře)** | Napojení stacku na GitHub/Gitea/Forgejo větev s automatickým nasazením po commitu nebo webhooku. | nápad | agent |
+| **GitOps sync (pull z Git repozitáře)** | Napojení stacku na GitHub/Gitea/Forgejo větev s automatickým nasazením po commitu nebo webhooku. | zařazeno do `M21G` (`PLAN.md`) | agent |
 | **Privátní registry přihlášení** | Správa přihlašovacích údajů pro soukromé registry (GHCR, Docker Hub, vlastní registry) pro pull i kontrolu aktualizací. | nápad | agent |
 | **Sdílené proměnné mezi stacky** | Centrální proměnné na úrovni hosta/hubu sdílené mezi více stacky (Coolify styl). | nápad | agent |
 | **Šifrování `.env` v historii (age/SOPS) + push na remote** | Šifrování tajných hodnot v `history.git` pro bezpečný push záloh na GitHub/Gitea. | nápad | agent |
@@ -58,8 +62,9 @@ Vestavěné (`builtin`) funkce a integrace mimo univerzální jádro, zapínatel
 | **Export SLA / incident reportů** | Měsíční přehled výpadků a dostupnosti v Markdownu/JSON. | nápad | agent |
 | **Záložní hub (pasivní standby)** | Standby hub přebírající replikovanou SQLite (např. Litestream) s fencingem. | nápad | uživatel + agent |
 | **Vyhledávání image při zakládání stacku** | Našeptávač názvů image z Docker Hubu / GHCR. | implementováno (`imagefind`) | agent |
-| **Obnova z S3 / WebDAV při prvním spuštění** | `MOORAGE_RESTORE_FILE` z M20K umí jen lokální soubor; varianta stáhne poslední vzdálenou zálohu (S3, WebDAV) podle nastavení v env. | nápad (po M20K); střední, přístupové klíče v env | agent |
-| **Přesun stacku na jiný host pomocí snapshotu** | Snapshot (data + konfigurace) obnovený na jiném hostu = migrace stacku jedním tokem. | nápad (po M18F) | agent |
+| **Obnova z S3 / WebDAV při prvním spuštění** | `MOORAGE_RESTORE_FILE` z M20K umí jen lokální soubor; varianta stáhne poslední vzdálenou zálohu (S3, WebDAV) podle nastavení v env. | zařazeno do `M21C` (`PLAN.md`) | agent |
+| **Přesun stacku na jiný host pomocí snapshotu** | Snapshot (data + konfigurace) obnovený na jiném hostu = migrace stacku jedním tokem. | zařazeno do `M21K` (`PLAN.md`) | agent |
+| **Přesun jednotlivé služby na jiný host** | Vyjmout jednu službu stacku do nového stacku na jiném hostu. Rozbije `depends_on` a vnitřní síť (app → db), Moorage by musel upozornit a přepsat adresy. | nápad (po M21K); odloženo uživatelem, přesouvá se celý stack | uživatel |
 | **Databázově vědomé snapshoty (`pg_dump` / `mysqldump` hooky)** | Snapshot databáze bez pauzy a s jistotou obnovy; hook z katalogu receptů M18E. | nápad (po M18F) | agent |
 | **`restic-backup` zálohuje i složku snapshotů** | Snapshoty z M18F se dostanou mimo server a do retence Resticu bez další konfigurace. | nápad (po M18F) | agent |
 | **Uložení image do snapshotu (`docker save`)** | Obnova i tehdy, když tag z registru zmizel nebo host je offline. | nápad (po M18F) | agent |
@@ -94,7 +99,9 @@ Samostatné kontejnerové služby v `moorage-addons` spouštěné do společnéh
 | **Log shipper (`log-shipper` / Vector / Fluent Bit)** | Dlouhodobé odesílání logů kontejnerů do VictoriaLogs / Loki (jádro Moorage logy neukládá). | nápad | agent |
 | **Node Exporter (`node-exporter`)** | Detailní metriky hosta (disk I/O, síť, teplota CPU na Pi) pro Prometheus/Grafanu. | nápad | agent |
 | **Autoheal (`autoheal`)** | Automatický restart kontejnerů ve stavu `unhealthy` podle labelu. | nápad | agent |
-| **Tunnel connector (`cloudflared` / `pangolin`)** | Bezpečné vystavení vybraných služeb bez otevírání portů na domácím routeru. | nápad | agent |
+| **Tunnel connector (`cloudflared` / `pangolin`)** | Bezpečné vystavení vybraných služeb bez otevírání portů na domácím routeru. | cloudflared zařazen do `M21F` (`PLAN.md`) | agent |
+| **Pangolin tunel** | Vlastní tunelový server na VPS (WireGuard): provoz nevidí třetí strana. Druhý tunel vedle cloudflared, stejné napojení přes proxy hostu. | nápad (po M21F) | uživatel + agent |
+| **Další DNS poskytovatelé pro certifikáty** | DNS-01 i mimo Cloudflare (deSEC, Hetzner, OVH, Route 53…) pro wildcard a homelab bez otevřených portů. | nápad (po M21E) | agent |
 
 ---
 

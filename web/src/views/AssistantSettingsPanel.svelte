@@ -14,7 +14,7 @@
   let error = $state('');
   let saved = $state(false);
   let busy = $state(false);
-  let found = $state<Record<string, { models: AssistantModelInfo[]; error?: string; at?: string; loading?: boolean }>>({});
+  let found = $state<Record<string, { models: AssistantModelInfo[]; error?: string; at?: string; loading?: boolean; notChat?: string[] }>>({});
   let tests = $state<Record<string, { ok: boolean; text: string } | 'running'>>({});
 
   const types = [
@@ -76,7 +76,7 @@
     try {
       const u = unsaved(p);
       const r = await api.assistantModels(p.id, fresh, u.draft, u.key);
-      found[p.id] = { models: r.models, error: r.error, at: r.at };
+      found[p.id] = { models: r.models, error: r.error, at: r.at, notChat: r.notChat };
     } catch (e) {
       found[p.id] = { models: found[p.id]?.models ?? [], error: (e as Error).message };
     }
@@ -187,6 +187,13 @@
             <ModelList models={found[p.id].models} fallbackGroup={types.find((t) => t.value === p.type)?.label ?? p.type}
               ticked={p.models ?? []} tickable={ticksOnly(p)} ontoggle={(id) => toggleModel(p, id)} />
           {/if}
+          <!-- M21A: ticked earlier, but the model can't chat (it isn't in the list any more) -->
+          {#each (found[p.id]?.notChat ?? []).filter((m) => p.models?.includes(m)) as m (m)}
+            <span class="meta notchat">
+              <span class="mono">{m}</span> <span class="tag">not a chat model</span>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => toggleModel(p, m)}>Untick</button>
+            </span>
+          {/each}
         </div>
         <div class="acts">
           <button type="button" class="btn btn-sm" onclick={() => detect(p, true)}><Icon name="refresh" /> Load models</button>
@@ -314,5 +321,17 @@
     gap: 6px;
     align-items: center;
     color: var(--afloat-text);
+  }
+  .notchat {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .notchat .tag {
+    font-size: 11px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--signal-wash);
+    color: var(--signal);
   }
 </style>

@@ -2,10 +2,10 @@
   import { untrack } from 'svelte';
   import { api, type DeletedStack, type ImageLookup, type ImageCandidate, type LintIssue, type LintResult } from '../lib/api';
   import { app, link, userPrefs } from '../lib/state.svelte';
-  import Icon from '../lib/Icon.svelte';
+  import Icon, { type IconName } from '../lib/Icon.svelte';
   import ComposeEditor from '../lib/ComposeEditor.svelte';
   import EnvEditor from '../lib/EnvEditor.svelte';
-  import SetupHint from '../lib/SetupHint.svelte';
+  import Select from '../lib/Select.svelte';
 
   let { onCreated }: { onCreated: (name: string) => void } = $props();
 
@@ -112,8 +112,13 @@
     return () => clearTimeout(t);
   });
 
+  // M21J: Try creates the stack with limits and an end time and starts it right away
+  let trying = $state(false);
+  let trialHours = $state(24);
   async function create(e: SubmitEvent | null, overwrite?: boolean) {
     e?.preventDefault();
+    const submitter = (e as SubmitEvent | null)?.submitter as HTMLButtonElement | null;
+    if (submitter) trying = submitter.value === 'try';
     error = '';
     busy = true;
     try {
@@ -128,8 +133,10 @@
         return;
       }
       envConflicts = null;
-      const created = await api.create(name, compose, env);
-      app.generatedNote = created?.generatedNote ?? '';
+      const created = await api.create(name, compose, env, undefined, trying ? { hours: trialHours } : undefined);
+      app.generatedNote = [created?.generatedNote, created?.trialError ? `The trial stack couldn't start: ${created.trialError}` : '']
+        .filter(Boolean)
+        .join(' ');
       onCreated(name);
     } catch (err) {
       error = (err as Error).message;
@@ -154,30 +161,57 @@
   function useConverted() {
     compose = converted;
     if (!name && /^[a-z0-9][a-z0-9_-]{0,62}$/.test(convService)) name = convService;
+    source = 'compose';
     dlg.close();
   }
+
+  // M21D (new stack D): first pick how to deploy, then the editor opens the way the user's
+  // Experience & editor preferences say. Git (M21G) and Dockerfile (M21B) tiles come with
+  // those features; until then they're hidden, not disabled.
+  type Source = 'compose' | 'image';
+  let source = $state<Source | null>(null);
+  const preferred = $derived(userPrefs().newStackDefault === 'templates' ? 'template' : 'compose');
+  type Tile = { id: string; label: string; detail: string; icon: IconName; href?: string; pick?: () => void };
+  const tiles: Tile[] = [
+    { id: 'template', label: 'Template', detail: 'A ready app from the catalog, with its settings filled in.', icon: 'template', href: link('templates') },
+    { id: 'compose', label: 'Docker Compose', detail: 'Write or paste a compose file.', icon: 'code', pick: () => (source = 'compose') },
+    {
+      id: 'run', label: 'docker run', detail: 'Paste a docker run command; Moorage turns it into compose.', icon: 'terminal',
+      pick: () => { converted = ''; convError = ''; dlg.showModal(); },
+    },
+    { id: 'image', label: 'From an image', detail: 'Name an image; Moorage finds or builds a compose file for it.', icon: 'search', pick: () => (source = 'image') },
+    { id: 'import', label: 'Import', detail: 'Bring stacks over from Portainer, Dockge or Coolify.', icon: 'swap', href: '#/settings/import' },
+  ];
 </script>
 
 <form class="card card-pad new" onsubmit={create}>
   <div class="head">
     <h1 class="title">New stack</h1>
-    <div class="head-actions">
-      <a class="btn" class:btn-primary={userPrefs().newStackDefault === 'templates'} href={link('templates')}><Icon name="template" /> From template</a>
-      <button type="button" class="btn" onclick={() => { converted = ''; convError = ''; dlg.showModal(); }}>
-        <Icon name="wand" /> Convert docker run
-      </button>
-    </div>
+    {#if source}
+      <button type="button" class="btn btn-ghost" onclick={() => (source = null)}><Icon name="chevronLeft" /> Change source</button>
+    {/if}
   </div>
 
-  {#if userPrefs().newStackDefault === 'templates'}
-    <SetupHint
-      title="Want a pre-configured app?"
-      detail="Your profile prefers starting from app templates. Browse ready-to-deploy Compose templates or continue editing below."
-      actionLabel="Browse templates"
-      actionHref={link('templates')}
-    />
+  {#if !source}
+    <section aria-label="How to deploy">
+      <h2 class="step">1 · How to deploy</h2>
+      <div class="tiles">
+        {#each tiles as t (t.id)}
+          {#if t.href}
+            <a class="tile" class:pref={t.id === preferred} href={t.href}>
+              <span class="ticon"><Icon name={t.icon} /></span><strong>{t.label}</strong><span class="meta">{t.detail}</span>
+            </a>
+          {:else}
+            <button type="button" class="tile" class:pref={t.id === preferred} onclick={t.pick}>
+              <span class="ticon"><Icon name={t.icon} /></span><strong>{t.label}</strong><span class="meta">{t.detail}</span>
+            </button>
+          {/if}
+        {/each}
+      </div>
+    </section>
   {/if}
 
+  {#if source === 'image'}
   <section class="from-image" aria-label="Start from an image">
     <label class="label" for="simage">Start from an image <span class="meta">optional</span></label>
     <div class="find-row">
@@ -212,8 +246,9 @@
       </ul>
     {/if}
   </section>
+  {/if}
 
-  {#if deleted.length > 0}
+  {#if !source && deleted.length > 0}
     <section class="card card-pad find">
       <h2 class="section-title">Restore deleted stack</h2>
       <ul class="cands">
@@ -237,6 +272,8 @@
     </section>
   {/if}
 
+  {#if source === 'compose' || picked}
+  <h2 class="step">2 · Configure</h2>
   <div class="name">
     <label class="label" for="sname">Name</label>
     <input id="sname" class="field" bind:value={name} placeholder="paperless" spellcheck="false" autocomplete="off" required />
@@ -273,9 +310,21 @@
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   <div class="row">
     <a class="btn btn-ghost" href={link('')}>Cancel</a>
-    <button class="btn btn-primary" disabled={!nameOk || !!validation || busy} aria-busy={busy}>Create stack</button>
+    <label class="meta trial-time">
+      Try for
+      <Select label="Trial time" compact value={String(trialHours)} onchange={(v) => (trialHours = Number(v))}
+        items={[{ value: '4', label: '4 h' }, { value: '24', label: '24 h' }, { value: '72', label: '3 days' }, { value: '168', label: '7 days' }]} />
+    </label>
+    <button class="btn" value="try" disabled={!nameOk || !!validation || busy} aria-busy={busy && trying}>Try</button>
+    <button class="btn btn-primary" value="create" disabled={!nameOk || !!validation || busy} aria-busy={busy && !trying}>Create stack</button>
   </div>
-  <p class="meta">Creating saves the files. Deploy starts the containers from the stack page.</p>
+  <p class="meta">
+    Create saves the files; Deploy starts the containers from the stack page. Try starts it right away with at most 1 GB of
+    memory and 1 CPU: when the time runs out it's stopped (never deleted), and Home offers Keep or Remove.
+  </p>
+  {:else}
+    {#if error}<p class="error-text" role="alert">{error}</p>{/if}
+  {/if}
 </form>
 
 <dialog bind:this={dlg} aria-labelledby="conv-title">
@@ -318,10 +367,47 @@
     flex-wrap: wrap;
     gap: 12px;
   }
-  .head-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
+  .step {
+    margin: 0 0 10px;
+    color: var(--mist);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 10px;
+  }
+  .tile {
+    display: grid;
+    gap: 4px;
+    align-content: start;
+    justify-items: start;
+    padding: 14px;
+    border: 0;
+    border-radius: var(--r-lg);
+    background: var(--pier-raised);
+    box-shadow: inset 0 0 0 1px var(--rope-strong);
+    color: var(--foam);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .tile:hover {
+    box-shadow: inset 0 0 0 1px var(--buoy);
+    text-decoration: none;
+  }
+  .tile:focus-visible {
+    outline: 2px solid var(--buoy);
+  }
+  .tile.pref {
+    box-shadow: inset 0 0 0 2px var(--buoy);
+  }
+  .ticon {
+    color: var(--buoy-text);
+    font-size: 18px;
+    margin-bottom: 4px;
   }
   .title {
     font-size: 22px;
@@ -334,7 +420,14 @@
   .row {
     display: flex;
     justify-content: flex-end;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
+  }
+  .trial-time {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
   .btn:disabled {
     opacity: 0.45;

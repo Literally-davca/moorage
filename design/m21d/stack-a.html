@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M21D · Stack</title>
+<style>
+/* M21D mockups: tokens from .interface-design/system.md (dark "deep water"). Static, mock data only. */
+:root {
+  --deep-water: #0f1a1f; --pier: #16242a; --pier-raised: #1c2d34; --well: #0b1418;
+  --foam: #e8eeee; --mist: #b7c4c6; --haze: #7d8f93; --murk: #5e7074;
+  --rope: rgba(232, 238, 238, .06); --rope-strong: rgba(232, 238, 238, .10); --rope-stronger: rgba(232, 238, 238, .14);
+  --buoy: #ff7a45; --buoy-ink: #2a1206; --buoy-wash: rgba(255, 122, 69, .12); --buoy-text: #ff9a6e;
+  --afloat: #4cc38a; --adrift: #f2555a; --adrift-text: #ff8a8e; --adrift-wash: rgba(242, 85, 90, .15);
+  --signal: #f5c451; --signal-wash: rgba(245, 196, 81, .14); --info: #4da3ff; --info-text: #8cc4ff; --info-wash: rgba(77, 163, 255, .16);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep-water); color: var(--foam); font: 14px/1.5 "Onest", system-ui, sans-serif; }
+a { color: var(--buoy-text); text-decoration: none; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.meta { color: var(--haze); font-size: 12px; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; } h3 { font-size: 13px; margin: 0; color: var(--mist); }
+
+/* shell: sidebar + main; no top nav row (proposal 1) */
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--pier); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--rope); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 2px 8px 10px; }
+.brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--buoy); display: inline-block; }
+.search { background: var(--well); border-radius: var(--r-sm); padding: 7px 10px; color: var(--haze); display: flex; justify-content: space-between; margin-bottom: 8px; }
+.kbd { font-size: 11px; color: var(--murk); border: 1px solid var(--rope-stronger); border-radius: 4px; padding: 0 5px; }
+.nav a, .nav div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.nav a.on { background: var(--buoy-wash); color: var(--foam); }
+.nav .count { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 999px; }
+.count.red { background: var(--adrift-wash); color: var(--adrift-text); } .count.blue { background: var(--info-wash); color: var(--info-text); }
+.sect { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--murk); padding: 12px 10px 4px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.up { background: var(--afloat); } .deg { background: var(--signal); } .down { background: var(--adrift); } .off { background: var(--haze); }
+.side .foot { margin-top: auto; padding: 8px 10px; }
+
+.main { padding: 18px 24px; display: grid; gap: 14px; align-content: start; max-width: 1240px; }
+.top { display: flex; align-items: center; gap: 10px; }
+.top .grow { flex: 1; }
+.card { background: var(--pier); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: inset 0 0 0 1px var(--rope); }
+.row { display: flex; align-items: center; gap: 10px; }
+.between { justify-content: space-between; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.btn { background: var(--pier-raised); color: var(--foam); border: 0; box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.btn.primary { background: var(--buoy); color: var(--buoy-ink); box-shadow: none; font-weight: 600; }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--mist); }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); white-space: nowrap; }
+.pill.deg { background: var(--signal-wash); color: var(--signal); } .pill.down { background: var(--adrift-wash); color: var(--adrift-text); }
+.pill.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); } .pill.info { background: var(--info-wash); color: var(--info-text); }
+.pill.try { background: var(--buoy-wash); color: var(--buoy-text); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--haze); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--rope-strong); }
+td { padding: 8px; border-bottom: 1px solid var(--rope); vertical-align: middle; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rope-strong); }
+.tabs a { padding: 8px 12px; color: var(--mist); border-bottom: 2px solid transparent; }
+.tabs a.on { color: var(--foam); border-color: var(--buoy); }
+.spark { display: block; width: 100%; height: 34px; }
+.bar { height: 6px; border-radius: 3px; background: var(--rope-strong); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--afloat); }
+.bar i.warn { background: var(--signal); }
+.callout { border-radius: var(--r-md); padding: 10px 12px; background: var(--signal-wash); color: var(--signal); }
+.callout.red { background: var(--adrift-wash); color: var(--adrift-text); }
+details summary { cursor: pointer; color: var(--mist); }
+.note { border-left: 3px solid var(--buoy); padding: 6px 12px; background: var(--well); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--mist); font-size: 13px; }
+@media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .side { display: none; } .main { padding: 12px 16px; } }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><i></i> Moorage</div>
+    <div class="search">Search or jump… <span class="kbd">Ctrl K</span></div>
+    <nav class="nav">
+      <a href="home-a.html">Home</a><a href="#">Logs</a>
+      <a href="#">Monitoring <span class="count red">1</span></a>
+      <a href="#">Image updates <span class="count blue">3</span></a>
+    </nav>
+    <div class="sect">Stacks · ep-pi ▾</div>
+    <nav class="nav">
+      <a class="on" href="stack-a.html"><span class="dot deg"></span> immich <span class="meta" style="margin-left:auto">3/4</span></a>
+      <a href="#"><span class="dot up"></span> jellyfin</a><a href="#"><span class="dot up"></span> nextcloud</a>
+      <a href="#"><span class="dot up"></span> vaultwarden</a><a href="#"><span class="dot off"></span> homeassistant</a>
+    </nav>
+    <div class="foot nav"><a href="settings-a.html">Settings</a></div>
+  </aside>
+
+  <main class="main">
+    <!-- header: name, state, the link I came for, the actions I use -->
+    <div class="top">
+      <h1>immich</h1><span class="pill deg">Degraded · 3/4</span>
+      <a href="#">photos.example.com ↗</a>
+      <span class="grow"></span>
+      <button class="btn">Restart</button><button class="btn">Stop</button>
+      <button class="btn primary">Update (1)</button>
+      <button class="btn ghost" title="Down, Move to host, Snapshot, Terminal, Delete">More ▾</button>
+    </div>
+
+    <!-- 5 tabs instead of 7 -->
+    <nav class="tabs">
+      <a class="on" href="#">Overview</a><a href="#">Compose</a><a href="#">Logs</a><a href="#">History</a><a href="#">Files</a>
+    </nav>
+
+    <!-- the problem, once, with its fix -->
+    <section class="callout red">
+      <div class="row between"><strong>machine-learning runs out of memory</strong><span class="meta" style="color:inherit">exit 137 · 5 restarts in 10 min</span></div>
+      <div style="margin:4px 0 8px">The container hits its 2 GB limit while loading the model.</div>
+      <div class="row"><button class="btn primary">Raise limit to 3 GB (diff)</button><button class="btn">Open logs</button><button class="btn ghost">Ignore</button><button class="btn ghost">Ask the assistant</button></div>
+    </section>
+
+    <section class="card">
+      <table>
+        <tr><th></th><th>Service</th><th>State</th><th>CPU</th><th>RAM</th><th>RAM 24 h</th><th></th></tr>
+        <tr><td><span class="dot up"></span></td><td>server<div class="meta mono">immich-server:v1.120.2</div></td><td>Up 3 days</td><td>4.4 %</td><td>392 MB</td>
+          <td style="width:140px"><svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline fill="none" stroke="#4CC38A" stroke-width="1.5" points="0,20 20,19 40,18 60,19 80,17 100,18"/></svg></td><td><button class="btn ghost">⋯</button></td></tr>
+        <tr><td><span class="dot down"></span></td><td>machine-learning<div class="meta mono">immich-machine-learning:v1.120.2</div></td><td style="color:var(--adrift-text)">Restarting (137)</td><td>–</td><td>–</td>
+          <td><svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none"><polyline fill="none" stroke="#F2555A" stroke-width="1.5" points="0,25 15,5 20,28 35,5 40,28 55,5 60,28 75,5 80,28 100,28"/></svg></td><td><button class="btn ghost">⋯</button></td></tr>
+        <tr><td><span class="dot up"></span></td><td>redis</td><td>Up 3 days</td><td>0.2 %</td><td>9 MB</td><td></td><td><button class="btn ghost">⋯</button></td></tr>
+        <tr><td><span class="dot up"></span></td><td>database</td><td>Up 3 days</td><td>0.9 %</td><td>141 MB</td><td></td><td><button class="btn ghost">⋯</button></td></tr>
+      </table>
+      <p class="meta" style="margin:8px 0 0">Ports, health details and the terminal are in each row's ⋯ menu.</p>
+    </section>
+
+    <div class="grid2">
+      <section class="card">
+        <h2>Links</h2>
+        <div class="row between"><span>server</span><a href="#">photos.example.com</a></div>
+        <details style="margin-top:6px"><summary class="meta">3 services without a link</summary><div class="meta">redis, database, machine-learning – internal only</div></details>
+      </section>
+      <section class="card">
+        <h2>Images</h2>
+        <div class="row between"><span>immich-server</span><span class="pill info">v1.121.0 available</span></div>
+        <details style="margin-top:6px"><summary class="meta">Update policy: Notify</summary><div class="meta">Off · Notify · Auto in maintenance window · Check now</div></details>
+      </section>
+    </div>
+
+    <div class="note">Changes against today: actions in the header (today they're hidden below), the problem shown once with a concrete fix (today “Update the agent…” twice), 7 tabs → 5 (Dependencies and Snapshots go to History and the More menu), ports and terminal per row in ⋯, image policy collapsed. “Created 3 d ago · refreshes every 5 s” removed.</div>
+  </main>
+</div>
+</body>
+</html>

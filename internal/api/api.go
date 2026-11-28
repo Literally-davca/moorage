@@ -312,6 +312,24 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/hosts/{host}/stacks", s.user(s.listStacks))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}", s.user(s.getStack))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/stats", s.user(s.stackStats))
+	mux.Handle("GET /api/hosts/{host}/metrics", s.user(s.metricSeries))
+	mux.Handle("GET /api/hosts/{host}/metrics/stacks", s.user(s.stacksMemory))
+	mux.Handle("GET /api/trials", s.user(s.listTrials))
+	mux.Handle("GET /api/hosts/{host}/proxy", s.user(s.getProxy))
+	mux.Handle("PUT /api/hosts/{host}/proxy", s.admin(s.putProxy))
+	mux.Handle("DELETE /api/hosts/{host}/proxy", s.admin(s.deleteProxy))
+	mux.Handle("POST /api/hosts/{host}/stacks/{name}/domain", s.admin(s.setStackDomain))
+	mux.Handle("PUT /api/hosts/{host}/tunnel", s.admin(s.putTunnel))
+	mux.Handle("POST /api/hosts/{host}/stacks/{name}/move", s.admin(s.moveStack))
+	mux.Handle("GET /api/hosts/{host}/stacks/{name}/move", s.user(s.moveState))
+	mux.Handle("GET /api/hosts/{host}/stacks/{name}/git", s.user(s.getGitLink))
+	mux.Handle("PUT /api/hosts/{host}/stacks/{name}/git", s.admin(s.putGitLink))
+	mux.Handle("DELETE /api/hosts/{host}/stacks/{name}/git", s.admin(s.detachGit))
+	mux.Handle("POST /api/hosts/{host}/stacks/{name}/git/{action}", s.admin(s.gitAction))
+	mux.Handle("DELETE /api/hosts/{host}/tunnel", s.admin(s.deleteTunnel))
+	mux.Handle("POST /api/hosts/{host}/tunnel/public", s.admin(s.setTunnelPublic))
+	mux.Handle("POST /api/hosts/{host}/trials/{name}/keep", s.admin(s.keepTrial))
+	mux.Handle("POST /api/hosts/{host}/trials/{name}/remove", s.admin(s.removeTrial))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/history", s.user(s.history))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/history/{hash}", s.user(s.stackVersion))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/timeline", s.user(s.stackTimeline))
@@ -584,6 +602,11 @@ func (s *Server) Handler() http.Handler {
 		}
 		if r.URL.Path == "/mcp" {
 			s.handleMCP(w, r)
+			return
+		}
+		if tok, ok := strings.CutPrefix(r.URL.Path, "/api/webhooks/git/"); ok && tok != "" && !strings.Contains(tok, "/") { // M21G
+			r.SetPathValue("token", tok)
+			s.handleGitWebhook(w, r)
 			return
 		}
 		if tok, ok := strings.CutPrefix(r.URL.Path, "/api/webhooks/registry/"); ok && tok != "" && !strings.Contains(tok, "/") {
@@ -1378,9 +1401,19 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 		// Template is set when the files were rendered from a template. It only changes
 		// the first version message; the files are the admin's reviewed ones.
 		Template *templateRef `json:"template"`
+		// Trial (M21J): create the stack with limits and an end time, and start it.
+		Trial *trialRequest `json:"trial"`
 	}
 	if !readJSON(w, r, &req) {
 		return
+	}
+	if req.Trial != nil {
+		limited, err := req.Trial.apply(req.Compose)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		req.Compose = limited
 	}
 	note, ok := s.templateNote(r, req.Template)
 	if !ok {
@@ -1411,7 +1444,16 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 	}
 	s.stackEvent(r, name, "create", detail)
 	setAuditStack(r, name)
-	writeJSON(w, http.StatusCreated, map[string]any{"name": name, "generated": gres.Generated, "generatedNote": generatedSummary(gres.Generated)})
+	out := map[string]any{"name": name, "generated": gres.Generated, "generatedNote": generatedSummary(gres.Generated)}
+	if req.Trial != nil {
+		op, err := s.startTrial(r, h, name, *req.Trial)
+		if err != nil {
+			out["trialError"] = err.Error()
+		} else {
+			out["op"] = op
+		}
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (s *Server) updateStack(w http.ResponseWriter, r *http.Request) {
@@ -1424,6 +1466,13 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
+	// M21G: compose from Git is read-only here; .env stays editable
+	if g, linked := s.gitLinked(r.Context(), r.PathValue("host"), name); linked {
+		if cur, err := h.GetStack(r.Context(), name); err == nil && cur.Compose != req.Compose {
+			writeErr(w, http.StatusConflict, errGitReadOnly(g).Error())
+			return
+		}
+	}
 	req.Env = s.expandSharedSecrets(r.Context(), r.PathValue("host"), req.Env)
 	gres := lint.GenResult{Compose: req.Compose, Env: req.Env}
 	if st, err := h.GetStack(r.Context(), name); err != nil || !st.Self {
@@ -1490,6 +1539,9 @@ func (s *Server) deleteStack(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	_ = s.store.DeleteStackMetrics(r.Context(), r.PathValue("host"), name) // M21I
+	_ = s.store.DeleteGitStack(r.Context(), r.PathValue("host"), name)     // M21G
+	_ = s.store.DeleteTrial(r.Context(), r.PathValue("host"), name)        // M21J
 	s.log.Info("stack deleted", "host", r.PathValue("host"), "stack", name, "user", currentUser(r).Username)
 	s.stackEvent(r, name, "delete", "")
 	w.WriteHeader(http.StatusNoContent)

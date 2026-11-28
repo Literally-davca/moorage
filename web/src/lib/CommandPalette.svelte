@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { chat as assistantChat, open as openAssistant } from './assistantStore.svelte';
   import { api, type Check, type SisterLinks, type StackSummary } from './api';
   import { app, isAdmin, link, setHost, stackLabel } from './state.svelte';
@@ -47,13 +48,16 @@
     loading = false;
   }
 
+  // only `open` may re-run this: loadAll reads app.hosts, which refreshes in the
+  // background, and a re-run would clear what the user is typing
   $effect(() => {
-    if (open) {
+    if (!open) return;
+    untrack(() => {
       query = '';
       cursor = 0;
       void loadAll();
       queueMicrotask(() => inputEl?.focus());
-    }
+    });
   });
 
   function onGlobalKey(e: KeyboardEvent) {

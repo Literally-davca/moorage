@@ -72,6 +72,7 @@ const (
 	EventRollback     = "rollback"      // an automatic rollback after a failed update
 	EventDeployFailed = "deploy_failed" // a stack operation (up, restart, pull…) failed
 	EventAgents       = "agents"        // an agent went offline / came back
+	EventTrial        = "trial"         // a stack being tried ran out of time (M21J)
 )
 
 // Kinds of messages that aren't channel subscriptions (Message.Event only).
@@ -82,7 +83,7 @@ const (
 )
 
 // Events lists the known event kinds.
-var Events = []string{EventChecks, EventAutoUpdate, EventRollback, EventDeployFailed, EventAgents}
+var Events = []string{EventChecks, EventAutoUpdate, EventRollback, EventDeployFailed, EventAgents, EventTrial}
 
 // WantsEvent reports whether the channel is subscribed to eventKind.
 func (c Config) WantsEvent(eventKind string) bool {

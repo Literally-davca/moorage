@@ -91,16 +91,22 @@ func (s *Server) effectiveRemoteBackup(ctx context.Context) (remoteBackupConfig,
 			_ = json.Unmarshal([]byte(raw), &cfg)
 		}
 	}
+	return remoteBackupWithEnv(cfg, s.cfg.Env)
+}
+
+// remoteBackupWithEnv lays the MOORAGE_BACKUP_* variables over cfg. M21C uses it alone at
+// first start, when there is no database yet.
+func remoteBackupWithEnv(cfg remoteBackupConfig, env map[string]string) (remoteBackupConfig, map[string]bool) {
 	fromEnv := map[string]bool{}
 	envStr := func(envKey, field string, dst *string) {
-		if v := strings.TrimSpace(s.cfg.Env[envKey]); v != "" {
+		if v := strings.TrimSpace(env[envKey]); v != "" {
 			*dst = v
 			fromEnv[field] = true
 		}
 	}
 	envStr("MOORAGE_BACKUP_PASSWORD", "backupPassword", &cfg.BackupPassword)
 	envStr("MOORAGE_BACKUP_SCHEDULE", "schedule", &cfg.Schedule)
-	if v := strings.TrimSpace(s.cfg.Env["MOORAGE_BACKUP_RETENTION"]); v != "" {
+	if v := strings.TrimSpace(env["MOORAGE_BACKUP_RETENTION"]); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			cfg.Retention = n
 			fromEnv["retention"] = true
@@ -112,13 +118,13 @@ func (s *Server) effectiveRemoteBackup(ctx context.Context) (remoteBackupConfig,
 	envStr("MOORAGE_BACKUP_S3_ACCESS_KEY", "s3AccessKey", &cfg.S3AccessKey)
 	envStr("MOORAGE_BACKUP_S3_SECRET_KEY", "s3SecretKey", &cfg.S3SecretKey)
 	envStr("MOORAGE_BACKUP_S3_PREFIX", "s3Prefix", &cfg.S3Prefix)
-	if strings.EqualFold(strings.TrimSpace(s.cfg.Env["MOORAGE_BACKUP_S3_ALLOW_PRIVATE"]), "true") {
+	if strings.EqualFold(strings.TrimSpace(env["MOORAGE_BACKUP_S3_ALLOW_PRIVATE"]), "true") {
 		cfg.S3AllowPrivate = true
 	}
 	envStr("MOORAGE_BACKUP_WEBDAV_URL", "webdavUrl", &cfg.WebDAVURL)
 	envStr("MOORAGE_BACKUP_WEBDAV_USER", "webdavUsername", &cfg.WebDAVUsername)
 	envStr("MOORAGE_BACKUP_WEBDAV_PASSWORD", "webdavPassword", &cfg.WebDAVPassword)
-	if strings.EqualFold(strings.TrimSpace(s.cfg.Env["MOORAGE_BACKUP_WEBDAV_ALLOW_PRIVATE"]), "true") {
+	if strings.EqualFold(strings.TrimSpace(env["MOORAGE_BACKUP_WEBDAV_ALLOW_PRIVATE"]), "true") {
 		cfg.WebDAVAllowPrivate = true
 	}
 	if fromEnv["s3Endpoint"] && cfg.S3Bucket != "" {
@@ -385,11 +391,7 @@ func uploadAndPruneS3(ctx context.Context, cfg remoteBackupConfig, filePath, fil
 	c := guardedClient(3*time.Minute, cfg.S3AllowPrivate)
 	defer c.CloseIdleConnections()
 
-	prefix := cfg.S3Prefix
-	if prefix != "" && !strings.HasSuffix(prefix, "/") {
-		prefix += "/"
-	}
-	objKey := prefix + fileName
+	objKey := s3Prefix(cfg) + fileName
 	if err := s3Request(ctx, c, cfg, http.MethodPut, "/"+cfg.S3Bucket+"/"+objKey, "", payload, nil); err != nil {
 		return 0, fmt.Errorf("S3 upload: %w", err)
 	}
@@ -397,31 +399,10 @@ func uploadAndPruneS3(ctx context.Context, cfg remoteBackupConfig, filePath, fil
 	if cfg.Retention <= 0 {
 		return 0, nil
 	}
-	q := url.Values{}
-	q.Set("list-type", "2")
-	if prefix != "" {
-		q.Set("prefix", prefix)
-	}
-	var listBody []byte
-	if err := s3Request(ctx, c, cfg, http.MethodGet, "/"+cfg.S3Bucket, q.Encode(), nil, &listBody); err != nil {
+	keys, err := listS3Backups(ctx, c, cfg)
+	if err != nil {
 		return 0, nil // upload succeeded; list failure does not fail the backup
 	}
-	var parsed struct {
-		Contents []struct {
-			Key          string `xml:"Key"`
-			LastModified string `xml:"LastModified"`
-		} `xml:"Contents"`
-	}
-	if xml.Unmarshal(listBody, &parsed) != nil {
-		return 0, nil
-	}
-	var keys []string
-	for _, it := range parsed.Contents {
-		if strings.HasSuffix(it.Key, ".mbk") && strings.Contains(path.Base(it.Key), "moorage-backup-") {
-			keys = append(keys, it.Key)
-		}
-	}
-	sort.Strings(keys) // timestamped names sort oldest -> newest
 	pruned := 0
 	for len(keys) > cfg.Retention {
 		old := keys[0]
@@ -433,7 +414,85 @@ func uploadAndPruneS3(ctx context.Context, cfg remoteBackupConfig, filePath, fil
 	return pruned, nil
 }
 
-func s3Request(ctx context.Context, c *http.Client, cfg remoteBackupConfig, method, urlPath, rawQuery string, body []byte, respOut *[]byte) error {
+// listWebDAVBackups returns the backup file names in the WebDAV folder, oldest first.
+func listWebDAVBackups(ctx context.Context, c *http.Client, cfg remoteBackupConfig) ([]string, error) {
+	propReq, err := http.NewRequestWithContext(ctx, "PROPFIND", strings.TrimRight(cfg.WebDAVURL, "/")+"/", nil)
+	if err != nil {
+		return nil, err
+	}
+	propReq.Header.Set("Depth", "1")
+	if cfg.WebDAVUsername != "" || cfg.WebDAVPassword != "" {
+		propReq.SetBasicAuth(cfg.WebDAVUsername, cfg.WebDAVPassword)
+	}
+	presp, err := c.Do(propReq)
+	if err != nil {
+		return nil, fmt.Errorf("WebDAV list: %w", err)
+	}
+	pbody, _ := io.ReadAll(io.LimitReader(presp.Body, 2<<20))
+	presp.Body.Close()
+	if presp.StatusCode < 200 || presp.StatusCode >= 300 {
+		return nil, fmt.Errorf("WebDAV list HTTP %d", presp.StatusCode)
+	}
+	var multi struct {
+		Responses []struct {
+			Href string `xml:"href"`
+		} `xml:"response"`
+	}
+	if err := xml.Unmarshal(pbody, &multi); err != nil {
+		return nil, fmt.Errorf("WebDAV list: %w", err)
+	}
+	var names []string
+	for _, r := range multi.Responses {
+		if base := path.Base(strings.TrimRight(r.Href, "/")); isBackupName(base) {
+			names = append(names, base)
+		}
+	}
+	sort.Strings(names)
+	return names, nil
+}
+
+// listS3Backups returns the Moorage backup keys under the prefix, oldest first (the names
+// carry a timestamp).
+func listS3Backups(ctx context.Context, c *http.Client, cfg remoteBackupConfig) ([]string, error) {
+	q := url.Values{}
+	q.Set("list-type", "2")
+	if p := s3Prefix(cfg); p != "" {
+		q.Set("prefix", p)
+	}
+	var listBody bytes.Buffer
+	if err := s3Request(ctx, c, cfg, http.MethodGet, "/"+cfg.S3Bucket, q.Encode(), nil, &listBody); err != nil {
+		return nil, err
+	}
+	var parsed struct {
+		Contents []struct {
+			Key string `xml:"Key"`
+		} `xml:"Contents"`
+	}
+	if err := xml.Unmarshal(listBody.Bytes(), &parsed); err != nil {
+		return nil, fmt.Errorf("S3 list: %w", err)
+	}
+	var keys []string
+	for _, it := range parsed.Contents {
+		if isBackupName(path.Base(it.Key)) {
+			keys = append(keys, it.Key)
+		}
+	}
+	sort.Strings(keys)
+	return keys, nil
+}
+
+func s3Prefix(cfg remoteBackupConfig) string {
+	if p := cfg.S3Prefix; p != "" && !strings.HasSuffix(p, "/") {
+		return p + "/"
+	}
+	return cfg.S3Prefix
+}
+
+func isBackupName(name string) bool {
+	return strings.HasPrefix(name, "moorage-backup-") && strings.HasSuffix(name, ".mbk")
+}
+
+func s3Request(ctx context.Context, c *http.Client, cfg remoteBackupConfig, method, urlPath, rawQuery string, body []byte, respOut io.Writer) error {
 	base, err := url.Parse(cfg.S3Endpoint)
 	if err != nil {
 		return err
@@ -483,12 +542,12 @@ func s3Request(ctx context.Context, c *http.Client, cfg remoteBackupConfig, meth
 		return err
 	}
 	defer resp.Body.Close()
-	rb, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	if respOut != nil {
-		*respOut = rb
+	if respOut != nil { // a listing (bytes.Buffer) or, M21C, a backup streamed to a file
+		_, err := io.Copy(respOut, resp.Body)
+		return err
 	}
 	return nil
 }
@@ -543,39 +602,10 @@ func uploadAndPruneWebDAV(ctx context.Context, cfg remoteBackupConfig, filePath,
 	if cfg.Retention <= 0 {
 		return 0, nil
 	}
-	propReq, err := http.NewRequestWithContext(ctx, "PROPFIND", strings.TrimRight(cfg.WebDAVURL, "/")+"/", nil)
+	names, err := listWebDAVBackups(ctx, c, cfg)
 	if err != nil {
-		return 0, nil
+		return 0, nil // upload succeeded; list failure does not fail the backup
 	}
-	propReq.Header.Set("Depth", "1")
-	if cfg.WebDAVUsername != "" || cfg.WebDAVPassword != "" {
-		propReq.SetBasicAuth(cfg.WebDAVUsername, cfg.WebDAVPassword)
-	}
-	presp, err := c.Do(propReq)
-	if err != nil {
-		return 0, nil
-	}
-	pbody, _ := io.ReadAll(io.LimitReader(presp.Body, 2<<20))
-	presp.Body.Close()
-	if presp.StatusCode < 200 || presp.StatusCode >= 300 {
-		return 0, nil
-	}
-	var multi struct {
-		Responses []struct {
-			Href string `xml:"href"`
-		} `xml:"response"`
-	}
-	if xml.Unmarshal(pbody, &multi) != nil {
-		return 0, nil
-	}
-	var names []string
-	for _, r := range multi.Responses {
-		base := path.Base(strings.TrimRight(r.Href, "/"))
-		if strings.HasPrefix(base, "moorage-backup-") && strings.HasSuffix(base, ".mbk") {
-			names = append(names, base)
-		}
-	}
-	sort.Strings(names)
 	pruned := 0
 	for len(names) > cfg.Retention {
 		old := names[0]

@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { isAdmin, type SettingsTab } from '../lib/state.svelte';
-  import Icon, { type IconName } from '../lib/Icon.svelte';
+  import { app, isAdmin, type SettingsTab } from '../lib/state.svelte';
+  import SectionNav, { type SectionGroup, type SectionItem } from '../lib/SectionNav.svelte';
+  import type { IconName } from '../lib/Icon.svelte';
   import HostsView from './HostsView.svelte';
   import GeneralSettingsView from './GeneralSettingsView.svelte';
   import BackupsView from './BackupsView.svelte';
@@ -12,39 +13,41 @@
   import TemplateSources from './TemplateSources.svelte';
   import AddonsView from './AddonsView.svelte';
   import ImportView from './ImportView.svelte';
+  import ProxyView from './ProxyView.svelte';
 
   let { tab, onHostsChanged }: { tab: SettingsTab; onHostsChanged: () => void } = $props();
 
-  const tabs = $derived<{ id: SettingsTab; label: string; icon: IconName; href: string }[]>([
-    { id: 'hosts', label: 'Hosts', icon: 'server', href: '#/settings/hosts' },
-    ...(isAdmin()
+  // the UI already knows which hosts are connected; the rest comes from the nav summary
+  const hostsState = $derived.by<Pick<SectionItem, 'note' | 'tone'>>(() => {
+    const off = app.hosts.filter((h) => !h.connected).length;
+    if (!app.hosts.length) return {};
+    return off ? { note: `${off} offline`, tone: 'bad' } : { note: `${app.hosts.length} connected`, tone: 'ok' };
+  });
+
+  const item = (id: SettingsTab, label: string, icon: IconName): SectionItem => ({
+    id,
+    label,
+    icon,
+    href: '#/settings/' + id,
+    ...(id === 'hosts' ? hostsState : app.nav?.settings?.[id]),
+  });
+
+  const groups = $derived<SectionGroup[]>(
+    isAdmin()
       ? [
-          { id: 'general' as const, label: 'General', icon: 'settings' as const, href: '#/settings/general' },
-          { id: 'backups' as const, label: 'Backups', icon: 'download' as const, href: '#/settings/backups' },
-          { id: 'shared-vars' as const, label: 'Shared variables', icon: 'key' as const, href: '#/settings/shared-vars' },
-          { id: 'connections' as const, label: 'Connections', icon: 'link' as const, href: '#/settings/connections' },
-          { id: 'notifications' as const, label: 'Notifications', icon: 'bell' as const, href: '#/settings/notifications' },
-          { id: 'audit' as const, label: 'Audit', icon: 'clipboardList' as const, href: '#/settings/audit' },
-          { id: 'users' as const, label: 'Users', icon: 'users' as const, href: '#/settings/users' },
-          { id: 'templates' as const, label: 'Templates', icon: 'template' as const, href: '#/settings/templates' },
-          { id: 'addons' as const, label: 'Add-ons', icon: 'plug' as const, href: '#/settings/addons' },
-          { id: 'import' as const, label: 'Import', icon: 'swap' as const, href: '#/settings/import' },
+          { label: 'Basics', items: [item('general', 'General', 'settings'), item('hosts', 'Hosts', 'server'), item('users', 'Users & sign-in', 'users')] },
+          { label: 'Alerts', items: [item('notifications', 'Notifications', 'bell')] },
+          { label: 'Data', items: [item('backups', 'Backups', 'download'), item('import', 'Import', 'swap'), item('shared-vars', 'Shared variables', 'key')] },
+          { label: 'Extensions', items: [item('addons', 'Add-ons', 'plug'), item('proxy', 'Domains & tunnel', 'world'), item('connections', 'Connections', 'link'), item('templates', 'Template sources', 'template')] },
+          { label: 'Security', items: [item('audit', 'Audit log', 'clipboardList')] },
         ]
-      : []),
-  ]);
+      : [{ items: [item('hosts', 'Hosts', 'server')] }],
+  );
 
   const activeTab = $derived<SettingsTab>(tab !== 'hosts' && !isAdmin() ? 'hosts' : tab);
 </script>
 
-<div class="settings-page">
-  <nav class="card subtabs" aria-label="Settings sections">
-    {#each tabs as t (t.id)}
-      <a class="tab" href={t.href} aria-current={activeTab === t.id ? 'page' : undefined}>
-        <Icon name={t.icon} /> {t.label}
-      </a>
-    {/each}
-  </nav>
-
+<SectionNav label="Settings sections" {groups} current={activeTab}>
   {#if activeTab === 'hosts'}
     <HostsView onChanged={onHostsChanged} />
   {:else if activeTab === 'general'}
@@ -67,40 +70,7 @@
     <AddonsView />
   {:else if activeTab === 'import'}
     <ImportView />
+  {:else if activeTab === 'proxy'}
+    <ProxyView />
   {/if}
-</div>
-
-<style>
-  .settings-page {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .subtabs {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-    padding: 6px 8px;
-  }
-  .tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 7px;
-    height: 32px;
-    padding: 0 12px;
-    border-radius: var(--r-md);
-    color: var(--mist);
-    font-size: 13px;
-    font-weight: 500;
-    text-decoration: none;
-  }
-  .tab:hover {
-    background: var(--rope);
-    color: var(--foam);
-    text-decoration: none;
-  }
-  .tab[aria-current='page'] {
-    background: var(--buoy-wash);
-    color: var(--foam);
-  }
-</style>
+</SectionNav>

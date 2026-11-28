@@ -3,6 +3,8 @@ package demo
 import (
 	"context"
 	"encoding/json"
+	"math"
+	"time"
 
 	"moorage/internal/store"
 )
@@ -80,4 +82,29 @@ func displayName(stack string) string {
 		return "Home Assistant"
 	}
 	return stack
+}
+
+// SeedMetrics fills 7 days of resource history (M21I) so the charts aren't empty; only
+// when there is none yet.
+func SeedMetrics(ctx context.Context, st *store.Store, hostID string) error {
+	if m, _, _ := st.StackMemoryMax(ctx, hostID, stacks[0].name, time.Now().Add(-8*24*time.Hour)); m > 0 {
+		return nil
+	}
+	now := time.Now().Truncate(5 * time.Minute)
+	var out []store.MetricSample
+	for t := now.Add(-7 * 24 * time.Hour); !t.After(now); t = t.Add(5 * time.Minute) {
+		day := math.Sin(float64(t.Hour()) / 24 * 2 * math.Pi) // busier in the afternoon
+		out = append(out, store.MetricSample{HostID: hostID, TS: t, MemPct: 52 + 8*day, DiskPct: 71})
+		for i, s := range stacks {
+			var cpu float64
+			var mem uint64
+			for _, svc := range s.services {
+				cpu += svc.cpu
+				mem += svc.mem
+			}
+			wave := 1 + 0.2*day + 0.05*math.Sin(float64(t.Unix())/3600+float64(i))
+			out = append(out, store.MetricSample{HostID: hostID, Stack: s.name, TS: t, CPU: cpu * wave, Mem: int64(float64(mem) * wave)})
+		}
+	}
+	return st.SaveMetricSamples(ctx, out)
 }

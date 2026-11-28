@@ -1,10 +1,12 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, engineLabel, formatBytes, statusLabel, type AutoRollback, type Check, type ContainerInfo, type HostInfo, type Op, type StackSummary } from '../lib/api';
-  import { app, canEdit, currentHost, isAdmin, link, setHost } from '../lib/state.svelte';
+  import { api, engineLabel, formatBytes, statusLabel, type AutoRollback, type Check, type ContainerInfo, type HostInfo, type Op, type StackSummary, type Trial } from '../lib/api';
+  import { app, canEdit, currentHost, isAdmin, link, setHost, userPrefs } from '../lib/state.svelte';
   import { checkStatusLabel } from '../lib/checks';
   import Icon from '../lib/Icon.svelte';
   import ServiceLinksCard from './ServiceLinksCard.svelte';
+  import MetricChart from '../lib/MetricChart.svelte';
+  import Confirm from '../lib/Confirm.svelte';
   import ProblemsSummary from './ProblemsSummary.svelte';
   import BulkActions from './BulkActions.svelte';
   import OpPanel from './OpPanel.svelte';
@@ -59,20 +61,75 @@
     try {
       const ov = await api.updates();
       let n = 0;
+      const per: Record<string, number> = {};
       for (const st of ov.stacks ?? []) {
         for (const svc of st.services ?? []) {
           if (svc.status === 'update-available' || svc.status === 'pulled-not-applied' || svc.newerTag || svc.newerMajor) {
             n++;
+            if (st.hostId === app.host) per[st.stack] = (per[st.stack] ?? 0) + 1;
           }
         }
       }
       updateCount = n;
+      updatesByStack = per;
     } catch {
       updateCount = 0;
+      updatesByStack = {};
     }
     api.sisterLinks()
       .then((sl) => (beszelUrl = sl.beszelUrl))
       .catch(() => {});
+    api.stacksMemory()
+      .then((m) => (memSeries = m))
+      .catch(() => (memSeries = {}));
+    api.trials()
+      .then((t) => (trials = t.filter((x) => x.hostId === app.host)))
+      .catch(() => (trials = []));
+  }
+
+  // M21J: stacks being tried, with what they use and the time left
+  let trials = $state<Trial[]>([]);
+  let trialBusy = $state('');
+  let trialErr = $state('');
+  let confirmRemove = $state<Trial | null>(null);
+  let removeOpen = $state(false);
+  function left(t: Trial): string {
+    const h = (new Date(t.expiresAt).getTime() - Date.now()) / 3600000;
+    return h <= 0 ? 'time ran out' : h < 1 ? `ends in ${Math.max(1, Math.round(h * 60))} min` : `ends in ${Math.round(h)} h`;
+  }
+  async function keep(t: Trial) {
+    trialBusy = t.stack;
+    trialErr = '';
+    try {
+      const r = await api.keepTrial(t.hostId, t.stack);
+      if (r.op) ctrOp = r.op;
+      if (r.deployError) trialErr = r.deployError;
+      trials = trials.filter((x) => x !== t);
+    } catch (e) {
+      trialErr = (e as Error).message;
+    } finally {
+      trialBusy = '';
+    }
+  }
+  async function removeTrial(t: Trial) {
+    trialBusy = t.stack;
+    trialErr = '';
+    try {
+      const r = await api.removeTrial(t.hostId, t.stack);
+      ctrOp = r.op;
+      trials = trials.filter((x) => x !== t);
+    } catch (e) {
+      trialErr = (e as Error).message;
+    } finally {
+      trialBusy = '';
+    }
+  }
+
+  // M21I: each stack's memory over 24 h (hourly points) for the curve on its tile
+  let memSeries = $state<Record<string, number[]>>({});
+  function spark(vals: number[]): string {
+    const top = Math.max(...vals) * 1.1 || 1;
+    return vals.map((v, i) => `${((i / (vals.length - 1)) * 100).toFixed(1)},${(28 - (v / top) * 26).toFixed(1)}`).join(' ');
   }
 
   $effect(() => {
@@ -93,6 +150,39 @@
   const attentionStacks = $derived((stacks ?? []).filter((s) => s.status === 'down' || s.status === 'degraded'));
   const attentionChecks = $derived(checks.filter((c) => c.enabled && (c.state.status === 'down' || c.state.status === 'pending')));
   const runningCount = $derived((stacks ?? []).filter((s) => s.status === 'up').length);
+
+  // M21D (Home mix): the stacks as tiles or a list (remembered per user), with filter chips
+  let updatesByStack = $state<Record<string, number>>({});
+  let view = $state<'tiles' | 'list'>(userPrefs().homeView === 'list' ? 'list' : 'tiles');
+  type Filter = 'all' | 'problems' | 'updates' | 'stopped';
+  let filter = $state<Filter>('all');
+  const isProblem = (s: StackSummary) => s.status === 'down' || s.status === 'degraded';
+  const matches: Record<Filter, (s: StackSummary) => boolean> = {
+    all: () => true,
+    problems: isProblem,
+    updates: (s) => (updatesByStack[s.name] ?? 0) > 0,
+    stopped: (s) => s.status === 'stopped' || s.status === 'inactive',
+  };
+  const chips = $derived(
+    (['all', 'problems', 'updates', 'stopped'] as Filter[])
+      .map((f) => ({ f, n: (stacks ?? []).filter(matches[f]).length }))
+      .filter((c) => c.f === 'all' || c.n > 0 || c.f === filter),
+  );
+  const shownStacks = $derived((stacks ?? []).filter(matches[filter]));
+  const chipLabel: Record<Filter, string> = { all: 'All', problems: 'Problems', updates: 'Updates', stopped: 'Stopped' };
+
+  async function setView(v: 'tiles' | 'list') {
+    view = v;
+    try {
+      const p = { ...userPrefs(), homeView: v === 'list' ? ('list' as const) : undefined };
+      await api.savePreferences(p);
+      if (app.user) app.user.preferences = p;
+    } catch {
+      /* the view still switches for now */
+    }
+  }
+  const stackHref = (s: StackSummary) => link('stacks/' + encodeURIComponent(s.name));
+  const hostLabel = (u: string) => u.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
   async function ackRollback(id: number) {
     try {
@@ -126,6 +216,20 @@
   </section>
 {:else if stacks !== null}
   <div class="home">
+    <!-- M21D: every host at the top, only with 2+ hosts; a click switches host -->
+    {#if app.hosts.length > 1}
+      <nav class="hostrow" aria-label="Hosts">
+        {#each app.hosts as h (h.id)}
+          <button type="button" class="hostchip" class:on={h.id === app.host} aria-pressed={h.id === app.host} onclick={() => setHost(h.id)}>
+            <span class="dot {h.connected ? 'up' : 'offline'}"></span>
+            <strong>{h.name}</strong>
+            {#if h.readOnly}<Icon name="lock" />{/if}
+            <span class="meta">{h.connected ? (h.kind === 'local' ? 'hub' : 'online') : seen(h.lastSeen)}</span>
+          </button>
+        {/each}
+      </nav>
+    {/if}
+
     {#if rollbacks.length > 0}
       <section class="card card-pad rollback-banner" role="alert">
         {#each rollbacks as rb (rb.id)}
@@ -196,8 +300,26 @@
         </div>
       </div>
 
-      {#if attentionStacks.length || attentionChecks.length}
-        <h2 class="section-title gap">Needs attention</h2>
+      <details class="hist">
+        <summary class="meta">Resource history</summary>
+        <MetricChart />
+      </details>
+
+      {#if updateCount > 0}
+        <p class="upd-row meta">
+          <Icon name="cloudDown" />
+          <a href="#/updates">{updateCount} image {updateCount === 1 ? 'update' : 'updates'} available</a>
+        </p>
+      {/if}
+    </section>
+
+    <!-- M21D: what needs me comes first, as its own card; hidden when all is fine -->
+    {#if attentionStacks.length || attentionChecks.length}
+      <section class="card card-pad attention">
+        <div class="sec-head">
+          <h2 class="section-title">Needs attention</h2>
+          <span class="meta num">{attentionStacks.length + attentionChecks.length}</span>
+        </div>
         <ul class="rows">
           {#each attentionStacks as s (s.name)}
             <li>
@@ -220,17 +342,91 @@
             </li>
           {/each}
         </ul>
-      {:else}
-        <p class="calm"><Icon name="check" /> Every stack and check is healthy.</p>
-      {/if}
+      </section>
+    {/if}
 
-      {#if updateCount > 0}
-        <p class="upd-row meta">
-          <Icon name="cloudDown" />
-          <a href="#/updates">{updateCount} image {updateCount === 1 ? 'update' : 'updates'} available</a>
-        </p>
-      {/if}
-    </section>
+    {#if trials.length > 0}
+      <section class="card card-pad" aria-label="Trying">
+        {#if trialErr}<p class="error-text" role="alert">{trialErr}</p>{/if}
+        <ul class="rows">
+          {#each trials as t (t.stack)}
+            <li class="trial-row">
+              <span class="try">Trying</span>
+              <a class="n" href={link('stacks/' + encodeURIComponent(t.stack))}>{t.stack}</a>
+              <span class="meta num">
+                {t.memNow ? formatBytes(t.memNow) : '–'} of {t.memLimit} · peak {formatBytes(t.memMax)} · CPU peak {Math.round(t.cpuMax)} % ·
+                <span class:warnt={t.stopped}>{t.stopped ? 'stopped, time ran out' : left(t)}</span>
+              </span>
+              {#if isAdmin()}
+                <button type="button" class="btn btn-sm btn-primary" disabled={!!trialBusy} onclick={() => keep(t)}>Keep</button>
+                <button type="button" class="btn btn-sm" disabled={!!trialBusy} onclick={() => ((confirmRemove = t), (removeOpen = true))}>Remove</button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </section>
+    {/if}
+
+    {#if stacks.length > 0}
+      <section class="stacks" aria-label="Stacks">
+        <div class="stacks-bar">
+          <div class="chips" role="group" aria-label="Filter stacks">
+            {#each chips as c (c.f)}
+              <button type="button" class="chip" class:on={filter === c.f} aria-pressed={filter === c.f} onclick={() => (filter = c.f)}>
+                {chipLabel[c.f]} <span class="num">{c.n}</span>
+              </button>
+            {/each}
+          </div>
+          <div class="seg" role="group" aria-label="Stacks view">
+            <button type="button" class:on={view === 'tiles'} aria-pressed={view === 'tiles'} onclick={() => setView('tiles')}>Tiles</button>
+            <button type="button" class:on={view === 'list'} aria-pressed={view === 'list'} onclick={() => setView('list')}>List</button>
+          </div>
+        </div>
+        {#if shownStacks.length === 0}
+          <p class="meta">No stack matches this filter.</p>
+        {:else if view === 'tiles'}
+          <ul class="tiles">
+            {#each shownStacks as s (s.name)}
+              <li class="card tile" class:bad={isProblem(s)}>
+                <a class="tile-name" href={stackHref(s)}>
+                  <span class="dot {s.status}"></span>
+                  <strong>{s.displayName || s.name}</strong>
+                  <span class="badge {s.status}">{s.status === 'up' ? statusLabel.up : `${s.running}/${s.total}`}</span>
+                </a>
+                {#if s.urls?.length}
+                  <a class="tile-url meta" href={s.urls[0]} target="_blank" rel="noopener noreferrer">{hostLabel(s.urls[0])} <Icon name="external" /></a>
+                {/if}
+                {#if (memSeries[s.name]?.length ?? 0) > 1}
+                  {@const vals = memSeries[s.name]}
+                  <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="RAM over 24 h, now {formatBytes(vals[vals.length - 1])}">
+                    <polyline points={spark(vals)} />
+                  </svg>
+                  <span class="meta num">RAM {formatBytes(vals[vals.length - 1])}</span>
+                {/if}
+                {#if updatesByStack[s.name]}
+                  <a class="upd" href="#/updates">{updatesByStack[s.name]} {updatesByStack[s.name] === 1 ? 'update' : 'updates'}</a>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <ul class="card rows list">
+            {#each shownStacks as s (s.name)}
+              <li>
+                <a class="row-link" href={stackHref(s)}>
+                  <span class="dot {s.status}"></span>
+                  <span class="n">{s.displayName || s.name}</span>
+                  <span class="badge {s.status}">{statusLabel[s.status]}</span>
+                  <span class="meta num">{s.running}/{s.total} running</span>
+                  {#if s.urls?.length}<span class="meta grow-url">{hostLabel(s.urls[0])}</span>{/if}
+                  {#if updatesByStack[s.name]}<span class="upd">{updatesByStack[s.name]} {updatesByStack[s.name] === 1 ? 'update' : 'updates'}</span>{/if}
+                </a>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
+    {/if}
 
     {#if openHostTerm && canHostTerminal}
       {#key app.host}
@@ -318,34 +514,12 @@
       </section>
     {/if}
 
-    {#if app.hosts.length > 1}
-      <section class="card card-pad" aria-label="Hosts">
-        <div class="sec-head">
-          <h2 class="section-title">Hosts</h2>
-          <a class="meta" href="#/settings/hosts">Manage hosts</a>
-        </div>
-        <ul class="rows">
-          {#each app.hosts as h (h.id)}
-            <li>
-              <button
-                type="button"
-                class="row-link host-row"
-                class:current={h.id === app.host}
-                onclick={() => setHost(h.id)}
-              >
-                <span class="dot {h.connected ? 'up' : 'offline'}"></span>
-                <span class="n">{h.name}</span>
-                <span class="badge">{h.kind === 'local' ? 'Hub' : 'Agent'}</span>
-                {#if h.readOnly}<span class="meta"><Icon name="lock" /> read-only</span>{/if}
-                <span class="meta">{h.connected ? 'online' : seen(h.lastSeen)}</span>
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </section>
-    {/if}
   </div>
 {/if}
+
+<Confirm bind:open={removeOpen} title="Remove {confirmRemove?.stack}?" danger confirmLabel="Remove"
+  body="Takes the trial stack down, deletes its volumes and its folder. The compose files stay in the version history."
+  onConfirm={() => { if (confirmRemove) void removeTrial(confirmRemove); }} />
 
 <style>
   .home {
@@ -398,8 +572,190 @@
   .empty .btn {
     margin-top: 8px;
   }
-  .gap {
-    margin: 20px 0 8px;
+  .hostrow {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .hostchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: var(--r-lg);
+    background: var(--pier);
+    box-shadow: inset 0 0 0 1px var(--rope);
+    color: var(--foam);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .hostchip:hover {
+    box-shadow: inset 0 0 0 1px var(--rope-stronger);
+  }
+  .hostchip.on {
+    box-shadow: inset 0 0 0 2px var(--buoy);
+  }
+  .stacks {
+    display: grid;
+    gap: 10px;
+  }
+  .stacks-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .chips {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    height: 28px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--rope-stronger);
+    color: var(--mist);
+    font: 500 12px var(--font);
+    cursor: pointer;
+  }
+  .chip.on {
+    background: var(--buoy-wash);
+    box-shadow: none;
+    color: var(--foam);
+  }
+  .chip .num {
+    color: var(--haze);
+  }
+  .seg {
+    display: inline-flex;
+    padding: 2px;
+    border-radius: var(--r-md);
+    background: var(--well);
+  }
+  .seg button {
+    height: 26px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--haze);
+    font: 500 12px var(--font);
+    cursor: pointer;
+  }
+  .seg button.on {
+    background: var(--pier-raised);
+    color: var(--foam);
+  }
+  .tiles {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .tile {
+    display: grid;
+    gap: 6px;
+    align-content: start;
+    padding: 12px 14px;
+  }
+  .tile.bad {
+    box-shadow: inset 0 0 0 1px var(--signal);
+  }
+  .tile-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--foam);
+    text-decoration: none;
+  }
+  .tile-name strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tile-url {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .trial-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 4px 0;
+  }
+  .trial-row .n {
+    flex: 0 1 auto;
+    color: var(--foam);
+  }
+  .trial-row .meta {
+    flex: 1;
+  }
+  .try {
+    font-size: 11px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--buoy-wash);
+    color: var(--buoy-text);
+  }
+  .warnt {
+    color: var(--signal);
+  }
+  .spark {
+    width: 100%;
+    height: 30px;
+    display: block;
+  }
+  .spark polyline {
+    fill: none;
+    stroke: var(--afloat);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+  }
+  .tile.bad .spark polyline {
+    stroke: var(--signal);
+  }
+  .hist {
+    margin-top: 12px;
+  }
+  .hist summary {
+    cursor: pointer;
+    margin-bottom: 8px;
+  }
+  .upd {
+    justify-self: start;
+    font-size: 11px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--info-wash);
+    color: var(--info-text);
+    text-decoration: none;
+  }
+  .list {
+    padding: 6px 24px;
+  }
+  .grow-url {
+    max-width: 30%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .rows {
     list-style: none;
@@ -427,9 +783,6 @@
     background: var(--rope);
     text-decoration: none;
   }
-  .host-row.current {
-    background: var(--buoy-wash);
-  }
   .n {
     font-weight: 500;
     flex: 1;
@@ -437,13 +790,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .calm {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 16px;
-    color: var(--afloat-text);
   }
   .upd-row {
     display: flex;

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M21D · Návrh rozložení UI</title>
+<style>
+/* M21D mockups: tokens from .interface-design/system.md (dark "deep water"). Static, mock data only. */
+:root {
+  --deep-water: #0f1a1f; --pier: #16242a; --pier-raised: #1c2d34; --well: #0b1418;
+  --foam: #e8eeee; --mist: #b7c4c6; --haze: #7d8f93; --murk: #5e7074;
+  --rope: rgba(232, 238, 238, .06); --rope-strong: rgba(232, 238, 238, .10); --rope-stronger: rgba(232, 238, 238, .14);
+  --buoy: #ff7a45; --buoy-ink: #2a1206; --buoy-wash: rgba(255, 122, 69, .12); --buoy-text: #ff9a6e;
+  --afloat: #4cc38a; --adrift: #f2555a; --adrift-text: #ff8a8e; --adrift-wash: rgba(242, 85, 90, .15);
+  --signal: #f5c451; --signal-wash: rgba(245, 196, 81, .14); --info: #4da3ff; --info-text: #8cc4ff; --info-wash: rgba(77, 163, 255, .16);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep-water); color: var(--foam); font: 14px/1.5 "Onest", system-ui, sans-serif; }
+a { color: var(--buoy-text); text-decoration: none; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.meta { color: var(--haze); font-size: 12px; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; } h3 { font-size: 13px; margin: 0; color: var(--mist); }
+
+/* shell: sidebar + main; no top nav row (proposal 1) */
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--pier); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--rope); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 2px 8px 10px; }
+.brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--buoy); display: inline-block; }
+.search { background: var(--well); border-radius: var(--r-sm); padding: 7px 10px; color: var(--haze); display: flex; justify-content: space-between; margin-bottom: 8px; }
+.kbd { font-size: 11px; color: var(--murk); border: 1px solid var(--rope-stronger); border-radius: 4px; padding: 0 5px; }
+.nav a, .nav div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.nav a.on { background: var(--buoy-wash); color: var(--foam); }
+.nav .count { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 999px; }
+.count.red { background: var(--adrift-wash); color: var(--adrift-text); } .count.blue { background: var(--info-wash); color: var(--info-text); }
+.sect { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--murk); padding: 12px 10px 4px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.up { background: var(--afloat); } .deg { background: var(--signal); } .down { background: var(--adrift); } .off { background: var(--haze); }
+.side .foot { margin-top: auto; padding: 8px 10px; }
+
+.main { padding: 18px 24px; display: grid; gap: 14px; align-content: start; max-width: 1240px; }
+.top { display: flex; align-items: center; gap: 10px; }
+.top .grow { flex: 1; }
+.card { background: var(--pier); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: inset 0 0 0 1px var(--rope); }
+.row { display: flex; align-items: center; gap: 10px; }
+.between { justify-content: space-between; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.btn { background: var(--pier-raised); color: var(--foam); border: 0; box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.btn.primary { background: var(--buoy); color: var(--buoy-ink); box-shadow: none; font-weight: 600; }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--mist); }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); white-space: nowrap; }
+.pill.deg { background: var(--signal-wash); color: var(--signal); } .pill.down { background: var(--adrift-wash); color: var(--adrift-text); }
+.pill.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); } .pill.info { background: var(--info-wash); color: var(--info-text); }
+.pill.try { background: var(--buoy-wash); color: var(--buoy-text); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--haze); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--rope-strong); }
+td { padding: 8px; border-bottom: 1px solid var(--rope); vertical-align: middle; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rope-strong); }
+.tabs a { padding: 8px 12px; color: var(--mist); border-bottom: 2px solid transparent; }
+.tabs a.on { color: var(--foam); border-color: var(--buoy); }
+.spark { display: block; width: 100%; height: 34px; }
+.bar { height: 6px; border-radius: 3px; background: var(--rope-strong); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--afloat); }
+.bar i.warn { background: var(--signal); }
+.callout { border-radius: var(--r-md); padding: 10px 12px; background: var(--signal-wash); color: var(--signal); }
+.callout.red { background: var(--adrift-wash); color: var(--adrift-text); }
+details summary { cursor: pointer; color: var(--mist); }
+.note { border-left: 3px solid var(--buoy); padding: 6px 12px; background: var(--well); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--mist); font-size: 13px; }
+@media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .side { display: none; } .main { padding: 12px 16px; } }
+</style>
+<style> .wrap { max-width: 980px; margin: 0 auto; padding: 24px 16px; display: grid; gap: 16px; } td:first-child { width: 34%; } </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M21D – návrh rozložení UI (statické mockupy, ukázková data)</h1>
+  <p class="meta">Podklad: demo režim Moorage (2026-11-28) na 1440 a 800 px. Návrhy jsou jen HTML, v aplikaci se nic nezměnilo.</p>
+
+  <section class="card">
+    <h2>Souhrnné návrhy (spojení všech variant)</h2>
+    <div class="grid2" style="margin-bottom:14px">
+      <a class="card" href="home-mix.html"><strong>Home · A+B+C+D</strong><div class="meta">Řádek hostů z D (jen při 2+ hostech), Needs attention a Trying z A, stacky jako dlaždice B nebo seznam C s filtry (jeden přepínač, pamatuje se).</div></a>
+      <a class="card" href="stack-mix.html"><strong>Detail stacku · A+B+C+D</strong><div class="meta">Hlavička s akcemi z A, Logbook z D jako hlavní sloupec, ukázka logů z B, služby v pravém sloupci s panelem z C.</div></a>
+    </div>
+    <h2>Jednotlivé varianty</h2>
+    <table>
+      <tr><th>Stránka</th><th>Varianty</th></tr>
+      <tr><td>Home</td><td>
+        <a href="home-a.html">A · Boční lišta a karty</a>: Needs attention první, CPU/RAM/disk, Trying, tabulka stacků.<br>
+        <a href="home-b.html">B · Dlaždice</a>: každý stack dlaždice s odkazem a křivkou RAM (jako Homepage).<br>
+        <a href="home-c.html">C · Hustý seznam</a>: jedna tabulka, filtry Problems / Updates / Trying, ikonová lišta.<br>
+        <a href="home-d.html">D · Všechny hosty</a>: první obrazovka je celý homelab, karta na host.</td></tr>
+      <tr><td>Detail stacku</td><td>
+        <a href="stack-a.html">A · 5 záložek</a>: akce v hlavičce, problém jednou s opravou.<br>
+        <a href="stack-b.html">B · Jedna stránka</a>: stav, ukázka logů, compose a historie pod sebou.<br>
+        <a href="stack-c.html">C · Panely služeb</a>: vlevo služby, vpravo vybraná služba (stav, RAM, logy, terminál).<br>
+        <a href="stack-d.html">D · Logbook první</a>: hlavní sloupec „co se stalo“, alert u deploye, který ho nejspíš způsobil.</td></tr>
+      <tr><td>Nový stack</td><td>
+        <a href="new-stack-a.html">A · Záložky</a>: šablona / compose / Git, tlačítko Try.<br>
+        <a href="new-stack-b.html">B · Průvodce</a>: zdroj → krátký formulář místo YAML → kontrola a Try nebo Deploy.<br>
+        <a href="new-stack-c.html">C · Katalog</a>: kategorie, filtr „malé“, panel s náročností (RAM, disk, nastavení, vejde se?).<br>
+        <a href="new-stack-d.html">D · Nejdřív zdroj (vybráno)</a>: jako Coolify – template, compose, docker run, Git, Dockerfile, import, prázdný; pak editor podle předvoleb.</td></tr>
+      <tr><td>Settings</td><td>
+        <a href="settings-a.html">A · Skupiny v bočním seznamu</a>: 11 záložek → 5 skupin.<br>
+        <a href="settings-b.html">B · Jedna stránka s hledáním</a>: řádky s aktuální hodnotou, pokročilé sbalené.<br>
+        <a href="settings-c.html">C · Karty se stavem</a>: každá oblast řekne, jestli je nastavená a funguje.<br>
+        <a href="settings-mix.html"><strong>Mix A + C (vybráno)</strong></a>: boční seznam skupin zůstává, u každé položky jednořádkový stav, barevně jen problémy.</td></tr>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Chyby nalezené při průchodu</h2>
+    <ul>
+      <li>Při 800 px se v horní liště překrývá „Settings“ s „Ctrl K“ (návrh 1 řeší odstraněním řady).</li>
+      <li>Monitoring → Checks hlásí „6 checks · all fine“, i když Immich je na 0 %.</li>
+      <li>Detail stacku ukazuje „Update the agent for a detailed diagnosis.“ dvakrát pod sebou.</li>
+      <li>Ctrl K mazal napsaný text při obnově seznamu hostů (opraveno v kódu, necommitnuto).</li>
+    </ul>
+  </section>
+
+  <section class="card">
+    <h2>Co musí být vidět vždy</h2>
+    <table>
+      <tr><th>Informace</th><th>Kde</th><th>Proč</th></tr>
+      <tr><td>Co je rozbité (Down, Degraded, alert)</td><td>Home nahoře, boční lišta (tečky), odznak u Monitoring</td><td>Hlavní otázka uživatele: „Je to v pořádku, a když ne, proč?“</td></tr>
+      <tr><td>Stav stacku a počet běžících služeb</td><td>Boční lišta, hlavička stacku</td><td>Rychlá orientace bez klikání.</td></tr>
+      <tr><td>Odkaz na službu (doména)</td><td>Hlavička stacku, tabulka na Home</td><td>Nejčastější důvod návštěvy: otevřít aplikaci.</td></tr>
+      <tr><td>Hlavní akce (Restart, Stop, Update)</td><td>Hlavička stacku</td><td>Dnes jsou až pod kartami.</td></tr>
+      <tr><td>Problém s konkrétní opravou</td><td>Detail stacku, jednou</td><td>Diagnóza je silná stránka Moorage, má být nahoře.</td></tr>
+      <tr><td>Dostupné aktualizace</td><td>Odznak v liště, sloupec na Home</td><td>Bez hledání.</td></tr>
+      <tr><td>CPU, RAM, disk hostu</td><td>Home (M21I)</td><td>Plný disk a RAM jsou nejčastější příčiny pádů na Pi.</td></tr>
+      <tr><td>Běžící zkoušky (Try) a kolik spotřebují</td><td>Home, dokud nějaká běží</td><td>Rozhodnutí Keep / Remove.</td></tr>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>Co může být skryté nebo sbalené</h2>
+    <table>
+      <tr><th>Informace</th><th>Kam</th><th>Proč</th></tr>
+      <tr><td>Složky bez compose (templates, backups…)</td><td>Sbalený řádek „2 other folders“ v boční liště</td><td>Nejsou to stacky, jen překáží.</td></tr>
+      <tr><td>Stránka Templates</td><td>Nový stack → From template; zdroje šablon do Settings → Extensions</td><td>Šablona je způsob, jak vytvořit stack, ne cíl sám o sobě.</td></tr>
+      <tr><td>Dependencies (graf)</td><td>Ctrl K a odkaz z detailu stacku</td><td>Používá se zřídka.</td></tr>
+      <tr><td>Snapshots, Dependencies (záložky stacku)</td><td>History a menu More</td><td>7 záložek je moc.</td></tr>
+      <tr><td>Porty, health, terminál kontejneru</td><td>Menu ⋯ v řádku služby</td><td>Potřeba jen při ladění.</td></tr>
+      <tr><td>„Services without a link“</td><td>Sbalené v kartě Links</td><td>Interní služby (db, redis) odkaz mít nemají.</td></tr>
+      <tr><td>Verze Dockeru, cesta ke stackům</td><td>Menu hostu</td><td>Technický detail.</td></tr>
+      <tr><td>Politika aktualizací image (Off/Notify/Auto)</td><td>Sbalené v kartě Images</td><td>Nastavuje se jednou.</td></tr>
+      <tr><td>„Refreshes every 5 s“, „Created 3 d ago“</td><td>Pryč (nebo tooltip)</td><td>Šum.</td></tr>
+      <tr><td>Environment locks, Diagnostics</td><td>Vlastní stránka v Security; diagnostika jen když je problém</td><td>Čte se zřídka.</td></tr>
+      <tr><td>Host terminal</td><td>Menu hostu</td><td>Výchozí stav je vypnutý.</td></tr>
+    </table>
+  </section>
+</div>
+</body>
+</html>

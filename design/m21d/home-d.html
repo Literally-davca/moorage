@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M21D · Home D · All hosts</title>
+<style>
+/* M21D mockups: tokens from .interface-design/system.md (dark "deep water"). Static, mock data only. */
+:root {
+  --deep-water: #0f1a1f; --pier: #16242a; --pier-raised: #1c2d34; --well: #0b1418;
+  --foam: #e8eeee; --mist: #b7c4c6; --haze: #7d8f93; --murk: #5e7074;
+  --rope: rgba(232, 238, 238, .06); --rope-strong: rgba(232, 238, 238, .10); --rope-stronger: rgba(232, 238, 238, .14);
+  --buoy: #ff7a45; --buoy-ink: #2a1206; --buoy-wash: rgba(255, 122, 69, .12); --buoy-text: #ff9a6e;
+  --afloat: #4cc38a; --adrift: #f2555a; --adrift-text: #ff8a8e; --adrift-wash: rgba(242, 85, 90, .15);
+  --signal: #f5c451; --signal-wash: rgba(245, 196, 81, .14); --info: #4da3ff; --info-text: #8cc4ff; --info-wash: rgba(77, 163, 255, .16);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep-water); color: var(--foam); font: 14px/1.5 "Onest", system-ui, sans-serif; }
+a { color: var(--buoy-text); text-decoration: none; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.meta { color: var(--haze); font-size: 12px; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; } h3 { font-size: 13px; margin: 0; color: var(--mist); }
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--pier); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--rope); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 2px 8px 10px; }
+.brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--buoy); display: inline-block; }
+.search { background: var(--well); border-radius: var(--r-sm); padding: 7px 10px; color: var(--haze); display: flex; justify-content: space-between; margin-bottom: 8px; }
+.kbd { font-size: 11px; color: var(--murk); border: 1px solid var(--rope-stronger); border-radius: 4px; padding: 0 5px; }
+.nav a, .nav div { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.nav a.on { background: var(--buoy-wash); color: var(--foam); }
+.nav .count { margin-left: auto; font-size: 11px; padding: 0 7px; border-radius: 999px; }
+.count.red { background: var(--adrift-wash); color: var(--adrift-text); } .count.blue { background: var(--info-wash); color: var(--info-text); }
+.sect { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--murk); padding: 12px 10px 4px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+.up { background: var(--afloat); } .deg { background: var(--signal); } .down { background: var(--adrift); } .off { background: var(--haze); }
+.side .foot { margin-top: auto; padding: 8px 10px; }
+.main { padding: 18px 24px; display: grid; gap: 14px; align-content: start; max-width: 1240px; }
+.top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.grow { flex: 1; }
+.card { background: var(--pier); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: inset 0 0 0 1px var(--rope); }
+.row { display: flex; align-items: center; gap: 10px; }
+.between { justify-content: space-between; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.btn { background: var(--pier-raised); color: var(--foam); border: 0; box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.btn.primary { background: var(--buoy); color: var(--buoy-ink); box-shadow: none; font-weight: 600; }
+.btn.ghost { background: transparent; box-shadow: none; color: var(--mist); }
+.btn.sm { padding: 3px 9px; font-size: 12px; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); white-space: nowrap; }
+.pill.deg { background: var(--signal-wash); color: var(--signal); } .pill.down { background: var(--adrift-wash); color: var(--adrift-text); }
+.pill.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); } .pill.info { background: var(--info-wash); color: var(--info-text); }
+.pill.try { background: var(--buoy-wash); color: var(--buoy-text); }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--haze); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--rope-strong); }
+td { padding: 8px; border-bottom: 1px solid var(--rope); vertical-align: middle; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rope-strong); flex-wrap: wrap; }
+.tabs a { padding: 8px 12px; color: var(--mist); border-bottom: 2px solid transparent; }
+.tabs a.on { color: var(--foam); border-color: var(--buoy); }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font-size: 12px; padding: 3px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--rope-stronger); color: var(--mist); }
+.chip.on { background: var(--buoy-wash); color: var(--foam); box-shadow: none; }
+.spark { display: block; width: 100%; height: 34px; }
+.bar { height: 6px; border-radius: 3px; background: var(--rope-strong); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--afloat); }
+.bar i.warn { background: var(--signal); }
+.callout { border-radius: var(--r-md); padding: 10px 12px; background: var(--signal-wash); color: var(--signal); }
+.callout.red { background: var(--adrift-wash); color: var(--adrift-text); }
+details summary { cursor: pointer; color: var(--mist); }
+.logs { background: var(--well); border-radius: var(--r-md); padding: 10px 12px; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; color: var(--mist); white-space: pre-wrap; overflow-x: auto; }
+.logs .e { color: var(--adrift-text); }
+.tl { display: grid; gap: 0; }
+.tl > div { display: grid; grid-template-columns: 70px 14px minmax(0, 1fr); gap: 8px; padding: 6px 0; }
+.tl .when { color: var(--haze); font-size: 12px; text-align: right; }
+.tl .mark { width: 10px; height: 10px; border-radius: 50%; margin-top: 5px; background: var(--haze); }
+.tl .mark.deploy { background: var(--buoy); } .tl .mark.alert { background: var(--adrift); } .tl .mark.ok { background: var(--afloat); }
+.note { border-left: 3px solid var(--buoy); padding: 6px 12px; background: var(--well); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--mist); font-size: 13px; }
+@media (max-width: 860px) { .shell { grid-template-columns: 1fr; } .side { display: none; } .main { padding: 12px 16px; } }
+</style>
+<style> .host h2 { display: flex; gap: 8px; align-items: center; } .srow { display: flex; gap: 8px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--rope); } </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><i></i> Moorage</div>
+    <div class="search">Search or jump… <span class="kbd">Ctrl K</span></div>
+    <nav class="nav">
+      <a class="on" href="home-d.html">Overview</a><a href="#">Logs</a>
+      <a href="#">Monitoring <span class="count red">1</span></a><a href="#">Image updates <span class="count blue">3</span></a>
+    </nav>
+    <div class="sect">Hosts</div>
+    <nav class="nav">
+      <a href="#"><span class="dot deg"></span> ep-pi <span class="meta" style="margin-left:auto">6</span></a>
+      <a href="#"><span class="dot up"></span> nas <span class="meta" style="margin-left:auto">4</span></a>
+      <a href="#"><span class="dot off"></span> vps <span class="meta" style="margin-left:auto">offline</span></a>
+    </nav>
+    <div class="foot nav"><a href="settings-c.html">Settings</a></div>
+  </aside>
+  <main class="main">
+    <div class="top"><h1 class="grow">Overview</h1><span class="meta">3 hosts · 12 stacks · 1 problem</span></div>
+    <section class="callout"><strong>vps is offline</strong> since 09:12 – the agent stopped answering. Its 2 stacks keep running; Moorage can't see them. <a href="#">Details</a></section>
+    <section class="grid3">
+      <div class="card host">
+        <h2><span class="dot deg"></span> ep-pi <span class="meta">Raspberry Pi 5 · hub</span></h2>
+        <div class="row between meta"><span>CPU 18 %</span><span>RAM 3.1/8 GB</span><span style="color:var(--signal)">Disk 78 %</span></div>
+        <div class="srow"><span class="dot deg"></span><span>immich</span><span class="grow"></span><span class="pill deg">3/4</span></div>
+        <div class="srow"><span class="dot up"></span><span>jellyfin</span><span class="grow"></span><span class="meta">610 MB</span></div>
+        <div class="srow"><span class="dot up"></span><span>nextcloud</span><span class="grow"></span><span class="pill info">2</span></div>
+        <div class="meta" style="padding-top:6px">+ 3 more · <a href="home-a.html">Open ep-pi</a></div>
+      </div>
+      <div class="card host">
+        <h2><span class="dot up"></span> nas <span class="meta">x86 · agent</span></h2>
+        <div class="row between meta"><span>CPU 4 %</span><span>RAM 5.2/16 GB</span><span>Disk 41 %</span></div>
+        <div class="srow"><span class="dot up"></span><span>samba</span><span class="grow"></span><span class="meta">22 MB</span></div>
+        <div class="srow"><span class="dot up"></span><span>paperless</span><span class="grow"></span><span class="meta">640 MB</span></div>
+        <div class="srow"><span class="dot up"></span><span>restic-backup</span><span class="grow"></span><span class="meta">last run 03:00 ✓</span></div>
+        <div class="meta" style="padding-top:6px">+ 1 more · <a href="#">Open nas</a></div>
+      </div>
+      <div class="card host" style="opacity:.75">
+        <h2><span class="dot off"></span> vps <span class="meta">x86 · agent</span></h2>
+        <div class="meta">Last seen 09:12 · 2 stacks</div>
+        <div class="srow"><span class="dot off"></span><span>caddy</span></div>
+        <div class="srow"><span class="dot off"></span><span>status-page</span></div>
+      </div>
+    </section>
+    <div class="note">D · All hosts: the first screen is the whole homelab, one card per host with vitals and its stacks (problems first). Picking a host opens A, B or C for that host. Fits users with 2+ hosts; with one host it shows a single card and could skip straight to the host view.</div>
+  </main>
+</div>
+</body>
+</html>

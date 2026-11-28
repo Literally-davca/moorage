@@ -19,6 +19,8 @@ export interface UserPreferences {
   manualOverrides?: Record<string, boolean>;
   /** M19F: dependency graph view. */
   depsView?: 'compact' | 'detailed';
+  /** M21D: stacks on Home as tiles (default) or a list. */
+  homeView?: 'list';
 }
 
 export interface CoolifyNameMeta {
@@ -779,6 +781,86 @@ export interface NavSummary {
   updatesAvailable: number;
   failing: { id: number; name: string; status: CheckStatus; msg?: string }[];
   mcpDrafts?: number;
+  /** M21D: one-line state per Settings section (admins only), keyed by the tab id. */
+  settings?: Record<string, SectionState>;
+}
+export interface MoveCheck {
+  problems: string[];
+  warnings: string[];
+  outside: string[];
+  bytes: number;
+}
+export interface MoveStatus {
+  target: string;
+  step: string;
+  done: boolean;
+  error?: string;
+}
+export interface GitLink {
+  linked: boolean;
+  url?: string;
+  branch?: string;
+  path?: string;
+  auth?: 'none' | 'token' | 'ssh';
+  autoDeploy?: boolean;
+  previews?: boolean;
+  lastCommit?: string;
+  pendingCommit?: string;
+  lastCheck?: string;
+  lastError?: string;
+  previewOf?: string;
+  webhookUrl?: string;
+}
+export interface ProxyConfig {
+  kind: 'caddy' | 'traefik' | 'external';
+  style?: 'caddy' | 'traefik';
+  network?: string;
+  email?: string;
+  challenge: 'http' | 'dns';
+  dnsTokenSet?: boolean;
+  tunnel?: boolean;
+  publicDomains?: string[];
+}
+export interface ProxyInfo {
+  configured: boolean;
+  config: ProxyConfig;
+  portsTaken: string[];
+  domains: { stack: string; service: string; domain: string; public?: boolean }[];
+}
+/** M21J: limits of a trial; empty fields use 1g, 1 CPU, 24 h. */
+export interface TrialRequest {
+  memLimit?: string;
+  cpus?: string;
+  hours?: number;
+}
+export interface Trial {
+  hostId: string;
+  hostName: string;
+  stack: string;
+  startedAt: string;
+  expiresAt: string;
+  memLimit: string;
+  cpus: string;
+  stopped: boolean;
+  memNow: number;
+  memMax: number;
+  cpuMax: number;
+}
+export type MetricRange = '1h' | '24h' | '7d' | '30d' | '1y';
+/** One bucket of resource history (M21I): average and maximum. */
+export interface MetricPoint {
+  t: number;
+  cpu: number;
+  cpuMax: number;
+  mem: number;
+  memMax: number;
+  memPct: number;
+  memPctMax: number;
+  diskPct: number;
+}
+export interface SectionState {
+  note: string;
+  tone?: 'ok' | 'warn' | 'bad';
 }
 export interface Anchor {
   at: string;
@@ -1910,6 +1992,10 @@ export const api = {
   stacks: (host?: string) => request<{ stacks: StackSummary[]; error?: string }>('GET', `/api/hosts/${enc(host ?? app.host)}/stacks`),
   stack: (name: string) => request<Stack>('GET', `${H()}/stacks/${enc(name)}`),
   stats: (name: string) => request<Stat[]>('GET', `${H()}/stacks/${enc(name)}/stats`),
+  /** M21I: resource history of the host (no stack) or of a stack. */
+  metrics: (range: MetricRange, stack?: string) =>
+    request<{ points: MetricPoint[]; bucket: number }>('GET', `${H()}/metrics?range=${range}${stack ? '&stack=' + enc(stack) : ''}`),
+  stacksMemory: () => request<Record<string, number[]>>('GET', `${H()}/metrics/stacks`),
   validate: (name: string, compose: string, env: string, deploy = false) =>
     request<{ ok: boolean; error?: string; issues?: LintIssue[] }>('POST', `${H()}/stacks/${enc(name)}/validate`, { compose, env, deploy }),
   snapshots: (name: string) => request<{ snapshots: SnapshotManifest[]; settings: SnapshotSettings }>('GET', `${H()}/stacks/${enc(name)}/snapshots`),
@@ -1938,7 +2024,7 @@ export const api = {
   ) => request<AssistantSettings>('PUT', '/api/addons/assistant/settings', s),
   /** draft/apiKey: unsaved form values, used for this request only (M20H). */
   assistantModels: (provider: string, fresh = false, draft?: { type: string; baseUrl?: string }, apiKey?: string) =>
-    request<{ models: AssistantModelInfo[]; error?: string; at?: string; paid: boolean }>('POST', '/api/addons/assistant/models', {
+    request<{ models: AssistantModelInfo[]; error?: string; at?: string; paid: boolean; notChat?: string[] }>('POST', '/api/addons/assistant/models', {
       provider,
       fresh,
       draft,
@@ -1990,8 +2076,47 @@ export const api = {
   containerAction: (id: string, action: string, host?: string) =>
     request<Op>('POST', `/api/hosts/${enc(host ?? app.host)}/containers/${enc(id)}/actions/${enc(action)}`),
   externalAction: (name: string, action: string) => request<Op>('POST', `${H()}/external/${enc(name)}/actions/${enc(action)}`),
-  create: (name: string, compose: string, env: string, template?: TemplateRef) =>
-    request<{ name: string; generated?: GeneratedValue[]; generatedNote?: string }>('POST', `${H()}/stacks`, { name, compose, env, template }),
+  create: (name: string, compose: string, env: string, template?: TemplateRef, trial?: TrialRequest) =>
+    request<{ name: string; generated?: GeneratedValue[]; generatedNote?: string; op?: Op; trialError?: string }>('POST', `${H()}/stacks`, {
+      name,
+      compose,
+      env,
+      template,
+      trial,
+    }),
+  /** M21E/M21F: the host's reverse proxy and tunnel, and the domains in use. */
+  proxy: () => request<ProxyInfo>('GET', `${H()}/proxy`),
+  setProxy: (c: ProxyConfig & { dnsToken?: string }) => request<{ config: ProxyConfig }>('PUT', `${H()}/proxy`, c),
+  removeProxy: () => request<void>('DELETE', `${H()}/proxy`),
+  setDomain: (stack: string, service: string, domain: string, port: number, confirm: boolean) =>
+    request<{ diff?: string; port?: number; local?: boolean; needPort?: boolean; message?: string; op?: Op }>(
+      'POST',
+      `${H()}/stacks/${enc(stack)}/domain`,
+      { service, domain, port, confirm },
+    ),
+  setTunnel: (token: string) => request<void>('PUT', `${H()}/tunnel`, { token }),
+  removeTunnel: () => request<void>('DELETE', `${H()}/tunnel`),
+  setTunnelPublic: (domain: string, isPublic: boolean, confirm: boolean) =>
+    request<void>('POST', `${H()}/tunnel/public`, { domain, public: isPublic, confirm }),
+  /** M21K: check (confirm false) or start a move to another host. */
+  checkMove: (name: string, target: string) => request<MoveCheck>('POST', `${H()}/stacks/${enc(name)}/move`, { target, confirm: false }),
+  startMove: (name: string, target: string, acceptOutside: boolean) =>
+    request<MoveStatus>('POST', `${H()}/stacks/${enc(name)}/move`, { target, confirm: true, acceptOutside }),
+  moveState: (name: string) => request<MoveStatus | null>('GET', `${H()}/stacks/${enc(name)}/move`),
+  /** M21G: the stack's Git link. */
+  gitLink: (name: string) => request<GitLink>('GET', `${H()}/stacks/${enc(name)}/git`),
+  setGitLink: (
+    name: string,
+    l: { url: string; branch: string; path: string; auth: string; secret: string; autoDeploy: boolean; previews: boolean },
+  ) => request<GitLink>('PUT', `${H()}/stacks/${enc(name)}/git`, l),
+  gitAction: (name: string, action: 'sync' | 'deploy' | 'webhook') =>
+    request<GitLink | { webhookUrl: string } | { op: Op }>('POST', `${H()}/stacks/${enc(name)}/git/${action}`),
+  detachGit: (name: string) => request<void>('DELETE', `${H()}/stacks/${enc(name)}/git`),
+  /** M21J: stacks being tried. */
+  trials: () => request<Trial[]>('GET', '/api/trials'),
+  keepTrial: (hostId: string, name: string) =>
+    request<{ op?: Op; deployError?: string }>('POST', `/api/hosts/${enc(hostId)}/trials/${enc(name)}/keep`),
+  removeTrial: (hostId: string, name: string) => request<{ op: Op }>('POST', `/api/hosts/${enc(hostId)}/trials/${enc(name)}/remove`),
   templates: () => request<TemplateCatalog>('GET', '/api/templates'),
   template: (source: string, id: string, host?: string) =>
     request<TemplateDetail>('GET', `/api/templates/${enc(source)}/${enc(id)}?host=${enc(host ?? app.host)}`),

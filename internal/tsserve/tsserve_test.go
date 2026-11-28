@@ -87,3 +87,18 @@ func TestServeAndStop(t *testing.T) {
 		t.Fatal("the manual entry must stay")
 	}
 }
+
+// M21L: a port used on all addresses of the host can't be served; one on loopback can.
+func TestPortConflict(t *testing.T) {
+	ls := []Listener{{IP: "", Port: 5080, Proto: "tcp"}, {IP: "", Port: 5081, Proto: "tcp"}, {IP: "127.0.0.1", Port: 8080, Proto: "tcp"}}
+	err := PortConflict(ls, 5080)
+	if err == nil || !strings.Contains(err.Error(), "tailnet port 5082") {
+		t.Fatalf("want a conflict offering 5082, got %v", err)
+	}
+	if err := PortConflict(ls, 8080); err != nil {
+		t.Fatalf("loopback must not conflict: %v", err)
+	}
+	if err := PortConflict(nil, 5080); err != nil {
+		t.Fatalf("unknown sockets refuse nothing: %v", err)
+	}
+}

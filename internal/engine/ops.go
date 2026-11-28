@@ -18,7 +18,8 @@ import (
 // Actions a user can run on a managed stack.
 // "rolling" and "rolling-update" deploy service by service with an automatic rollback
 // (rolling.go); both pull first.
-var Actions = map[string]bool{"up": true, "down": true, "stop": true, "restart": true, "pull": true, "update": true, "rolling": true, "rolling-update": true}
+// down-volumes (M21J) is Remove of a trial stack: down and its volumes too.
+var Actions = map[string]bool{"up": true, "down": true, "down-volumes": true, "stop": true, "restart": true, "pull": true, "update": true, "rolling": true, "rolling-update": true}
 
 // opTimeout bounds one compose operation (large image pulls on a Pi can be slow).
 const opTimeout = 30 * time.Minute
@@ -212,6 +213,16 @@ func (e *Engine) runCompose(ctx context.Context, op *Op, name, dir, file, action
 		}
 	}
 
+	// M21B: build: sections are built first (rollback "up-local" uses what's built already)
+	switch action {
+	case "up", "update", "rolling", "rolling-update":
+		if bs := buildServices(project); len(bs) > 0 && e.api != nil {
+			if _, err := e.buildInHelper(ctx, op, name, dir, file, bs); err != nil {
+				return err
+			}
+		}
+	}
+
 	switch action {
 	case "up":
 		return svc.Up(ctx, project, api.UpOptions{Start: api.StartOptions{Project: project}})
@@ -225,6 +236,8 @@ func (e *Engine) runCompose(ctx context.Context, op *Op, name, dir, file, action
 		return svc.Up(ctx, project, api.UpOptions{Start: api.StartOptions{Project: project}})
 	case "down":
 		return svc.Down(ctx, name, api.DownOptions{Project: project})
+	case "down-volumes":
+		return svc.Down(ctx, name, api.DownOptions{Project: project, Volumes: true})
 	case "stop":
 		return svc.Stop(ctx, name, api.StopOptions{Project: project})
 	case "restart":

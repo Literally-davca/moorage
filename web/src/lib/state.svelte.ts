@@ -12,7 +12,8 @@ export type SettingsTab =
   | 'users'
   | 'templates'
   | 'addons'
-  | 'import';
+  | 'import'
+  | 'proxy';
 export type MonitoringTab = 'checks' | 'status-pages' | 'maintenance';
 
 export type Route =
@@ -52,6 +53,7 @@ function parse(hash: string): { route: Route; host?: string } {
   if (path === 'settings/templates' || path === 'template-sources') return { route: { page: 'settings', tab: 'templates' } };
   if (path === 'settings/addons') return { route: { page: 'settings', tab: 'addons' } };
   if (path === 'settings/import' || path === 'import') return { route: { page: 'settings', tab: 'import' } };
+  if (path === 'settings/proxy') return { route: { page: 'settings', tab: 'proxy' } };
   if (path === 'monitoring' || path === 'monitoring/checks' || path === 'checks') return { route: { page: 'monitoring', tab: 'checks' } };
   if (path === 'monitoring/status-pages' || path === 'status-pages') return { route: { page: 'monitoring', tab: 'status-pages' } };
   if (path === 'monitoring/maintenance' || path === 'maintenance') return { route: { page: 'monitoring', tab: 'maintenance' } };

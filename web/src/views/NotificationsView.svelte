@@ -38,6 +38,7 @@
     { id: 'agents', label: 'Hosts offline / back online' },
     { id: 'auto_update', label: 'Auto-updates' },
     { id: 'rollback', label: 'Auto-rollbacks' },
+    { id: 'trial', label: 'Trial stacks that ran out of time' },
   ];
 
   let browserAlerts = $state(false);

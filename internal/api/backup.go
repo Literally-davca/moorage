@@ -155,8 +155,9 @@ func (s *Server) backupHost(ctx context.Context, tw *tar.Writer, tmpDir string, 
 	if err != nil {
 		return mh, err
 	}
+	trying := s.trialSet(ctx, meta.ID)
 	for _, st := range stacks {
-		if !st.Managed {
+		if !st.Managed || trying[st.Name] { // M21J: a stack being tried isn't backed up
 			continue
 		}
 		det, err := h.GetStack(ctx, st.Name)

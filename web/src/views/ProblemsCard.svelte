@@ -8,6 +8,8 @@
 
   // M19I: every problem on screen is context for the assistant, with an Ask button.
   const assistantOn = $derived(!!chat.info?.enabled && !!chat.info?.configured);
+  // added to every problem's evidence by internal/diagnose for older agents
+  const AGENT_NOTE = 'Update the agent for a detailed diagnosis.';
   function askAbout(p: Problem) {
     ask(`Why does ${p.service || p.container} in ${name} have "${p.title}" and how do I fix it?`);
   }
@@ -167,7 +169,7 @@
   <section class="card problems" aria-label="Problems">
     <header class="phead">
       <h3 class="section-title">Problems</h3>
-      {#if data.basic}<span class="meta">Update the agent for a detailed diagnosis.</span>{/if}
+      {#if data.basic || data.problems.some((p) => p.evidence?.includes(AGENT_NOTE))}<span class="meta">{AGENT_NOTE}</span>{/if}
       {#if data.ignored.length}
         <button type="button" class="btn btn-ghost btn-sm" onclick={() => (showIgnored = !showIgnored)}>
           {showIgnored ? 'Hide' : 'Show'} {data.ignored.length} ignored
@@ -194,9 +196,10 @@
           {#if p.duringMaintenance}<span class="badge maintenance">during maintenance</span>{/if}
         </div>
         <p class="meta">{p.detail}</p>
-        {#if p.evidence?.length}
+        <!-- the agent note is in the card header once, not under every problem (M21D) -->
+        {#if p.evidence?.some((ev) => ev !== AGENT_NOTE)}
           <ul class="evidence">
-            {#each p.evidence as ev (ev)}<li class="mono">{ev}</li>{/each}
+            {#each p.evidence.filter((ev) => ev !== AGENT_NOTE) as ev (ev)}<li class="mono">{ev}</li>{/each}
           </ul>
         {/if}
         {#if isAdmin() && (p.fixes?.length || p.rule !== 'starting')}

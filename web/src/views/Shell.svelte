@@ -115,56 +115,36 @@
     ['monitoring', 'check', 'checkForm', 'statusPageForm', 'maintenanceForm'].includes(app.route.page),
   );
 
-  // Pages live in the top bar (the sidebar is for hosts and stacks). Links that don't fit
-  // the bar's width fold into "More" from the end (priority+), measured, not by breakpoint.
+  function settingsHref(): string {
+    if (!isAdmin()) return '#/settings/hosts';
+    const st = app.nav?.settings ?? {};
+    const problem = (id: string) => st[id]?.tone === 'warn' || st[id]?.tone === 'bad';
+    // same order as the Settings side list
+    for (const id of ['general', 'hosts', 'users', 'notifications', 'backups']) {
+      if (id === 'hosts' ? app.hosts.some((h) => !h.connected) : problem(id)) return '#/settings/' + id;
+    }
+    return '#/settings/general';
+  }
+
+  // M21D: pages live in the sidebar above the stacks (no top row, so nothing folds or overlaps).
   type PageLink = { href: string; label: string; icon: IconName; current: boolean; badge?: NavBadge };
   const pages = $derived<PageLink[]>([
+    { href: link(''), label: 'Home', icon: 'home', current: app.route.page === 'home' },
     { href: link('logs'), label: 'Logs', icon: 'logs', current: app.route.page === 'logs' },
     { href: '#/monitoring/checks', label: 'Monitoring', icon: 'pulse', current: onMonitoring, badge: monitoringBadge() },
-    { href: link('templates'), label: 'Templates', icon: 'template', current: ['templates', 'template'].includes(app.route.page) },
     { href: link('deps'), label: 'Dependencies', icon: 'hierarchy', current: app.route.page === 'deps' },
     { href: '#/updates', label: 'Image updates', icon: 'cloudDown', current: app.route.page === 'updates', badge: updatesBadge() },
     {
-      // with MCP drafts waiting, Settings leads to them (M20G)
-      href: app.nav?.mcpDrafts ? '#/settings/addons?open=mcp-server' : '#/settings/hosts',
+      // with MCP drafts waiting, Settings leads to them (M20G); else to the first section
+      // with a problem (M21D), else General
+      href: app.nav?.mcpDrafts ? '#/settings/addons?open=mcp-server' : settingsHref(),
       label: 'Settings',
       icon: 'settings',
       current: app.route.page === 'settings',
       badge: app.nav?.mcpDrafts ? { n: app.nav.mcpDrafts, tone: 'blue', title: `${app.nav.mcpDrafts} MCP drafts awaiting approval` } : undefined,
     },
   ]);
-  let barWidth = $state(0);
-  let measureEl = $state<HTMLElement | null>(null);
-  let linkWidths = $state<number[]>([]);
-  let moreMenu = $state(false);
   let userMenu = $state(false);
-  const MORE_W = 96; // room for the "More" button
-  const GAP = 2;
-  // Re-measure whenever the set of links (labels, badges) changes.
-  $effect(() => {
-    void pages.map((p) => p.label + (p.badge ? p.badge.n + p.badge.tone : '')).join();
-    const el = measureEl;
-    if (!el) return;
-    queueMicrotask(() => {
-      linkWidths = Array.from(el.children).map((c) => (c as HTMLElement).offsetWidth);
-    });
-  });
-  const visibleCount = $derived.by(() => {
-    if (!barWidth || linkWidths.length !== pages.length) return pages.length;
-    const total = linkWidths.reduce((a, w) => a + w + GAP, 0);
-    if (total <= barWidth) return pages.length;
-    let used = MORE_W;
-    let n = 0;
-    for (const w of linkWidths) {
-      if (used + w + GAP > barWidth) break;
-      used += w + GAP;
-      n++;
-    }
-    return n;
-  });
-  const shown = $derived(pages.slice(0, visibleCount));
-  const overflow = $derived(pages.slice(visibleCount));
-  const overflowCurrent = $derived(overflow.find((p) => p.current));
 
   type Toast = { id: number; title: string; body: string };
   let toasts = $state<Toast[]>([]);
@@ -489,7 +469,6 @@
     app.route;
     navOpen = false;
     hostMenu = false;
-    moreMenu = false;
     userMenu = false;
   });
 
@@ -516,6 +495,15 @@
         <a class="btn btn-ghost btn-icon" href={link('new')} aria-label="New stack" title="New stack"><Icon name="plus" /></a>
       {/if}
     </div>
+
+    <nav class="pages" aria-label="Pages">
+      {#each pages as p (p.href)}
+        <a class="page-link" href={p.href} aria-current={p.current ? 'page' : undefined}>
+          <Icon name={p.icon} /> <span class="pname">{p.label}</span>
+          {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} title={p.badge.title}>{p.badge.n}</span>{/if}
+        </a>
+      {/each}
+    </nav>
 
     <div class="hostsw" use:dismiss={() => (hostMenu = false)}>
       <button class="host-btn" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}>
@@ -586,16 +574,6 @@
       {/if}
     </nav>
 
-    <!-- Phones only: the top bar has no room for page links, so the drawer lists them. -->
-    <nav class="pages" aria-label="Pages">
-      {#each pages as p (p.href)}
-        <a class="page-link" href={p.href} aria-current={p.current ? 'page' : undefined}>
-          <Icon name={p.icon} /> <span class="pname">{p.label}</span>
-          {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} title={p.badge.title}>{p.badge.n}</span>{/if}
-        </a>
-      {/each}
-    </nav>
-
     <div class="side-foot">
       {#if listError}<p class="warn"><Icon name="alert" /> {listError}</p>{/if}
       <div class="host">
@@ -613,38 +591,6 @@
       <button class="btn btn-ghost nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen}>
         <Icon name={navOpen ? 'x' : 'menu'} /> Menu
       </button>
-      <nav class="tabs" aria-label="Pages" bind:clientWidth={barWidth}>
-        {#each shown as p (p.href)}
-          <a class="tab" href={p.href} aria-current={p.current ? 'page' : undefined}>
-            <Icon name={p.icon} /> {p.label}
-            {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} title={p.badge.title}>{p.badge.n}</span>{/if}
-          </a>
-        {/each}
-        {#if overflow.length}
-          <div class="pop" use:dismiss={() => (moreMenu = false)}>
-            <button class="tab more-btn" class:cur={!!overflowCurrent} onclick={() => (moreMenu = !moreMenu)}
-              aria-haspopup="menu" aria-expanded={moreMenu}>
-              {overflowCurrent ? overflowCurrent.label : 'More'} <Icon name="chevronDown" />
-            </button>
-            {#if moreMenu}
-              <div class="menu card end" role="menu" use:menuKeys>
-                {#each overflow as p (p.href)}
-                  <a role="menuitem" href={p.href} class:on={p.current} onclick={() => (moreMenu = false)}>
-                    <Icon name={p.icon} /> <span class="mname">{p.label}</span>
-                    {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} title={p.badge.title}>{p.badge.n}</span>{/if}
-                  </a>
-                {/each}
-              </div>
-            {/if}
-          </div>
-        {/if}
-      </nav>
-      <!-- Hidden copy used only to measure each link's natural width. -->
-      <div class="tabs measure" aria-hidden="true" bind:this={measureEl}>
-        {#each pages as p (p.href)}
-          <span class="tab"><Icon name={p.icon} /> {p.label}{#if p.badge}<span class="cnt">{p.badge.n}</span>{/if}</span>
-        {/each}
-      </div>
       {#if assistantOn}
         <button type="button" id="assistant-toggle" class="tab pal-btn" onclick={() => (chat.open ? (chat.open = false) : openAssistant())} title="Assistant (Ctrl+J)" aria-label="Assistant" aria-expanded={chat.open}>
           <Icon name="wand" />
@@ -993,10 +939,11 @@
     padding: 8px 10px;
   }
   .pages {
-    display: none;
+    display: grid;
     gap: 2px;
-    padding: 8px 0;
-    border-top: 1px solid var(--rope);
+    padding: 0 0 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--rope);
   }
   .page-link {
     display: flex;
@@ -1201,28 +1148,7 @@
     gap: 8px;
     padding: 4px;
     margin-bottom: 12px;
-  }
-  .tabs {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-  }
-  /* zero-size and clipped, so the measuring copy never widens the page */
-  .tabs.measure {
-    position: absolute;
-    visibility: hidden;
-    pointer-events: none;
-    flex: none;
-    left: 0;
-    top: 0;
-    width: 0;
-    height: 0;
-    overflow: hidden;
-  }
-  .tabs.measure > :global(*) {
-    flex: none;
+    justify-content: flex-end;
   }
   .tab {
     display: inline-flex;
@@ -1247,7 +1173,6 @@
   .tab:focus-visible {
     outline: 2px solid var(--buoy);
   }
-  .tab[aria-current='page'],
   .tab.cur {
     background: var(--buoy-wash);
     color: var(--foam);
@@ -1255,9 +1180,6 @@
   }
   .pop {
     position: relative;
-  }
-  .pop.user {
-    margin-left: auto;
   }
   .uname {
     max-width: 140px;
@@ -1396,12 +1318,6 @@
     .nav-open .main > :global(:not(.topbar)) {
       display: none;
     }
-    .pages {
-      display: grid;
-    }
-    .tabs {
-      display: none;
-    }
     .topbar {
       top: 8px;
       margin-bottom: 8px;
@@ -1411,6 +1327,7 @@
     }
     .nav-toggle {
       display: inline-flex;
+      margin-right: auto;
     }
   }
 </style>

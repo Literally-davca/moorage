@@ -270,6 +270,40 @@ func (c *Client) Serve(ctx context.Context, port int, target string) (Entry, err
 	return Entry{Port: port, URL: "https://" + hp, Target: target, Moorage: true}, nil
 }
 
+// Listener is a socket in the host's network (engine.NativePort; engine imports this package).
+type Listener struct {
+	IP    string
+	Port  int
+	Proto string
+}
+
+// PortConflict (M21L): Serve makes tailscaled listen on the tailnet address, which fails,
+// or later blocks the other program, when something in the host's network listens on the
+// same port on all addresses (Moorage or a service with network_mode: host). native is nil
+// when the host's sockets can't be read; then nothing is refused.
+func PortConflict(native []Listener, port int) error {
+	used := map[int]bool{}
+	clash := false
+	for _, p := range native {
+		if p.Proto != "tcp" {
+			continue
+		}
+		used[p.Port] = true
+		if p.Port == port && (p.IP == "" || p.IP == "0.0.0.0" || p.IP == "::") {
+			clash = true
+		}
+	}
+	if !clash {
+		return nil
+	}
+	for alt := port + 1; alt <= port+100 && alt <= 65535; alt++ {
+		if !used[alt] {
+			return fmt.Errorf("port %d is used on all addresses of this host (Moorage or a service with network_mode: host), so Tailscale can't serve it – use tailnet port %d, or make that program listen on 127.0.0.1", port, alt)
+		}
+	}
+	return fmt.Errorf("port %d is used on all addresses of this host, so Tailscale can't serve it – pick another tailnet port", port)
+}
+
 // Stop removes an entry Moorage created.
 func (c *Client) Stop(ctx context.Context, port int) error {
 	c.mu.Lock()

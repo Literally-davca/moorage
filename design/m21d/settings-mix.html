@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M21D · Settings mix (A + C)</title>
+<style>
+/* M21D mockups: tokens from .interface-design/system.md (dark "deep water"). Static, mock data only. */
+:root {
+  --deep-water: #0f1a1f; --pier: #16242a; --pier-raised: #1c2d34; --well: #0b1418;
+  --foam: #e8eeee; --mist: #b7c4c6; --haze: #7d8f93; --murk: #5e7074;
+  --rope: rgba(232, 238, 238, .06); --rope-strong: rgba(232, 238, 238, .10); --rope-stronger: rgba(232, 238, 238, .14);
+  --buoy: #ff7a45; --buoy-ink: #2a1206; --buoy-wash: rgba(255, 122, 69, .12); --buoy-text: #ff9a6e;
+  --afloat: #4cc38a; --adrift: #f2555a; --adrift-text: #ff8a8e; --adrift-wash: rgba(242, 85, 90, .15);
+  --signal: #f5c451; --signal-wash: rgba(245, 196, 81, .14); --info: #4da3ff; --info-text: #8cc4ff; --info-wash: rgba(77, 163, 255, .16);
+  --r-sm: 6px; --r-md: 10px; --r-lg: 14px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--deep-water); color: var(--foam); font: 14px/1.5 "Onest", system-ui, sans-serif; }
+a { color: var(--buoy-text); text-decoration: none; }
+.mono { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 12px; }
+.meta { color: var(--haze); font-size: 12px; }
+h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 8px; }
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--pier); padding: 14px 10px; display: flex; flex-direction: column; gap: 4px; border-right: 1px solid var(--rope); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 600; padding: 2px 8px 10px; }
+.brand i { width: 22px; height: 22px; border-radius: 6px; background: var(--buoy); display: inline-block; }
+.search { background: var(--well); border-radius: var(--r-sm); padding: 7px 10px; color: var(--haze); display: flex; justify-content: space-between; margin-bottom: 8px; }
+.kbd { font-size: 11px; color: var(--murk); border: 1px solid var(--rope-stronger); border-radius: 4px; padding: 0 5px; }
+.nav a { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.nav a.on { background: var(--buoy-wash); color: var(--foam); }
+.side .foot { margin-top: auto; padding: 8px 10px; }
+.sect { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--murk); padding: 12px 10px 4px; }
+.main { padding: 18px 24px; display: grid; gap: 14px; align-content: start; max-width: 1240px; }
+.card { background: var(--pier); border-radius: var(--r-lg); padding: 14px 16px; box-shadow: inset 0 0 0 1px var(--rope); }
+.row { display: flex; align-items: center; gap: 10px; }
+.between { justify-content: space-between; }
+.btn { background: var(--pier-raised); color: var(--foam); border: 0; box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.btn.primary { background: var(--buoy); color: var(--buoy-ink); box-shadow: none; font-weight: 600; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); white-space: nowrap; }
+.pill.deg { background: var(--signal-wash); color: var(--signal); } .pill.down { background: var(--adrift-wash); color: var(--adrift-text); }
+.pill.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); }
+.callout { border-radius: var(--r-md); padding: 10px 12px; background: var(--signal-wash); color: var(--signal); }
+details summary { cursor: pointer; color: var(--mist); }
+.note { border-left: 3px solid var(--buoy); padding: 6px 12px; background: var(--well); border-radius: 0 var(--r-sm) var(--r-sm) 0; color: var(--mist); font-size: 13px; }
+
+/* A: settings side list, always visible; C: one status per item, right-aligned */
+.set { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 18px; align-items: start; }
+.set nav { position: sticky; top: 18px; }
+.set nav a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 6px 10px; border-radius: var(--r-sm); color: var(--mist); }
+.set nav a.on { background: var(--buoy-wash); color: var(--foam); }
+.set nav a small { font-size: 11px; color: var(--haze); }
+.set nav a small.ok { color: var(--afloat); } .set nav a small.deg { color: var(--signal); } .set nav a small.down { color: var(--adrift-text); }
+.attn { background: var(--well); border-radius: var(--r-md); padding: 8px 10px; margin-bottom: 6px; font-size: 12px; color: var(--mist); }
+.attn b { color: var(--signal); font-weight: 600; }
+@media (max-width: 860px) {
+  .shell { grid-template-columns: 1fr; } .side { display: none; } .main { padding: 12px 16px; }
+  .set { grid-template-columns: 1fr; } .set nav { position: static; }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><i></i> Moorage</div>
+    <div class="search">Search or jump… <span class="kbd">Ctrl K</span></div>
+    <nav class="nav"><a href="home-mix.html">Home</a><a href="#">Logs</a><a href="#">Monitoring</a><a href="#">Image updates</a></nav>
+    <div class="foot nav"><a class="on" href="settings-mix.html">Settings</a></div>
+  </aside>
+
+  <main class="main">
+    <h1>Settings</h1>
+    <div class="set">
+      <!-- A: grouped side list stays on screen, no hub page to go back to.
+           C: each item carries its one-line state; only problems are coloured. -->
+      <nav>
+        <div class="attn"><b>1 needs attention</b> · Address</div>
+        <div class="sect">Basics</div>
+        <a class="on" href="#">General <small class="deg">URL not set</small></a>
+        <a href="#">Hosts <small class="ok">3 connected</small></a>
+        <a href="#">Users &amp; sign-in <small class="ok">SSO on</small></a>
+        <div class="sect">Alerts</div>
+        <a href="#">Notifications <small class="ok">delivered 12:04</small></a>
+        <div class="sect">Data</div>
+        <a href="#">Backups <small class="ok">2 h ago</small></a>
+        <a href="#">Import <small></small></a>
+        <a href="#">Shared variables <small>6</small></a>
+        <div class="sect">Extensions</div>
+        <a href="#">Add-ons <small>4 on</small></a>
+        <a href="#">Connections <small>2</small></a>
+        <a href="#">Template sources <small>3</small></a>
+        <div class="sect">Security</div>
+        <a href="#">Audit log <small></small></a>
+        <a href="#">Environment locks <small>read-only</small></a>
+      </nav>
+
+      <div style="display:grid;gap:14px">
+        <section class="callout"><strong>Public URL not set.</strong> Alert links and invites have no address. <a href="#">Set it</a></section>
+        <section class="card">
+          <h2>Address</h2>
+          <div class="meta">Public URL</div><div class="mono" style="background:var(--well);padding:8px;border-radius:6px">https://moorage.example.com</div>
+          <details style="margin-top:10px"><summary class="meta">Advanced: status page URL, agent connect address</summary><div class="meta">Shown only when you run a separate status listener or agents outside the LAN.</div></details>
+        </section>
+        <section class="card">
+          <h2>Updates &amp; cleanup</h2>
+          <div class="row between"><span>Update channel</span><span class="pill">Stable</span></div>
+          <div class="row between" style="margin-top:6px"><span>Daily disk cleanup</span><span class="pill ok">On</span></div>
+        </section>
+        <div class="note">Mix A + C: the grouped side list from A stays on screen, so you switch sections without a hub page. Each item carries the one-line state from C (backup age, last delivered alert, SSO). Only problems are coloured, and the "needs attention" line on top lists them. Settings opens on the first item with a problem, otherwise on General. On a phone the list sits above the page.</div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>

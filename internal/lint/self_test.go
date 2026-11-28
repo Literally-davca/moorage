@@ -46,10 +46,17 @@ func TestSelfPortTakenByAddress(t *testing.T) {
 	if _, ok := got["self-port-taken"]; ok {
 		t.Fatalf("127.0.0.1 must not collide with another address: %+v", got)
 	}
-	// the port the running Moorage holds frees up on recreate
-	got = selfCodes(t, selfHostCompose, "", Options{Name: "moorage", Running: tailscale, Self: &SelfLint{Service: "moorage", OwnPorts: []int{5080}}})
+	// the port the running Moorage holds (all addresses or loopback) frees up on recreate…
+	ownAll := []PortUse{{IP: "", Port: 5080, Proto: "tcp", Owner: "a process on the host"}, {IP: "127.0.0.1", Port: 5080, Proto: "tcp", Owner: "a process on the host"}}
+	got = selfCodes(t, selfHostCompose, "", Options{Name: "moorage", Running: ownAll, Self: &SelfLint{Service: "moorage", OwnPorts: []int{5080}}})
 	if _, ok := got["self-port-taken"]; ok {
 		t.Fatalf("own port must be ignored: %+v", got)
+	}
+	// …but not tailscaled's hold on the tailnet address (M21L: Moorage published on
+	// 127.0.0.1:5080 in a bridge network, then switched to network_mode: host)
+	got = selfCodes(t, selfHostCompose, "", Options{Name: "moorage", Running: tailscale, Self: &SelfLint{Service: "moorage", OwnPorts: []int{5080}}})
+	if is, ok := got["self-port-taken"]; !ok || !strings.Contains(is.Message, "MOORAGE_LISTEN=127.0.0.1:5080") {
+		t.Fatalf("tailnet holder must be reported despite the own port, got %+v", got)
 	}
 	// the agent port defaults to :5081 on a hub
 	agentTaken := []PortUse{{Port: 5081, Proto: "tcp", Owner: "a process on the host"}}

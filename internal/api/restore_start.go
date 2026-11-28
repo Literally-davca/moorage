@@ -36,6 +36,8 @@ type RestoreOptions struct {
 	File, Password string
 	DataDir        string
 	StacksDir      string // "" = no local stacks (hub without a local engine)
+	// Env: MOORAGE_BACKUP_* for File "remote" / "remote:<name>" (M21C).
+	Env map[string]string
 }
 
 // RestoreReport is written to <data>/restored-from.json and logged.
@@ -57,6 +59,24 @@ func RestoreAtStart(ctx context.Context, opt RestoreOptions, log *slog.Logger) (
 	dbPath := filepath.Join(opt.DataDir, "moorage.db")
 	if fileExists(dbPath) {
 		return nil, ErrRestoreSkipped
+	}
+	if name, remote := remoteRestoreSpec(opt.File); remote { // M21C
+		file, pw, err := fetchRemoteBackup(ctx, name, opt.Env, opt.DataDir)
+		if err != nil {
+			return nil, err
+		}
+		if log != nil {
+			log.Info("downloaded the remote backup", "file", filepath.Base(file))
+		}
+		opt.File = file
+		if opt.Password == "" {
+			opt.Password = pw
+		}
+		rep, err := RestoreAtStart(ctx, opt, log)
+		if err == nil {
+			os.Remove(file) // restored; a failed restore keeps it for a look
+		}
+		return rep, err
 	}
 	if opt.Password == "" {
 		return nil, errors.New("MOORAGE_RESTORE_FILE is set: also set MOORAGE_RESTORE_PASSWORD or MOORAGE_RESTORE_PASSWORD_FILE")

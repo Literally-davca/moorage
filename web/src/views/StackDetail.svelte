@@ -36,6 +36,12 @@
   import HistoryView from './HistoryView.svelte';
   import StackDeps from './StackDeps.svelte';
   import Strip from '../lib/Strip.svelte';
+  import MetricChart from '../lib/MetricChart.svelte';
+  import GitPanel from './GitPanel.svelte';
+  import MovePanel from './MovePanel.svelte';
+  let moveOpen = $state(false); // M21K
+  // M21G: compose comes from Git, so the editor is read-only (.env stays editable)
+  let gitLinked = $state(false);
   import { checkStatusLabel, pct } from '../lib/checks';
   import { untilText } from '../lib/maintenance';
   import type { ActiveMaintenance, DeployStrategy, LintIssue, LintResult } from '../lib/api';
@@ -68,9 +74,9 @@
   // A link to the timeline (#/h/<host>/stacks/<name>/history?at=…) opens the History tab.
   const routeTab = $derived(app.route.page === 'stack' ? app.route.tab : undefined);
   const routeAt = $derived(app.route.page === 'stack' ? app.route.at : undefined);
-  let tab = $state<'overview' | 'compose' | 'logs' | 'deps' | 'history' | 'snapshots' | 'files'>(
-    app.route.page === 'stack' && app.route.tab === 'history' ? 'history' : 'overview',
-  );
+  // M21D (stack D, "Logbook first"): the Logbook opens by default; stacks without one
+  // (not managed by Moorage) fall back to Containers once loaded.
+  let tab = $state<'overview' | 'compose' | 'logs' | 'deps' | 'history' | 'snapshots' | 'files'>('history');
   $effect(() => {
     // primitives only: the effect re-runs when the link changes, never on a poll
     if (routeTab === 'history' || routeAt) untrack(() => (tab = 'history'));
@@ -192,6 +198,7 @@
       const s = await api.stack(name);
       stack = s;
       loadError = '';
+      if (first && tab === 'history' && !s.managed && !s.coolifyUuid) tab = 'overview';
       if (first || (!dirty && (s.compose !== savedCompose || s.env !== savedEnv))) {
         draftCompose = savedCompose = s.compose;
         draftEnv = savedEnv = s.env;
@@ -417,7 +424,7 @@
     const t = setInterval(() => {
       if (document.hidden) return;
       load();
-      if (tab === 'overview') loadStats();
+      if (tab === 'overview' || tab === 'history') loadStats();
       if (++n % 3 === 0) {
         loadHealth();
         loadImages();
@@ -805,6 +812,11 @@
                       <Icon name="puzzle" /> Move to add-ons
                     </button>
                   {/if}
+                  {#if !stack.self && stack.name !== 'add-ons' && app.hosts.length > 1}
+                    <button role="menuitem" onclick={() => { menuOpen = false; moveOpen = true; }} disabled={stack.busy}>
+                      <Icon name="swap" /> Move to host…
+                    </button>
+                  {/if}
                   <hr />
                   <button role="menuitem" class="danger" onclick={() => { menuOpen = false; confirmDown = true; }}><Icon name="power" /> Down</button>
                   <button role="menuitem" class="danger" onclick={() => { menuOpen = false; confirmDelete = true; }}><Icon name="trash" /> Delete stack</button>
@@ -917,6 +929,9 @@
       {/if}
 
       <div class="tabs" role="tablist">
+        {#if stack.managed || isCoolify}
+          <button class="tab" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>Logbook</button>
+        {/if}
         <button class="tab" role="tab" aria-selected={tab === 'overview'} onclick={() => (tab = 'overview')}>Containers</button>
         {#if stack.managed || isCoolify}
           <button class="tab" role="tab" aria-selected={tab === 'compose'} onclick={() => { tab = 'compose'; if (isCoolify) void loadCoolifyEnvs(); }}>
@@ -928,14 +943,15 @@
         {#if stack.managed && !stack.self}
           <button class="tab" role="tab" aria-selected={tab === 'snapshots'} onclick={() => (tab = 'snapshots')}>Snapshots</button>
         {/if}
-        {#if stack.managed || isCoolify}
-          <button class="tab" role="tab" aria-selected={tab === 'history'} onclick={() => (tab = 'history')}>History</button>
-        {/if}
         {#if stack.managed && isAdmin()}
           <button class="tab" role="tab" aria-selected={tab === 'files'} onclick={() => (tab = 'files')}>Files</button>
         {/if}
       </div>
     </section>
+
+    {#if moveOpen}
+      <MovePanel {name} onClose={() => (moveOpen = false)} />
+    {/if}
 
     {#if op}
       {#key op.id}
@@ -1269,7 +1285,8 @@
       </section>
     {:else if tab === 'compose'}
       <section class="card card-pad compose">
-        <ComposeEditor bind:value={draftCompose} bind:env={draftEnv} {name} {issues} readonly={!editable} title={stack.composeFile ?? 'compose.yaml'}>
+        {#if stack.managed && !stack.self}<GitPanel {name} onLinked={(l) => (gitLinked = l)} />{/if}
+        <ComposeEditor bind:value={draftCompose} bind:env={draftEnv} {name} {issues} readonly={!editable || gitLinked} title={stack.composeFile ?? 'compose.yaml'}>
           {#snippet actions()}
             {#if editable}
               <div class="save">
@@ -1317,7 +1334,58 @@
     {:else if tab === 'files'}
       <StackFiles name={stack.name} editable={editable && !stack.self} />
     {:else if tab === 'history'}
-      <HistoryView name={stack.name} coolifyUuid={stack.coolifyUuid} at={routeAt} {editable} {dirty} refresh={historyRefresh} onRestored={(o) => { if (o) op = o; load(true); onChanged(); }} />
+      <!-- M21D: "what changed?" is the main column, the current state sits in the rail -->
+      <div class="logbook-page">
+        <div class="lb-main">
+          {#if stack.containers.length > 0}
+            <ProblemsCard {name} compose={savedCompose} env={savedEnv} editable={editable && !stack.self} onTab={(t) => (tab = t)} onSaved={() => load()} onCount={(c) => (problemCounts = c)} />
+          {/if}
+          <HistoryView name={stack.name} coolifyUuid={stack.coolifyUuid} at={routeAt} {editable} {dirty} refresh={historyRefresh} onRestored={(o) => { if (o) op = o; load(true); onChanged(); }} />
+        </div>
+        <aside class="lb-rail">
+          <section class="card card-pad">
+            <div class="rail-head">
+              <h2 class="section-title">Services</h2>
+              <button type="button" class="linkish meta" onclick={() => (tab = 'overview')}>Manage</button>
+            </div>
+            {#if stack.containers.length === 0}
+              <p class="meta">Not deployed.</p>
+            {:else}
+              <ul class="rail-list">
+                {#each stack.containers as c (c.id)}
+                  {@const st = stats[c.id]}
+                  {@const failed = c.state !== 'running' && !!c.exitCode}
+                  <li>
+                    <span class="dot {c.state === 'running' ? (c.health === 'unhealthy' ? 'degraded' : 'up') : failed ? 'down' : 'stopped'}"></span>
+                    <span class="rname">{c.service || c.name}</span>
+                    <span class="meta num" class:bad={failed}>{failed ? `exit ${c.exitCode}` : c.state !== 'running' ? c.state : st && !st.memNote ? formatBytes(st.memUsed) : ''}</span>
+                  </li>
+                {/each}
+              </ul>
+            {/if}
+          </section>
+          {#if stack.managed}
+            <section class="card card-pad">
+              <h2 class="section-title">Resources</h2>
+              <MetricChart stack={stack.name} compact />
+            </section>
+          {/if}
+          {#if health?.checks.length}
+            <section class="card card-pad">
+              <h2 class="section-title">Checks · 24 h</h2>
+              <ul class="rail-list">
+                {#each health.checks as c (c.id)}
+                  <li>
+                    <span class="dot {c.state.status}" title={checkStatusLabel[c.state.status]}></span>
+                    <a class="rname" href={'#/checks/' + c.id}>{c.name}</a>
+                    <span class="meta num">{pct(c.uptime24h)}</span>
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+        </aside>
+      </div>
     {:else}
       <section class="card card-pad">
         <LogViewer stack={stack.name} containers={stack.containers} />
@@ -1524,6 +1592,70 @@
     color: var(--mist);
     font-size: 13px;
     max-width: 70ch;
+  }
+  .logbook-page {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 280px;
+    gap: 12px;
+    align-items: start;
+  }
+  .lb-main {
+    min-width: 0;
+    display: grid;
+    gap: 12px;
+    align-content: start;
+  }
+  .lb-rail {
+    display: grid;
+    gap: 12px;
+    position: sticky;
+    top: 72px;
+  }
+  .rail-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .rail-list {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+  }
+  .rail-list li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .rname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--foam);
+  }
+  .rail-list .bad {
+    color: var(--adrift-text);
+  }
+  .linkish {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--buoy-text);
+    font: inherit;
+    cursor: pointer;
+  }
+  @media (max-width: 1023px) {
+    .logbook-page {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .lb-rail {
+      position: static;
+      order: -1;
+    }
   }
   .tabs {
     margin-top: 18px;

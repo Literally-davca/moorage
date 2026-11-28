@@ -104,13 +104,16 @@
   const shownCompose = $derived(rendered ? mask(rendered.compose) : '');
   const shownEnv = $derived(rendered ? mask(rendered.env) : '');
 
-  async function create() {
+  async function create(trial = false) {
     if (!rendered) return;
     creating = true;
     createError = '';
     try {
-      const created = await api.create(name, rendered.compose, rendered.env, { source, id });
+      // M21J: a trial starts on the hub's side, with limits and an end time
+      const created = await api.create(name, rendered.compose, rendered.env, { source, id }, trial ? {} : undefined);
       app.generatedNote = created?.generatedNote ?? '';
+      if (created?.op) op = created.op;
+      if (created?.trialError) deployError = created.trialError;
     } catch (err) {
       createError = (err as Error).message;
       creating = false;
@@ -120,7 +123,7 @@
     step = 'done';
     creating = false;
     onCreated();
-    if (deploy) {
+    if (deploy && !trial) {
       try {
         op = await api.action(createdName, 'up');
       } catch (err) {
@@ -264,7 +267,11 @@
         {#if createError}<p class="error-text" role="alert">{createError}</p>{/if}
         <div class="row">
           <button type="button" class="btn btn-ghost" onclick={() => (step = 'form')} disabled={creating}>Back</button>
-          <button type="button" class="btn btn-primary" onclick={create} disabled={creating || validating || !!validation} aria-busy={creating}>
+          <button type="button" class="btn" onclick={() => create(true)} disabled={creating || validating || !!validation}
+            title="Start it now with at most 1 GB of memory and 1 CPU for 24 h; then Keep or Remove it on Home">
+            Try for 24 h
+          </button>
+          <button type="button" class="btn btn-primary" onclick={() => create()} disabled={creating || validating || !!validation} aria-busy={creating}>
             {deploy ? 'Create and deploy' : 'Create stack'}
           </button>
         </div>

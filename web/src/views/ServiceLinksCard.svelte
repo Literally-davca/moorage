@@ -113,6 +113,11 @@
 
   function openFix(stack: string, l: Link) {
     fixing = { stack, l };
+    domain = '';
+    domainDiff = '';
+    domainMsg = '';
+    domainNeedPort = false;
+    domainPort = null;
     preview = null;
     setLinkUrl = '';
     msg = '';
@@ -143,6 +148,39 @@
       void load();
     } catch (e) {
       msg = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+  // M21E: domain through the reverse proxy – diff first, then save & deploy
+  let domain = $state('');
+  let domainPort = $state<number | null>(null);
+  let domainNeedPort = $state(false);
+  let domainDiff = $state('');
+  let domainMsg = $state('');
+  async function previewDomain(confirmIt: boolean) {
+    if (!fixing) return;
+    busy = true;
+    domainMsg = '';
+    try {
+      const r = await api.setDomain(fixing.stack, fixing.l.service, domain.trim(), domainPort ?? 0, confirmIt);
+      if (r.needPort) {
+        domainNeedPort = true;
+        domainMsg = r.message ?? '';
+        return;
+      }
+      if (confirmIt) {
+        msg = `https://${domain.trim()} is set: saved as a new version and deployed.`;
+        fixing = null;
+        domain = '';
+        domainDiff = '';
+        void load();
+        return;
+      }
+      domainDiff = r.diff ?? '';
+      if (r.local) domainMsg = 'A local domain: the proxy signs it with its own CA, so browsers warn once.';
+    } catch (e) {
+      domainMsg = (e as Error).message;
     } finally {
       busy = false;
     }
@@ -183,6 +221,11 @@
                 </a>
                 <QrLink url={l.url ?? ''} />
                 <AltUrls urls={l.alternatives} compact />
+                {#if isAdmin() && r.managed && !r.self}
+                  <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Domain for {l.service}" aria-label="Domain for {l.service}" onclick={() => openFix(r.stack, l)}>
+                    <Icon name="world" />
+                  </button>
+                {/if}
               {/each}
             </div>
           </li>
@@ -258,6 +301,22 @@
             </p>
             <pre class="mono diff">netbird expose {port} --with-pin</pre>
           </details>
+        {/if}
+        {#if rows?.find((r) => r.stack === fixing?.stack)?.managed}
+          <!-- M21E: a domain through the host's reverse proxy, HTTPS included -->
+          <form class="acts" onsubmit={(e) => { e.preventDefault(); void previewDomain(false); }}>
+            <input class="field mono" placeholder="jellyfin.example.com" bind:value={domain} aria-label="Domain" />
+            {#if domainNeedPort}<input class="field mono port" type="number" min="1" max="65535" bind:value={domainPort} placeholder="port" aria-label="Container port" />{/if}
+            <button type="submit" class="btn btn-sm" disabled={busy || !domain.trim()}>Domain…</button>
+          </form>
+          {#if domainMsg}<p class="meta">{domainMsg}</p>{/if}
+          {#if domainDiff}
+            <pre class="mono diff">{domainDiff}</pre>
+            <div class="acts">
+              <button type="button" class="btn btn-sm btn-primary" onclick={() => previewDomain(true)} disabled={busy}>Save &amp; deploy</button>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (domainDiff = '')}>Cancel</button>
+            </div>
+          {/if}
         {/if}
         <form class="acts" onsubmit={(e) => { e.preventDefault(); void saveLink(); }}>
           <input class="field mono" placeholder="https://beszel.tail1234.ts.net" bind:value={setLinkUrl} aria-label="Link" />

@@ -319,6 +319,13 @@ func (s *Server) applyDraft(ctx context.Context, d store.MCPDraft, author string
 		s.watchOp(h, d.HostID, d.Stack, action, op.ID)
 		return 0, nil
 	}
+	if d.Compose != "" && !d.CreateNew {
+		if g, linked := s.gitLinked(ctx, d.HostID, d.Stack); linked { // M21G
+			if cur, err := h.GetStack(ctx, d.Stack); err == nil && cur.Compose != d.Compose {
+				return http.StatusConflict, errGitReadOnly(g)
+			}
+		}
+	}
 	if d.Compose != "" {
 		gres, gerr := s.materializeStack(ctx, d.HostID, h, d.Stack, d.Compose, d.Env)
 		if gerr != nil {
@@ -754,6 +761,11 @@ func (s *Server) execMCPTool(ctx context.Context, r *http.Request, tok store.MCP
 		if tool == "create_stack" || tool == "update_stack" {
 			if compose == "" {
 				return nil, errors.New("compose is required")
+			}
+			if g, linked := s.gitLinked(ctx, hostID, stack); linked && tool == "update_stack" { // M21G
+				if cur, err := h.GetStack(ctx, stack); err == nil && cur.Compose != compose {
+					return nil, errGitReadOnly(g)
+				}
 			}
 			gres, gerr := s.materializeStack(ctx, hostID, h, stack, compose, nextEnv)
 			if gerr != nil {

@@ -1,6 +1,7 @@
 <script lang="ts" module>
   // Tabler outline icons, bundled as raw SVG (no icon font, no CDN).
   import anchor from '@tabler/icons/outline/anchor.svg?raw';
+  import home from '@tabler/icons/outline/home.svg?raw';
   import search from '@tabler/icons/outline/search.svg?raw';
   import plus from '@tabler/icons/outline/plus.svg?raw';
   import play from '@tabler/icons/outline/player-play.svg?raw';
@@ -73,7 +74,7 @@
   import message from '@tabler/icons/outline/message-circle-question.svg?raw';
 
   const icons = {
-    qr, maximize, minimize, message,
+    qr, maximize, minimize, message, home,
     anchor, search, plus, play, stop, refresh, download, trash, lock, dots, x, check, alert, logout, sun, moon,
     arrowDown, arrowUp, pause, eraser, terminal, server, power, cloudDown, wand, menu, chevronLeft, wrap, history, rollback, selector, copy, plug, pulse, bell, world, clipboardList, tool, hierarchy,
     template, eye, eyeOff, external, users, userCircle, key, chevronDown, settings,

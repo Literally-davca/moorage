@@ -18,6 +18,19 @@ On Docker Desktop, rootless engines, or when host networking is refused, the hel
 - Every admin sees a banner with the reason, **Show log**, **Open stack** and **Acknowledge**.
 - The helper's output is kept in `<data>/self-stack-apply.log` (the last run, at most 256 KiB).
 
+## network_mode: host next to Tailscale Serve
+
+Tailscale Serve makes `tailscaled` listen on the node's tailnet address (for example `100.87.100.2:5080`). A Moorage in the host's network with `MOORAGE_LISTEN=:5080` wants that port on every address, so it stops with `bind: address already in use`, and an Apply & restart rolls back. It can also happen when Moorage ran in a bridge network with `127.0.0.1:5080:5080` (no conflict there) and is switched to `network_mode: host`.
+
+Fix: let Moorage listen on loopback only and reach it through Serve or your reverse proxy:
+
+```sh
+# /opt/stacks/moorage/.env
+MOORAGE_LISTEN=127.0.0.1:5080
+```
+
+then `docker compose up -d` in the stack folder. Moorage helps in three places: the check before Apply & restart reports a port held on another address even when the running Moorage holds the same port, the start error names the variable to set, and Moorage refuses to serve a port through Tailscale that something on the host already uses on all addresses (it offers a free tailnet port instead).
+
 ## Manual recovery
 
 If even `compose up` with the previous files fails, Moorage may not come back. On the host, go to the stack folder (for example `/opt/stacks/moorage`) and run:
