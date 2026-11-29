@@ -62,6 +62,29 @@ func (e *Engine) IsSelf(name string) bool {
 	return s != nil && s.Project == name
 }
 
+// SelfStackFiles returns the service name, compose.yaml, and .env content of the stack
+// Moorage runs from (reading only from disk, never Docker).
+func (e *Engine) SelfStackFiles() (service, composeText, envText string, ok bool) {
+	s := e.selfStack()
+	if s == nil || s.Project == "" || s.Service == "" {
+		return "", "", "", false
+	}
+	dir, err := e.stackDir(s.Project)
+	if err != nil {
+		return "", "", "", false
+	}
+	cf := composeFile(dir)
+	if cf == "" {
+		return "", "", "", false
+	}
+	cb, err := os.ReadFile(cf)
+	if err != nil {
+		return "", "", "", false
+	}
+	eb, _ := os.ReadFile(filepath.Join(dir, ".env"))
+	return s.Service, string(cb), string(eb), true
+}
+
 // selfNotePath holds the outcome of the last Apply & restart, written by the helper.
 func (e *Engine) selfNotePath() string { return filepath.Join(e.cfg.DataDir, "self-stack-result.json") }
 
@@ -155,7 +178,7 @@ func (e *Engine) SelfApply(ctx context.Context, name, composeText, env, author s
 	if err := e.backupSelfFiles(ctx, s, dir); err != nil {
 		return fmt.Errorf("keep current files for rollback: %w", err)
 	}
-	if err := e.saveStack(ctx, name, composeText, env, author, false, ""); err != nil {
+	if err := e.saveStack(ctx, name, "", composeText, env, author, false, ""); err != nil {
 		return err
 	}
 	if !e.lock(name) {

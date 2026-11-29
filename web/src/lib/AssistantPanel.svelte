@@ -93,7 +93,7 @@
 
 {#if shown}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <aside class="assistant card" class:docked class:mobile style:width={mobile ? undefined : width + 'px'} aria-label="Assistant" onkeydown={onKey}>
+  <aside class="assistant card panel-enter" class:docked class:mobile style:width={mobile ? undefined : width + 'px'} aria-label="Assistant" onkeydown={onKey}>
     {#if !mobile}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div

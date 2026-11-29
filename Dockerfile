@@ -31,7 +31,7 @@ COPY --from=build /out/ /
 COPY --from=build /moorage /moorage
 # /usr/local/bin/moorage links to /moorage, so `docker exec -it moorage moorage stacks ls`
 # works (and scripts/install-cli.sh can wrap it on the host).
-ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin MOORAGE_DATA_DIR=/data MOORAGE_STACKS_DIR=/opt/stacks MOORAGE_LISTEN=:5080 TMPDIR=/tmp
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin MOORAGE_DATA_DIR=/data MOORAGE_LISTEN=:5080 TMPDIR=/tmp
 EXPOSE 5080 5081
 VOLUME ["/data"]
 ENTRYPOINT ["/moorage"]

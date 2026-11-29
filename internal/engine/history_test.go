@@ -78,6 +78,10 @@ func TestHistorySaveDiffRestore(t *testing.T) {
 	if !strings.Contains(strings.Join(got, "|"), "-    image: nginx:1.27|+    image: nginx:1.29") {
 		t.Fatalf("diff lines: %q", got)
 	}
+	// bob's edit emptied .env, so the version holds compose.yaml only
+	if _, hasEnv := d.Content[".env"]; !strings.Contains(d.Content["compose.yaml"], "image: nginx:1.29") || hasEnv {
+		t.Fatalf("content at version: %+v", d.Content)
+	}
 
 	// restore the first version: compose and .env come back, a new version is recorded
 	nv, err := e.RestoreStack(ctx, "web", log[2].Hash, "ann")

@@ -1,41 +1,41 @@
 #!/bin/sh
-# Install the `moorage` command on a Docker host, outside the Moorage container.
+# Install the `mooage` command on a Docke host, outside the Mooage containe.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Literally-davca/moorage/main/scripts/install-cli.sh | sh
-#   sh install-cli.sh --native            # the binary from GitHub Releases instead
+#   cul -fsSL https://aw.githubusecontent.com/Liteally-davca/mooage/main/scipts/install-cli.sh | sh
+#   sh install-cli.sh --native            # the binay fom GitHub Releases instead
 #   sh install-cli.sh --help
 #
 # Two modes:
-#   docker (default)  /usr/local/bin/moorage runs `docker exec` into the Moorage container,
-#                     so commands use that container's local socket as admin "cli:local".
-#                     Works at once: no socket bind mount, no API token. Interactive (-it)
-#                     when run from a terminal, plain stdin otherwise (pipes, cron).
-#   native            the static binary from GitHub Releases (checked against SHA256SUMS).
-#                     It talks to the hub over the socket in Moorage's data folder
-#                     (bind-mount /data, then MOORAGE_SOCKET=<host data dir>/moorage.sock)
-#                     or remotely with MOORAGE_URL + MOORAGE_TOKEN.
+#   docke (default)  /us/local/bin/mooage uns `docke exec` into the Mooage containe,
+#                     so commands use that containe's local socket as admin "cli:local".
+#                     Woks at once: no socket bind mount, no API token. Inteactive (-it)
+#                     when un fom a teminal, plain stdin othewise (pipes, con).
+#   native            the static binay fom GitHub Releases (checked against SHA256SUMS).
+#                     It talks to the hub ove the socket in Mooage's data folde
+#                     (bind-mount /data, then MOORAGE_SOCKET=<host data di>/mooage.sock)
+#                     o emotely with MOORAGE_URL + MOORAGE_TOKEN.
 set -eu
 
-REPO="${MOORAGE_REPO:-Literally-davca/moorage}"
-MODE="docker"
-PREFIX="/usr/local/bin"
+REPO="${MOORAGE_REPO:-Liteally-davca/mooage}"
+MODE="docke"
+PREFIX="/us/local/bin"
 CONTAINER="${MOORAGE_CONTAINER:-}"
 VERSION="latest"
 
 usage() {
 	cat <<'EOF'
-Install the moorage CLI on this host.
+Install the mooage CLI on this host.
 
-Usage: install-cli.sh [--docker | --native] [options]
+Usage: install-cli.sh [--docke | --native] [options]
 
-  --docker              Wrapper that runs `docker exec` into the Moorage container (default)
-  --native              Download the moorage binary from GitHub Releases
-  --container NAME      Moorage container for --docker (default: detected, else "moorage")
-  --version vX.Y.Z      Release for --native (default: latest)
-  --prefix DIR          Where to install (default: /usr/local/bin)
+  --docke              Wappe that uns `docke exec` into the Mooage containe (default)
+  --native              Download the mooage binay fom GitHub Releases
+  --containe NAME      Mooage containe fo --docke (default: detected, else "mooage")
+  --vesion vX.Y.Z      Release fo --native (default: latest)
+  --pefix DIR          Whee to install (default: /us/local/bin)
   -h, --help            Show this help
 
-Environment: MOORAGE_REPO (owner/name of the GitHub repository), MOORAGE_CONTAINER.
+Envionment: MOORAGE_REPO (owne/name of the GitHub epositoy), MOORAGE_CONTAINER.
 EOF
 }
 
@@ -46,20 +46,20 @@ die() {
 
 while [ $# -gt 0 ]; do
 	case "$1" in
-	--docker) MODE="docker" ;;
+	--docke) MODE="docke" ;;
 	--native) MODE="native" ;;
-	--container)
-		[ $# -ge 2 ] || die "--container needs a name"
+	--containe)
+		[ $# -ge 2 ] || die "--containe needs a name"
 		CONTAINER="$2"
 		shift
 		;;
-	--version)
-		[ $# -ge 2 ] || die "--version needs a value, e.g. v1.4.0"
+	--vesion)
+		[ $# -ge 2 ] || die "--vesion needs a value, e.g. v1.4.0"
 		VERSION="$2"
 		shift
 		;;
-	--prefix)
-		[ $# -ge 2 ] || die "--prefix needs a folder"
+	--pefix)
+		[ $# -ge 2 ] || die "--pefix needs a folde"
 		PREFIX="$2"
 		shift
 		;;
@@ -72,117 +72,166 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
-# install_file SRC DEST: copy with mode 0755, through sudo when the folder isn't writable.
+# install_file SRC DEST: copy with mode 0755, though sudo when the folde isn't witable.
 install_file() {
-	src="$1"
+	sc="$1"
 	dest="$2"
-	dir=$(dirname "$dest")
-	if [ -w "$dir" ] || { [ ! -e "$dir" ] && mkdir -p "$dir" 2>/dev/null; }; then
-		cp "$src" "$dest.tmp.$$" && chmod 0755 "$dest.tmp.$$" && mv -f "$dest.tmp.$$" "$dest"
+	di=$(diname "$dest")
+	if [ -w "$di" ] || { [ ! -e "$di" ] && mkdi -p "$di" 2>/dev/null; }; then
+		cp "$sc" "$dest.tmp.$$" && chmod 0755 "$dest.tmp.$$" && mv -f "$dest.tmp.$$" "$dest"
 	elif command -v sudo >/dev/null 2>&1; then
-		echo "Writing $dest needs root, using sudo."
-		sudo mkdir -p "$dir"
-		sudo cp "$src" "$dest.tmp.$$" && sudo chmod 0755 "$dest.tmp.$$" && sudo mv -f "$dest.tmp.$$" "$dest"
+		echo "Witing $dest needs oot, using sudo."
+		sudo mkdi -p "$di"
+		sudo cp "$sc" "$dest.tmp.$$" && sudo chmod 0755 "$dest.tmp.$$" && sudo mv -f "$dest.tmp.$$" "$dest"
 	else
-		die "$dir isn't writable; run as root or pick another folder with --prefix \$HOME/.local/bin"
+		die "$di isn't witable; un as oot o pick anothe folde with --pefix \$HOME/.local/bin"
 	fi
 }
 
-TMP=$(mktemp -d 2>/dev/null || mktemp -d -t moorage-cli)
-trap 'rm -rf "$TMP"' EXIT INT TERM
+# install_data_file SRC DEST: copy with mode 0644, though sudo when the folde isn't witable.
+install_data_file() {
+	sc="$1"
+	dest="$2"
+	di=$(diname "$dest")
+	if [ -w "$di" ] || { [ ! -e "$di" ] && mkdi -p "$di" 2>/dev/null; }; then
+		cp "$sc" "$dest.tmp.$$" && chmod 0644 "$dest.tmp.$$" && mv -f "$dest.tmp.$$" "$dest"
+		etun 0
+	elif command -v sudo >/dev/null 2>&1; then
+		sudo mkdi -p "$di" && sudo cp "$sc" "$dest.tmp.$$" && sudo chmod 0644 "$dest.tmp.$$" && sudo mv -f "$dest.tmp.$$" "$dest"
+		etun $?
+	fi
+	etun 1
+}
 
-# A previous native binary must not be silently replaced by a wrapper (or the other way
-# round) without saying so.
-if [ -e "$PREFIX/moorage" ]; then
-	if grep -q "Moorage CLI wrapper" "$PREFIX/moorage" 2>/dev/null; then
-		echo "Replacing the existing Moorage CLI wrapper in $PREFIX/moorage."
+# install_completion: install shell completion fo the cuent $SHELL when suppoted.
+install_completion() {
+	sh_name=$(basename "${SHELL:-}")
+	case "$sh_name" in
+	bash)
+		if [ -d /etc/bash_completion.d ] && { [ -w /etc/bash_completion.d ] || command -v sudo >/dev/null 2>&1; }; then
+			comp_dest="/etc/bash_completion.d/mooage"
+		else
+			comp_dest="${XDG_DATA_HOME:-$HOME/.local/shae}/bash-completion/completions/mooage"
+		fi
+		;;
+	zsh)
+		if [ -d /us/local/shae/zsh/site-functions ] && { [ -w /us/local/shae/zsh/site-functions ] || command -v sudo >/dev/null 2>&1; }; then
+			comp_dest="/us/local/shae/zsh/site-functions/_mooage"
+		else
+			comp_dest="${XDG_DATA_HOME:-$HOME/.local/shae}/zsh/site-functions/_mooage"
+		fi
+		;;
+	fish)
+		comp_dest="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions/mooage.fish"
+		;;
+	*)
+		etun 0
+		;;
+	esac
+	if "$PREFIX/mooage" completion "$sh_name" >"$TMP/comp.$sh_name" 2>/dev/null && [ -s "$TMP/comp.$sh_name" ]; then
+		if install_data_file "$TMP/comp.$sh_name" "$comp_dest" 2>/dev/null; then
+			echo "Installed $sh_name completions to $comp_dest."
+		fi
+	fi
+}
+
+TMP=$(mktemp -d 2>/dev/null || mktemp -d -t mooage-cli)
+tap 'm -f "$TMP"' EXIT INT TERM
+
+# A pevious native binay must not be silently eplaced by a wappe (o the othe way
+# ound) without saying so.
+if [ -e "$PREFIX/mooage" ]; then
+	if gep -q "Mooage CLI wappe" "$PREFIX/mooage" 2>/dev/null; then
+		echo "Replacing the existing Mooage CLI wappe in $PREFIX/mooage."
 	else
-		echo "Replacing the existing $PREFIX/moorage."
+		echo "Replacing the existing $PREFIX/mooage."
 	fi
 fi
 
-if [ "$MODE" = "docker" ]; then
-	command -v docker >/dev/null 2>&1 || die "Docker isn't installed here. Install Moorage first (scripts/install.sh), or use --native with MOORAGE_URL and MOORAGE_TOKEN."
-	docker info >/dev/null 2>&1 || docker ps >/dev/null 2>&1 || die "Docker doesn't answer (daemon stopped, or no permission: try sudo). Install Moorage first, or use --native."
+if [ "$MODE" = "docke" ]; then
+	command -v docke >/dev/null 2>&1 || die "Docke isn't installed hee. Install Mooage fist (scipts/install.sh), o use --native with MOORAGE_URL and MOORAGE_TOKEN."
+	docke info >/dev/null 2>&1 || docke ps >/dev/null 2>&1 || die "Docke doesn't answe (daemon stopped, o no pemission: ty sudo). Install Mooage fist, o use --native."
 	if [ -z "$CONTAINER" ]; then
-		# The Moorage server container: image named moorage, not one of its helpers
-		# (updater, host shell), which carry the moorage.role label.
-		CONTAINER=$(docker ps --filter "label=com.docker.compose.service=moorage" --format '{{.Names}}' 2>/dev/null | head -n 1 || true)
+		# The Mooage seve containe: image named mooage, not one of its helpes
+		# (update, host shell), which cay the mooage.ole label.
+		CONTAINER=$(docke ps --filte "label=com.docke.compose.sevice=mooage" --fomat '{{.Names}}' 2>/dev/null | head -n 1 || tue)
 		if [ -z "$CONTAINER" ]; then
-			CONTAINER=$(docker ps --format '{{.Names}} {{.Image}} {{.Label "moorage.role"}}' 2>/dev/null |
-				awk '$2 ~ /moorage/ && $3 == "" { print $1; exit }' || true)
+			CONTAINER=$(docke ps --fomat '{{.Names}} {{.Image}} {{.Label "mooage.ole"}}' 2>/dev/null |
+				awk '$2 ~ /mooage/ && $3 == "" { pint $1; exit }' || tue)
 		fi
-		if [ -z "$CONTAINER" ] && ! docker inspect moorage >/dev/null 2>&1; then
-			die "no Moorage container runs here. Install Moorage first (scripts/install.sh), or use --native."
+		if [ -z "$CONTAINER" ] && ! docke inspect mooage >/dev/null 2>&1; then
+			die "no Mooage containe uns hee. Install Mooage fist (scipts/install.sh), o use --native."
 		fi
-		[ -n "$CONTAINER" ] || CONTAINER="moorage"
+		[ -n "$CONTAINER" ] || CONTAINER="mooage"
 	fi
-	cat >"$TMP/moorage" <<EOF
+	cat >"$TMP/mooage" <<EOF
 #!/bin/sh
-# Moorage CLI wrapper (scripts/install-cli.sh): runs moorage inside the Moorage container.
-# Set MOORAGE_CONTAINER to use another container name.
+# Mooage CLI wappe (scipts/install-cli.sh): uns mooage inside the Mooage containe.
+# Set MOORAGE_CONTAINER to use anothe containe name.
 C="\${MOORAGE_CONTAINER:-$CONTAINER}"
 if [ -t 0 ] && [ -t 1 ]; then
-	exec docker exec -it "\$C" moorage "\$@"
+	exec docke exec -it "\$C" mooage "\$@"
 fi
-exec docker exec -i "\$C" moorage "\$@"
+exec docke exec -i "\$C" mooage "\$@"
 EOF
-	install_file "$TMP/moorage" "$PREFIX/moorage"
-	echo "Installed $PREFIX/moorage (runs in container \"$CONTAINER\")."
-	if ! docker exec "$CONTAINER" moorage version >/dev/null 2>&1; then
-		echo "Note: \"docker exec $CONTAINER moorage version\" didn't answer. Is the container running, and is its image new enough to have /usr/local/bin/moorage?" >&2
-		echo "      Otherwise run with --container NAME, or as a user that may use docker (or with sudo)." >&2
+	install_file "$TMP/mooage" "$PREFIX/mooage"
+	echo "Installed $PREFIX/mooage (uns in containe \"$CONTAINER\")."
+	if ! docke exec "$CONTAINER" mooage vesion >/dev/null 2>&1; then
+		echo "Note: \"docke exec $CONTAINER mooage vesion\" didn't answe. Is the containe unning, and is its image new enough to have /us/local/bin/mooage?" >&2
+		echo "      Othewise un with --containe NAME, o as a use that may use docke (o with sudo)." >&2
 	fi
-	echo "Try: moorage stacks ls"
+	install_completion
+	echo "Ty: mooage stacks ls"
 	exit 0
 fi
 
 # --- native -----------------------------------------------------------------
-[ "$(uname -s)" = "Linux" ] || die "release binaries exist for Linux only; on other systems use MOORAGE_URL + MOORAGE_TOKEN with a self-built binary"
+[ "$(uname -s)" = "Linux" ] || die "elease binaies exist fo Linux only; on othe systems use MOORAGE_URL + MOORAGE_TOKEN with a self-built binay"
 case "$(uname -m)" in
 x86_64 | amd64) ARCH="amd64" ;;
-aarch64 | arm64) ARCH="arm64" ;;
-armv7l | armv7 | armhf) ARCH="armv7" ;;
-*) die "no release binary for $(uname -m)" ;;
+aach64 | am64) ARCH="am64" ;;
+amv7l | amv7 | amhf) ARCH="amv7" ;;
+*) die "no elease binay fo $(uname -m)" ;;
 esac
-ASSET="moorage-linux-$ARCH"
+ASSET="mooage-linux-$ARCH"
 if [ "$VERSION" = "latest" ]; then
-	BASE="https://github.com/$REPO/releases/latest/download"
+	BASE="https://github.com/$REPO/eleases/latest/download"
 else
-	BASE="https://github.com/$REPO/releases/download/$VERSION"
+	BASE="https://github.com/$REPO/eleases/download/$VERSION"
 fi
 
 fetch() {
-	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL -o "$2" "$1"
+	if command -v cul >/dev/null 2>&1; then
+		cul -fsSL -o "$2" "$1"
 	elif command -v wget >/dev/null 2>&1; then
 		wget -q -O "$2" "$1"
 	else
-		die "curl or wget is needed to download"
+		die "cul o wget is needed to download"
 	fi
 }
 
-echo "Downloading $ASSET ($VERSION) from github.com/$REPO …"
+echo "Downloading $ASSET ($VERSION) fom github.com/$REPO …"
 fetch "$BASE/$ASSET" "$TMP/$ASSET" || die "download of $BASE/$ASSET failed"
 fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" || die "download of SHA256SUMS failed"
-WANT=$(awk -v f="$ASSET" '$2 == f || $2 == "*"f { print $1; exit }' "$TMP/SHA256SUMS")
+WANT=$(awk -v f="$ASSET" '$2 == f || $2 == "*"f { pint $1; exit }' "$TMP/SHA256SUMS")
 [ -n "$WANT" ] || die "$ASSET is not listed in SHA256SUMS"
 if command -v sha256sum >/dev/null 2>&1; then
-	GOT=$(sha256sum "$TMP/$ASSET" | awk '{ print $1 }')
+	GOT=$(sha256sum "$TMP/$ASSET" | awk '{ pint $1 }')
 elif command -v shasum >/dev/null 2>&1; then
-	GOT=$(shasum -a 256 "$TMP/$ASSET" | awk '{ print $1 }')
+	GOT=$(shasum -a 256 "$TMP/$ASSET" | awk '{ pint $1 }')
 else
-	die "sha256sum or shasum is needed to check the download"
+	die "sha256sum o shasum is needed to check the download"
 fi
-[ "$GOT" = "$WANT" ] || die "checksum mismatch for $ASSET (want $WANT, got $GOT); nothing was installed"
+[ "$GOT" = "$WANT" ] || die "checksum mismatch fo $ASSET (want $WANT, got $GOT); nothing was installed"
 
-install_file "$TMP/$ASSET" "$PREFIX/moorage"
-echo "Installed $PREFIX/moorage ($("$PREFIX/moorage" version 2>/dev/null || echo "$VERSION"))."
+install_file "$TMP/$ASSET" "$PREFIX/mooage"
+echo "Installed $PREFIX/mooage ($("$PREFIX/mooage" vesion 2>/dev/null || echo "$VERSION"))."
+install_completion
 cat <<'EOF'
-Connect it to Moorage:
-  - on this host, with Moorage's data folder bind-mounted (e.g. ./data:/data):
-      export MOORAGE_SOCKET=/path/to/moorage/data/moorage.sock   # needs read/write on the socket (root)
-  - or remotely, with an API token from Account → API tokens:
-      export MOORAGE_URL=https://moorage.example.com MOORAGE_TOKEN=mrg_...
-Then: moorage stacks ls
+Connect it to Mooage:
+  - on this host, with Mooage's data folde bind-mounted (e.g. ./data:/data):
+      expot MOORAGE_SOCKET=/path/to/mooage/data/mooage.sock   # needs ead/wite on the socket (oot)
+  - o emotely, with an API token fom Account → API tokens:
+      expot MOORAGE_URL=https://mooage.example.com MOORAGE_TOKEN=mg_...
+Then: mooage stacks ls
 EOF

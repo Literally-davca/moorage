@@ -39,7 +39,7 @@
   });
 </script>
 
-<section class="card op" aria-live="polite">
+<section class="card op" class:running={!done} aria-live="polite">
   <header>
     <span class="state" class:ok={done && !error} class:fail={done && !!error}>
       {#if !done}<span class="spin"></span>{:else if error}<Icon name="x" />{:else}<Icon name="check" />{/if}
@@ -48,6 +48,7 @@
     <span class="meta">{done ? (error ? 'Failed' : 'Finished') : 'Running…'}</span>
     <button class="btn btn-ghost btn-icon close" onclick={onClose} aria-label="Close output"><Icon name="x" /></button>
   </header>
+  {#if !done}<div class="op-bar" aria-hidden="true"></div>{/if}
   <div class="out mono" bind:this={box}>
     {#each lines as l, i (i)}<div>{l}</div>{/each}
     {#if !lines.length && !done}<div class="muted">Waiting for Docker…</div>{/if}
@@ -77,9 +78,39 @@
   }
   .state.ok {
     color: var(--afloat);
+    animation: op-done 200ms var(--ease-out);
   }
   .state.fail {
     color: var(--adrift);
+    animation: op-done 200ms var(--ease-out);
+  }
+  @keyframes op-done {
+    0% {
+      transform: scale(0.7);
+      opacity: 0;
+    }
+    65% {
+      transform: scale(1.18);
+    }
+    100% {
+      transform: scale(1);
+      opacity: 1;
+    }
+  }
+  .op-bar {
+    height: 2px;
+    background: linear-gradient(90deg, transparent 0%, var(--buoy) 50%, transparent 100%);
+    background-size: 40% 100%;
+    background-repeat: no-repeat;
+    animation: op-sweep 1.2s ease-in-out infinite;
+  }
+  @keyframes op-sweep {
+    from {
+      background-position: -40% 0;
+    }
+    to {
+      background-position: 140% 0;
+    }
   }
   .spin {
     width: 12px;

@@ -19,9 +19,11 @@ type Config struct {
 	WebUI            bool   // MOORAGE_WEB_UI, defaults to true when MOORAGE_LISTEN is set, else false (headless CLI mode)
 	WebUISet         bool   // true when MOORAGE_WEB_UI was explicitly set in env
 	SocketPath       string // MOORAGE_SOCKET, local Unix socket path (default <DataDir>/moorage.sock, "off" disables)
-	DataDir          string // MOORAGE_DATA_DIR, default "/data"
-	StacksDir        string // MOORAGE_STACKS_DIR, default "/opt/stacks"
-	SecureCookies    bool   // MOORAGE_SECURE_COOKIES, auto-detected from HTTPS when unset
+	DataDir            string // MOORAGE_DATA_DIR, default "/data"
+	StacksDir          string // MOORAGE_STACKS_DIR, default "/opt/stacks"
+	StacksDirSet       bool   // true when MOORAGE_STACKS_DIR was explicitly set
+	ExtraStacksDirsSet bool   // true when MOORAGE_EXTRA_STACKS_DIRS was explicitly set
+	SecureCookies      bool   // MOORAGE_SECURE_COOKIES, auto-detected from HTTPS when unset
 	SecureCookiesSet bool   // true when MOORAGE_SECURE_COOKIES was explicitly set in env
 	PublicURL        string // MOORAGE_PUBLIC_URL, e.g. https://moorage.example.com, used for links in alerts
 	PublicURLSet     bool   // true when MOORAGE_PUBLIC_URL was set in env (otherwise loaded from Settings at start)
@@ -59,8 +61,10 @@ type Config struct {
 	SelfUpdate       bool   // MOORAGE_SELF_UPDATE (default true), enforced on each node
 	// TailscaleServe lets admins publish services with Tailscale Serve through the
 	// mounted tailscaled socket (M19J); env only, the socket controls the whole node.
-	TailscaleServe  bool   // MOORAGE_TAILSCALE_SERVE (default false)
-	TailscaleSocket string // MOORAGE_TAILSCALE_SOCKET (default /var/run/tailscale/tailscaled.sock)
+	TailscaleServe     bool   // MOORAGE_TAILSCALE_SERVE (default false)
+	TailscaleServeSet  bool   // true when MOORAGE_TAILSCALE_SERVE was explicitly set
+	TailscaleSocket    string // MOORAGE_TAILSCALE_SOCKET (default /var/run/tailscale/tailscaled.sock)
+	TailscaleSocketSet bool   // true when MOORAGE_TAILSCALE_SOCKET was explicitly set
 
 	// OIDC sign-in (MOORAGE_OIDC_*). A broken setting never stops Moorage: it is kept in
 	// OIDC.Err, logged, and shown to admins, and the SSO button stays hidden.
@@ -97,6 +101,10 @@ type Config struct {
 	// Env reads every MOORAGE_* variable of the process (for "Set via environment" in
 	// Settings). Values of secret variables are never sent to the browser.
 	Env map[string]string
+
+	// LockReasons explains why each host security lock is on or off ("enabled", "default",
+	// "via_terminal", "read_only", "demo", "false", "unset").
+	LockReasons map[string]string
 }
 
 // LockedVars are the host security locks that Settings shows but can never change.
@@ -169,6 +177,12 @@ func Check(envMap map[string]string) (errs, warns []string) {
 		return v, ok
 	}
 	_, errs, warns = parseConfig(lookup, false)
+	keys := make([]string, 0, len(envMap))
+	for k := range envMap {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	warns = append(warns, checkEnvCasing(keys)...)
 	warns = append(warns, checkLogEnv(lookup)...)
 	return errs, warns
 }
@@ -176,11 +190,32 @@ func Check(envMap map[string]string) (errs, warns []string) {
 // FromEnv builds a Config and checks that the directories are usable.
 func FromEnv() (Config, error) {
 	c, errs, warns := parseConfig(os.LookupEnv, true)
+	var keys []string
+	for _, kv := range os.Environ() {
+		if k, _, ok := strings.Cut(kv, "="); ok {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	warns = append(warns, checkEnvCasing(keys)...)
 	c.StartWarnings = warns
 	if len(errs) > 0 {
 		return c, errors.New(strings.Join(errs, "; "))
 	}
 	return c, nil
+}
+
+// checkEnvCasing warns when an environment variable starts with MOORAGE_ ignoring case
+// (e.g. moorage_host_terminal) because Docker and Linux env vars are case-sensitive.
+func checkEnvCasing(keys []string) []string {
+	var warns []string
+	for _, k := range keys {
+		upper := strings.ToUpper(k)
+		if strings.HasPrefix(upper, "MOORAGE_") && k != upper {
+			warns = append(warns, fmt.Sprintf("%s is ignored (environment variable names are case-sensitive; did you mean %s?)", k, upper))
+		}
+	}
+	return warns
 }
 
 func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []string, []string) {
@@ -232,9 +267,11 @@ func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []st
 	joinTok, _ := get("MOORAGE_JOIN_TOKEN")
 	wdAddr, _ := get("MOORAGE_WATCHDOG_ADDR")
 
+	stacksDirVal, stacksDirSet := get("MOORAGE_STACKS_DIR")
 	c := Config{
 		DataDir:          envOr("MOORAGE_DATA_DIR", "/data"),
 		StacksDir:        envOr("MOORAGE_STACKS_DIR", "/opt/stacks"),
+		StacksDirSet:     stacksDirSet && stacksDirVal != "",
 		PUID:             -1,
 		PGID:             -1,
 		AgentListen:      envOr("MOORAGE_AGENT_LISTEN", ":5081"),
@@ -355,9 +392,14 @@ func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []st
 	if c.SelfUpdate, err = boolDef("MOORAGE_SELF_UPDATE", true); err != nil {
 		errs = append(errs, err.Error())
 	}
+	if v, _ := get("MOORAGE_TAILSCALE_SERVE"); v != "" {
+		c.TailscaleServeSet = true
+	}
 	if c.TailscaleServe, err = boolDef("MOORAGE_TAILSCALE_SERVE", false); err != nil {
 		errs = append(errs, err.Error())
 	}
+	tsSockVal, tsSockSet := get("MOORAGE_TAILSCALE_SOCKET")
+	c.TailscaleSocketSet = tsSockSet && tsSockVal != ""
 	c.TailscaleSocket = envOr("MOORAGE_TAILSCALE_SOCKET", "/var/run/tailscale/tailscaled.sock")
 
 	puidStr, _ := get("MOORAGE_PUID")
@@ -395,6 +437,8 @@ func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []st
 	if c.Demo, err = boolOf("MOORAGE_DEMO"); err != nil {
 		errs = append(errs, err.Error())
 	}
+	rawReadOnly, rawManageExt, rawTerm, rawHostTerm, rawExec, rawSelfUpd := c.ReadOnly, c.ManageExternal, c.Terminal, c.HostTerminal, c.Exec, c.SelfUpdate
+	setVal := func(k string) bool { v, _ := get(k); return v != "" }
 	if c.Demo {
 		// The demo is read-only, pairs no agents and never updates itself.
 		c.ReadOnly, c.Terminal, c.SelfUpdate, c.AgentListen = true, false, false, ""
@@ -403,8 +447,10 @@ func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []st
 		// read-only wins over every lock that would allow a change
 		c.ManageExternal, c.HostTerminal, c.Exec = false, false, false
 	}
+	c.LockReasons = computeLockReasons(c, rawReadOnly, rawManageExt, rawTerm, rawHostTerm, rawExec, rawSelfUpd, setVal)
 
-	extraRaw, _ := get("MOORAGE_EXTRA_STACKS_DIRS")
+	extraRaw, extraSet := get("MOORAGE_EXTRA_STACKS_DIRS")
+	c.ExtraStacksDirsSet = extraSet && extraRaw != ""
 	for _, d := range filepath.SplitList(extraRaw) {
 		if d = cleanEnv(d); d == "" {
 			continue
@@ -659,4 +705,66 @@ func splitList(v string) []string {
 		}
 	}
 	return out
+}
+
+func computeLockReasons(c Config, rawRO, rawExt, rawTerm, rawHostTerm, rawExec, rawSelfUpd bool, isSet func(string) bool) map[string]string {
+	r := map[string]string{}
+	offReason := func(env string) string {
+		if isSet(env) {
+			return "false"
+		}
+		return "unset"
+	}
+	switch {
+	case c.Demo:
+		r["readOnly"] = "demo"
+	case rawRO:
+		r["readOnly"] = "enabled"
+	default:
+		r["readOnly"] = offReason("MOORAGE_READ_ONLY")
+	}
+	if c.Demo {
+		for _, k := range []string{"manageExternal", "terminal", "hostTerminal", "exec", "selfUpdate"} {
+			r[k] = "demo"
+		}
+		return r
+	}
+	if c.ReadOnly {
+		for _, k := range []string{"manageExternal", "terminal", "hostTerminal", "exec"} {
+			r[k] = "read_only"
+		}
+	} else {
+		if rawExt {
+			r["manageExternal"] = "enabled"
+		} else {
+			r["manageExternal"] = offReason("MOORAGE_MANAGE_EXTERNAL")
+		}
+		if rawTerm {
+			r["terminal"] = "enabled"
+		} else {
+			r["terminal"] = offReason("MOORAGE_TERMINAL")
+		}
+		if rawHostTerm {
+			r["hostTerminal"] = "enabled"
+		} else {
+			r["hostTerminal"] = offReason("MOORAGE_HOST_TERMINAL")
+		}
+		switch {
+		case rawExec:
+			r["exec"] = "enabled"
+		case rawTerm:
+			r["exec"] = "via_terminal"
+		default:
+			r["exec"] = offReason("MOORAGE_EXEC")
+		}
+	}
+	switch {
+	case rawSelfUpd && isSet("MOORAGE_SELF_UPDATE"):
+		r["selfUpdate"] = "enabled"
+	case rawSelfUpd:
+		r["selfUpdate"] = "default"
+	default:
+		r["selfUpdate"] = "false"
+	}
+	return r
 }

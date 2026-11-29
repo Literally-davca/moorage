@@ -4,6 +4,7 @@
   import { isAdmin, stackLabel } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
   import Strip from '../lib/Strip.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import { checkStatusLabel, kindName, pct, targetCount } from '../lib/checks';
   import { untilText } from '../lib/maintenance';
 
@@ -40,7 +41,7 @@
       <p class="meta">
         {#if checks}
           {checks.length} {checks.length === 1 ? 'check' : 'checks'}{#if down}<span class="bad">{` · ${down} failing`}</span>{:else if checks.length} · all fine{/if}
-        {:else}Loading…{/if}
+        {:else}<span class="skeleton inline-skel" style="width:110px"></span>{/if}
       </p>
     </div>
     {#if isAdmin()}
@@ -92,7 +93,7 @@
       {/each}
     </section>
   {:else}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:50%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={5} /></section>
   {/if}
 </div>
 

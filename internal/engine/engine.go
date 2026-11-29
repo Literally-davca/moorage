@@ -81,6 +81,13 @@ type Engine struct {
 	ts     *tsserve.Client // Tailscale Serve (M19J), created on first use
 	rtNet  RuntimeNet      // how Moorage is attached to the host network (hostnet.go)
 
+	cfgMu           sync.RWMutex
+	stacksDirs      []StacksDirEntry
+	mountMismatches []MountMismatch
+	inContainer     bool
+	mountsDetected  bool
+	mountDetector   func(ctx context.Context) bool
+
 	engMu    sync.Mutex
 	eng      engineIdent // Docker or Podman, from /version (see podman.go)
 	engKnown bool
@@ -150,17 +157,41 @@ type HostInfo struct {
 	NetMode      string        `json:"netMode,omitempty"`
 	Addresses    []HostAddress `json:"addresses,omitempty"`
 	DataHostPath string        `json:"dataHostPath,omitempty"`
+	// StacksDirs lists all managed stacks folders and where each came from (M23).
+	StacksDirs      []StacksDirEntry `json:"stacksDirs,omitempty"`
+	MountMismatches []MountMismatch  `json:"mountMismatches,omitempty"`
+	InContainer     bool             `json:"inContainer,omitempty"`
+}
+
+// StacksDirEntry describes one configured or mount-detected stacks directory.
+type StacksDirEntry struct {
+	Path   string `json:"path"`
+	Source string `json:"source"` // mount | MOORAGE_STACKS_DIR | MOORAGE_EXTRA_STACKS_DIRS | default
+}
+
+// MountMismatch describes a bind mount whose host source differs from its container path.
+type MountMismatch struct {
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+}
+
+// DuplicateStack describes a stack name present in more than one managed stacks folder.
+type DuplicateStack struct {
+	Name string   `json:"name"`
+	Dirs []string `json:"dirs"`
 }
 
 // HostLocks are the security switches of a host, as its own environment sets them.
 type HostLocks struct {
-	ReadOnly        bool     `json:"readOnly"`
-	ManageExternal  bool     `json:"manageExternal"`
-	ExtraStacksDirs []string `json:"extraStacksDirs,omitempty"`
-	Terminal        bool     `json:"terminal"`
-	HostTerminal    bool     `json:"hostTerminal"`
-	Exec            bool     `json:"exec"`
-	SelfUpdate      bool     `json:"selfUpdate"`
+	ReadOnly        bool              `json:"readOnly"`
+	ManageExternal  bool              `json:"manageExternal"`
+	ExtraStacksDirs []string          `json:"extraStacksDirs,omitempty"`
+	Terminal        bool              `json:"terminal"`
+	HostTerminal    bool              `json:"hostTerminal"`
+	Exec            bool              `json:"exec"`
+	SelfUpdate      bool              `json:"selfUpdate"`
+	TailscaleServe  bool              `json:"tailscaleServe,omitempty"`
+	Reasons         map[string]string `json:"reasons,omitempty"`
 }
 
 // Network returns MOORAGE_HOST_IP and MOORAGE_BASE_DOMAIN.
@@ -176,14 +207,162 @@ func (e *Engine) Locks() HostLocks {
 	if e == nil {
 		return HostLocks{}
 	}
+	e.cfgMu.RLock()
 	c := e.cfg
-	return HostLocks{ReadOnly: c.ReadOnly, ManageExternal: c.ManageExternal && !c.ReadOnly, ExtraStacksDirs: c.ExtraStacksDirs,
-		Terminal: c.Terminal && !c.ReadOnly, HostTerminal: c.HostTerminal && !c.ReadOnly, Exec: (c.Exec || c.Terminal) && !c.ReadOnly, SelfUpdate: c.SelfUpdate}
+	extra := append([]string(nil), e.cfg.ExtraStacksDirs...)
+	e.cfgMu.RUnlock()
+	var reasons map[string]string
+	if len(c.LockReasons) > 0 {
+		reasons = make(map[string]string, len(c.LockReasons))
+		for k, v := range c.LockReasons {
+			reasons[k] = v
+		}
+	}
+	return HostLocks{
+		ReadOnly: c.ReadOnly, ManageExternal: c.ManageExternal && !c.ReadOnly, ExtraStacksDirs: extra,
+		Terminal: c.Terminal && !c.ReadOnly, HostTerminal: c.HostTerminal && !c.ReadOnly,
+		Exec: (c.Exec || c.Terminal) && !c.ReadOnly, SelfUpdate: c.SelfUpdate,
+		TailscaleServe: c.TailscaleServe, Reasons: reasons,
+	}
+}
+
+// SetMountDetector registers a callback invoked once when Docker becomes reachable
+// if startup detection had to be deferred (M23).
+func (e *Engine) SetMountDetector(fn func(ctx context.Context) bool) {
+	e.cfgMu.Lock()
+	e.mountDetector = fn
+	e.cfgMu.Unlock()
+}
+
+// ApplyDetectedConfig updates stacks directories and Tailscale settings from container
+// mount inspection (M23).
+func (e *Engine) ApplyDetectedConfig(primary string, extras []string, entries []StacksDirEntry, mismatches []MountMismatch, inContainer bool, tsServe bool, tsSocket string) {
+	e.cfgMu.Lock()
+	if primary != "" {
+		e.cfg.StacksDir = primary
+	}
+	e.cfg.ExtraStacksDirs = append([]string(nil), extras...)
+	e.stacksDirs = append([]StacksDirEntry(nil), entries...)
+	e.mountMismatches = append([]MountMismatch(nil), mismatches...)
+	e.inContainer = inContainer
+	e.cfg.TailscaleServe = tsServe
+	if tsSocket != "" {
+		e.cfg.TailscaleSocket = tsSocket
+	}
+	e.mountsDetected = true
+	e.cfgMu.Unlock()
+
+	e.selfMu.Lock()
+	e.ts = nil // recreate with updated socket if needed
+	e.selfMu.Unlock()
+}
+
+// PrimaryStacksDir returns the host's primary stacks folder.
+func (e *Engine) PrimaryStacksDir() string {
+	if e == nil {
+		return ""
+	}
+	e.cfgMu.RLock()
+	defer e.cfgMu.RUnlock()
+	return e.cfg.StacksDir
+}
+
+// ManagedStacksDirs returns the primary stacks folder followed by all extra/mount folders,
+// cleaned and deduplicated.
+func (e *Engine) ManagedStacksDirs() []string {
+	if e == nil {
+		return nil
+	}
+	e.cfgMu.RLock()
+	primary := e.cfg.StacksDir
+	extras := append([]string(nil), e.cfg.ExtraStacksDirs...)
+	e.cfgMu.RUnlock()
+	var out []string
+	seen := map[string]bool{}
+	add := func(d string) {
+		if d == "" {
+			return
+		}
+		c := filepath.Clean(d)
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, c)
+		}
+	}
+	add(primary)
+	for _, d := range extras {
+		add(d)
+	}
+	return out
+}
+
+// StacksDirsInfo returns the configured/detected stacks folders with their source.
+func (e *Engine) StacksDirsInfo() []StacksDirEntry {
+	if e == nil {
+		return nil
+	}
+	e.cfgMu.RLock()
+	entries := append([]StacksDirEntry(nil), e.stacksDirs...)
+	primary := e.cfg.StacksDir
+	primarySet := e.cfg.StacksDirSet
+	extras := append([]string(nil), e.cfg.ExtraStacksDirs...)
+	extrasSet := e.cfg.ExtraStacksDirsSet
+	e.cfgMu.RUnlock()
+	if len(entries) > 0 {
+		return entries
+	}
+	src := "default"
+	if primarySet {
+		src = "MOORAGE_STACKS_DIR"
+	}
+	var out []StacksDirEntry
+	seen := map[string]bool{}
+	if primary != "" {
+		c := filepath.Clean(primary)
+		seen[c] = true
+		out = append(out, StacksDirEntry{Path: c, Source: src})
+	}
+	esrc := "mount"
+	if extrasSet {
+		esrc = "MOORAGE_EXTRA_STACKS_DIRS"
+	}
+	for _, d := range extras {
+		c := filepath.Clean(d)
+		if !seen[c] {
+			seen[c] = true
+			out = append(out, StacksDirEntry{Path: c, Source: esrc})
+		}
+	}
+	return out
 }
 
 // Host returns basic information about the Docker host.
 func (e *Engine) Host(ctx context.Context) HostInfo {
-	h := HostInfo{StacksDir: e.cfg.StacksDir, Locks: e.Locks(), HostIP: e.cfg.HostIP, BaseDomain: e.cfg.BaseDomain}
+	if e.api != nil {
+		e.cfgMu.RLock()
+		needDetect := !e.mountsDetected && e.mountDetector != nil
+		detector := e.mountDetector
+		e.cfgMu.RUnlock()
+		if needDetect && detector(ctx) {
+			e.cfgMu.Lock()
+			e.mountsDetected = true
+			e.cfgMu.Unlock()
+		}
+	}
+	e.cfgMu.RLock()
+	primary := e.cfg.StacksDir
+	mismatches := append([]MountMismatch(nil), e.mountMismatches...)
+	inCtr := e.inContainer
+	e.cfgMu.RUnlock()
+	h := HostInfo{
+		StacksDir:       primary,
+		StacksDirs:      e.StacksDirsInfo(),
+		MountMismatches: mismatches,
+		InContainer:     inCtr,
+		Locks:           e.Locks(),
+		HostIP:          e.cfg.HostIP,
+		BaseDomain:      e.cfg.BaseDomain,
+	}
 	h.NetMode, h.Addresses, h.DataHostPath = e.NetMode(), e.DetectedAddresses(), e.RuntimeNet().DataHostPath
 	if e.api == nil {
 		h.Name, _ = os.Hostname()
@@ -233,18 +412,27 @@ func (e *Engine) isBusy(name string) bool {
 	return e.busy[name]
 }
 
+// StackDir returns the absolute directory of a managed stack after validating the name.
+func (e *Engine) StackDir(name string) (string, error) {
+	return e.stackDir(name)
+}
+
 // stackDir returns the absolute directory of a managed stack after validating the name.
 func (e *Engine) stackDir(name string) (string, error) {
 	if !nameRe.MatchString(name) {
 		return "", ErrInvalidName
 	}
-	def := filepath.Join(e.cfg.StacksDir, name)
-	if composeFile(def) == "" {
-		if ext := e.externalStackDir(name); ext != "" {
-			return ext, nil // MOORAGE_EXTRA_STACKS_DIRS or a usable working dir (external.go)
+	dirs := e.ManagedStacksDirs()
+	for _, root := range dirs {
+		p := filepath.Join(root, name)
+		if composeFile(p) != "" {
+			return p, nil
 		}
 	}
-	return def, nil
+	if ext := e.externalStackDir(name); ext != "" {
+		return ext, nil // a usable working dir (external.go)
+	}
+	return filepath.Join(e.PrimaryStacksDir(), name), nil
 }
 
 // composeFile finds the compose file in dir, or "" when there is none.

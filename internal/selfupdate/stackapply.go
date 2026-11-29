@@ -71,6 +71,7 @@ func longestMountTarget(insp *container.InspectResponse, dir string) string {
 type StackApplyLaunch struct {
 	Self       *engine.SelfStack
 	StacksDir  string
+	StackDir   string
 	DataDir    string
 	IsHub      bool
 	ListenAddr string
@@ -91,11 +92,15 @@ func LaunchStackApplyHelper(ctx context.Context, eng ContainerEngine, selfInsp *
 	if err := refuseRunningApplyHelper(ctx, eng, name); err != nil {
 		return err
 	}
+	stackDir := l.StackDir
+	if stackDir == "" {
+		stackDir = filepath.Join(l.StacksDir, l.Self.Project)
+	}
 	args := []string{
 		"self-stack-helper",
 		"--project", l.Self.Project,
 		"--service", l.Self.Service,
-		"--stack-dir", filepath.Join(l.StacksDir, l.Self.Project),
+		"--stack-dir", stackDir,
 		"--data-dir", l.DataDir,
 		"--version", l.Version,
 	}

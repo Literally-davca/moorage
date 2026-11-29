@@ -54,24 +54,39 @@ const (
 // DepFacts loads every managed stack's compose model. A stack whose file doesn't load is
 // reported with its error, so the hub can tell it apart from a stack without wiring.
 func (e *Engine) DepFacts(ctx context.Context) (DepFacts, error) {
-	entries, err := os.ReadDir(e.cfg.StacksDir)
-	if err != nil {
-		return DepFacts{}, err
-	}
+	dirs := e.ManagedStacksDirs()
 	out := DepFacts{Stacks: []StackFacts{}}
-	for _, ent := range entries {
-		if ctx.Err() != nil {
-			return DepFacts{}, ctx.Err()
-		}
-		if !ent.IsDir() || !nameRe.MatchString(ent.Name()) {
+	seen := map[string]bool{}
+	var firstErr error
+	for idx, root := range dirs {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			if idx == 0 && len(dirs) == 1 {
+				return DepFacts{}, err
+			}
+			if idx == 0 {
+				firstErr = err
+			}
 			continue
 		}
-		dir := filepath.Join(e.cfg.StacksDir, ent.Name())
-		cf := composeFile(dir)
-		if cf == "" {
-			continue
+		for _, ent := range entries {
+			if ctx.Err() != nil {
+				return DepFacts{}, ctx.Err()
+			}
+			if !ent.IsDir() || !nameRe.MatchString(ent.Name()) || seen[ent.Name()] {
+				continue
+			}
+			dir := filepath.Join(root, ent.Name())
+			cf := composeFile(dir)
+			if cf == "" {
+				continue
+			}
+			seen[ent.Name()] = true
+			out.Stacks = append(out.Stacks, stackFactsFromDir(ctx, ent.Name(), dir, cf))
 		}
-		out.Stacks = append(out.Stacks, stackFactsFromDir(ctx, ent.Name(), dir, cf))
+	}
+	if firstErr != nil && len(out.Stacks) == 0 {
+		return DepFacts{}, firstErr
 	}
 	return out, nil
 }

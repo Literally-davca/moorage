@@ -314,16 +314,35 @@ func isNotFound(err error) bool {
 // sweepHostShellHelpers removes helpers left behind by a hub that stopped mid-session
 // (they are no longer AutoRemove). Only exited ones: a running helper is someone's shell.
 func (e *Engine) sweepHostShellHelpers(ctx context.Context) {
+	e.sweepHostShells(ctx, true)
+}
+
+// SweepOrphanHostShells removes ALL containers labeled moorage.role=host-shell at startup
+// (including running/created ones left behind when Moorage crashed or was recreated).
+func (e *Engine) SweepOrphanHostShells(ctx context.Context) int {
+	return e.sweepHostShells(ctx, false)
+}
+
+func (e *Engine) sweepHostShells(ctx context.Context, exitedOnly bool) int {
+	if e == nil || e.api == nil {
+		return 0
+	}
 	f := make(client.Filters)
 	f.Add("label", LabelRole+"="+RoleHostShell)
-	f.Add("status", "exited") // not "created": that may be another session starting now
+	if exitedOnly {
+		f.Add("status", "exited") // not "created": that may be another session starting now
+	}
 	list, err := e.api.ContainerList(ctx, client.ContainerListOptions{All: true, Filters: f})
 	if err != nil {
-		return
+		return 0
 	}
+	removed := 0
 	for _, c := range list.Items {
-		_, _ = e.api.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true})
+		if _, err := e.api.ContainerRemove(ctx, c.ID, client.ContainerRemoveOptions{Force: true}); err == nil {
+			removed++
+		}
 	}
+	return removed
 }
 
 func (s *containerHostShellSession) Close() error {

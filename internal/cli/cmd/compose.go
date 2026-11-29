@@ -23,9 +23,10 @@ func newComposeCmd(opts *rootOpts) *cobra.Command {
 	// get
 	var showEnv bool
 	getCmd := &cobra.Command{
-		Use:   "get <stack>",
-		Short: "Print compose.yaml (or .env with --env) of a stack",
-		Args:  cobra.ExactArgs(1),
+		Use:               "get <stack>",
+		Short:             "Print compose.yaml (or .env with --env) of a stack",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, hostID, err := opts.connect(ctx)
@@ -54,9 +55,10 @@ func newComposeCmd(opts *rootOpts) *cobra.Command {
 	var composeFile, envFile string
 	var createNew bool
 	setCmd := &cobra.Command{
-		Use:   "set <stack>",
-		Short: "Write compose.yaml and/or .env from files to a stack",
-		Args:  cobra.ExactArgs(1),
+		Use:               "set <stack>",
+		Short:             "Write compose.yaml and/or .env from files to a stack",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if composeFile == "" && envFile == "" {
 				return errors.New("pass -f/--file and/or --env-file")
@@ -119,9 +121,10 @@ func newComposeCmd(opts *rootOpts) *cobra.Command {
 	// edit
 	var editEnv bool
 	editCmd := &cobra.Command{
-		Use:   "edit <stack>",
-		Short: "Edit stack compose.yaml (or .env with --env) in $VISUAL/$EDITOR",
-		Args:  cobra.ExactArgs(1),
+		Use:               "edit <stack>",
+		Short:             "Edit stack compose.yaml (or .env with --env) in $VISUAL/$EDITOR",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, hostID, err := opts.connect(ctx)
@@ -197,6 +200,12 @@ func newComposeCmd(opts *rootOpts) *cobra.Command {
 		Use:   "validate <stack-or-file>",
 		Short: "Validate & lint a stack remotely or a local compose.yaml (--local works offline)",
 		Args:  cobra.ExactArgs(1),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			if localMode {
+				return nil, cobra.ShellCompDirectiveDefault
+			}
+			return completeStacks(opts, 1)(cmd, args, toComplete)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			var issues []lint.Issue
@@ -263,9 +272,10 @@ func newComposeCmd(opts *rootOpts) *cobra.Command {
 	var fixLine int
 	var applySave bool
 	lintCmd := &cobra.Command{
-		Use:   "lint <stack>",
-		Short: "Inspect linter issues on a stack or apply a 1-click quick fix (--fix)",
-		Args:  cobra.ExactArgs(1),
+		Use:               "lint <stack>",
+		Short:             "Inspect linter issues on a stack or apply a 1-click quick fix (--fix)",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, hostID, err := opts.connect(ctx)
@@ -376,6 +386,7 @@ func newComposeCmd(opts *rootOpts) *cobra.Command {
 		},
 	}
 	cleanCmd.Flags().StringVar(&cleanStack, "stack", "", "read compose.yaml from a managed stack instead of a local file")
+	_ = cleanCmd.RegisterFlagCompletionFunc("stack", completeStacksFlag(opts))
 	root.AddCommand(cleanCmd)
 
 	return root

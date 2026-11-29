@@ -510,6 +510,10 @@ func Apply(compose, env string, f Fix) (Result, error) {
 		if err := addEnvGenerate(t, doc, f); err != nil {
 			return res, err
 		}
+	case "forward-self-env":
+		if err := forwardSelfEnv(t, doc, f); err != nil {
+			return res, err
+		}
 	case "use-free-port":
 		if err := useFreePort(t, doc, f); err != nil {
 			return res, err

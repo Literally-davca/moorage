@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
+  import { flip } from 'svelte/animate';
+  import { prefersReducedMotion } from '../lib/motion';
   import {
     api,
     formatBytes,
@@ -22,6 +24,7 @@
   } from '../lib/api';
   import { app, isAdmin, stackLabel, userPrefs } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import AltUrls from '../lib/AltUrls.svelte';
   import QrLink from '../lib/QrLink.svelte';
   import Strip from '../lib/Strip.svelte';
@@ -159,6 +162,9 @@
   let layout = $state<StackOverviewLayout>(normalizeLayout(untrack(() => userPrefs().stackOverview)));
   let dragId = $state<StackOverviewSectionId | null>(null);
   let overCol = $state<'left' | 'right' | 'tray' | null>(null);
+  function visibleSections(col: 'left' | 'right'): StackOverviewSectionId[] {
+    return layout[col].filter((id) => id !== 'attention' || attentionVisible);
+  }
 
   $effect(() => {
     const saved = userPrefs().stackOverview;
@@ -482,10 +488,10 @@
           }
         }}
       >
-        {#each layout[col] as id, idx (id)}
-          {#if id !== 'attention' || attentionVisible}
-            <section
-              class="card card-pad w"
+        {#each visibleSections(col) as id, idx (id)}
+          <section
+            animate:flip={{ duration: prefersReducedMotion() ? 0 : 200 }}
+            class="card card-pad w"
               class:drag={editing && dragId === id}
               draggable={editing}
               ondragstart={() => {
@@ -694,7 +700,7 @@
                     {/if}
                   </div>
                   {#if activity === null}
-                    <div class="skeleton" style="height:64px"></div>
+                    <SkeletonRows rows={3} compact />
                   {:else if activityErr}
                     <p class="meta">{activityErr}</p>
                   {:else if activity.length === 0}
@@ -727,7 +733,7 @@
                     {/if}
                   </div>
                   {#if !health}
-                    <div class="skeleton" style="height:44px"></div>
+                    <SkeletonRows rows={2} compact />
                   {:else if health.checks.length === 0}
                     <p class="meta">No check watches this stack yet.</p>
                   {:else}
@@ -860,7 +866,7 @@
                   {#if !stack.managed || stack.self}
                     <p class="meta">Local stack snapshots are available for managed stacks.</p>
                   {:else if snapshots === null}
-                    <div class="skeleton" style="height:40px"></div>
+                    <SkeletonRows rows={2} compact />
                   {:else if snapshots.length === 0}
                     <p class="meta">No snapshots yet. <button type="button" class="linkish" onclick={() => onTab('snapshots')}>Take one</button></p>
                   {:else}
@@ -878,7 +884,7 @@
                     <button type="button" class="linkish meta" onclick={() => onTab('deps')}>Manage →</button>
                   </div>
                   {#if !depsData}
-                    <div class="skeleton" style="height:32px"></div>
+                    <SkeletonRows rows={2} compact />
                   {:else if usesDeps.length === 0 && usedByDeps.length === 0}
                     <p class="meta">No detected or manual stack dependencies.</p>
                   {:else}
@@ -900,7 +906,6 @@
                 {/if}
               </div>
             </section>
-          {/if}
         {/each}
       </div>
     {/each}

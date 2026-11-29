@@ -244,21 +244,31 @@ func loadSelfProject(ctx context.Context, name, dir, composeText, env string) (*
 // Tailscale returns the Tailscale Serve client of this node (M19J), or an error when
 // MOORAGE_TAILSCALE_SERVE is off.
 func (e *Engine) Tailscale() (*tsserve.Client, error) {
-	if !e.cfg.TailscaleServe {
+	if !e.TailscaleServeEnabled() {
 		return nil, tsserve.ErrDisabled
 	}
 	return e.TailscaleClient(), nil
 }
 
 // TailscaleServeEnabled reports whether Moorage may modify Tailscale Serve on this node.
-func (e *Engine) TailscaleServeEnabled() bool { return e.cfg.TailscaleServe }
+func (e *Engine) TailscaleServeEnabled() bool {
+	if e == nil {
+		return false
+	}
+	e.cfgMu.RLock()
+	defer e.cfgMu.RUnlock()
+	return e.cfg.TailscaleServe
+}
 
 // TailscaleClient returns the read/write LocalAPI client for this node's tailscaled socket (M22).
 func (e *Engine) TailscaleClient() *tsserve.Client {
+	e.cfgMu.RLock()
+	sock := e.cfg.TailscaleSocket
+	e.cfgMu.RUnlock()
 	e.selfMu.Lock()
 	defer e.selfMu.Unlock()
 	if e.ts == nil {
-		e.ts = &tsserve.Client{Socket: e.cfg.TailscaleSocket, DataDir: e.cfg.DataDir}
+		e.ts = &tsserve.Client{Socket: sock, DataDir: e.cfg.DataDir}
 	}
 	return e.ts
 }

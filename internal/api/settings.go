@@ -15,6 +15,7 @@ import (
 
 	"moorage/internal/engine"
 	"moorage/internal/host"
+	"moorage/internal/lint"
 	"moorage/internal/store"
 )
 
@@ -26,34 +27,37 @@ type diagnosticItem struct {
 }
 
 type hostLockRow struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	Kind              string `json:"kind"`
-	Connected         bool   `json:"connected"`
-	ReadOnly          bool   `json:"readOnly"`
-	ManageExternal    bool   `json:"manageExternal"`
-	ContainerTerminal bool   `json:"containerTerminal"`
-	HostTerminal      bool   `json:"hostTerminal"`
-	Exec              bool   `json:"exec"`
-	SelfUpdate        bool   `json:"selfUpdate"`
+	ID                string            `json:"id"`
+	Name              string            `json:"name"`
+	Kind              string            `json:"kind"`
+	Connected         bool              `json:"connected"`
+	ReadOnly          bool              `json:"readOnly"`
+	ManageExternal    bool              `json:"manageExternal"`
+	ContainerTerminal bool              `json:"containerTerminal"`
+	HostTerminal      bool              `json:"hostTerminal"`
+	Exec              bool              `json:"exec"`
+	SelfUpdate        bool              `json:"selfUpdate"`
+	Reasons           map[string]string `json:"reasons,omitempty"`
 }
 
 type settingsConfigResp struct {
-	PublicURL        string           `json:"publicUrl"`
-	PublicURLRestart bool             `json:"publicUrlRestart"`
-	StatusPublicURL  string           `json:"statusPublicUrl"`
-	AgentPublicAddr  string           `json:"agentPublicAddr"`
-	MetricsTokenSet  bool             `json:"metricsTokenSet"`
-	MetricsToken     string           `json:"metricsToken,omitempty"`
-	MetricsURL       string           `json:"metricsUrl"`
-	UpdateChannel    string           `json:"updateChannel"`
-	CleanupEnabled   bool             `json:"cleanupEnabled"`
-	CleanupSchedule  string           `json:"cleanupSchedule"`
-	CleanupVolumes   bool             `json:"cleanupVolumes"`
-	FromEnv          map[string]bool  `json:"fromEnv"`
-	EnvLocks         map[string]bool  `json:"envLocks"`
-	HostLocks        []hostLockRow    `json:"hostLocks"`
-	Diagnostics      []diagnosticItem `json:"diagnostics"`
+	PublicURL        string                  `json:"publicUrl"`
+	PublicURLRestart bool                    `json:"publicUrlRestart"`
+	StatusPublicURL  string                  `json:"statusPublicUrl"`
+	AgentPublicAddr  string                  `json:"agentPublicAddr"`
+	MetricsTokenSet  bool                    `json:"metricsTokenSet"`
+	MetricsToken     string                  `json:"metricsToken,omitempty"`
+	MetricsURL       string                  `json:"metricsUrl"`
+	UpdateChannel    string                  `json:"updateChannel"`
+	CleanupEnabled   bool                    `json:"cleanupEnabled"`
+	CleanupSchedule  string                  `json:"cleanupSchedule"`
+	CleanupVolumes   bool                    `json:"cleanupVolumes"`
+	FromEnv          map[string]bool         `json:"fromEnv"`
+	EnvLocks         map[string]bool         `json:"envLocks"`
+	HostLocks        []hostLockRow           `json:"hostLocks"`
+	StacksDirs       []engine.StacksDirEntry `json:"stacksDirs,omitempty"`
+	DefaultStacksDir string                  `json:"defaultStacksDir,omitempty"`
+	Diagnostics      []diagnosticItem        `json:"diagnostics"`
 }
 
 func (s *Server) effectivePublicURL(ctx context.Context) string {
@@ -191,6 +195,7 @@ func (s *Server) collectHostLocks(ctx context.Context) []hostLockRow {
 			ReadOnly: s.cfg.ReadOnly, ManageExternal: s.cfg.ManageExternal && !s.cfg.ReadOnly,
 			ContainerTerminal: s.cfg.Terminal && !s.cfg.ReadOnly, HostTerminal: s.cfg.HostTerminal && !s.cfg.ReadOnly,
 			Exec: (s.cfg.Exec || s.cfg.Terminal) && !s.cfg.ReadOnly, SelfUpdate: s.cfg.SelfUpdate,
+			Reasons: s.cfg.LockReasons,
 		}}
 	}
 	hosts, _ := s.reg.List(ctx)
@@ -203,7 +208,6 @@ func (s *Server) collectHostLocks(ctx context.Context) []hostLockRow {
 			Connected:         h.Connected,
 			ReadOnly:          h.ReadOnly,
 			ContainerTerminal: h.Terminal && !h.ReadOnly,
-			SelfUpdate:        s.cfg.SelfUpdate,
 		}
 		if h.Locks != nil {
 			row.ReadOnly = h.Locks.ReadOnly
@@ -212,6 +216,7 @@ func (s *Server) collectHostLocks(ctx context.Context) []hostLockRow {
 			row.HostTerminal = h.Locks.HostTerminal && !h.Locks.ReadOnly
 			row.Exec = (h.Locks.Exec || h.Locks.Terminal) && !h.Locks.ReadOnly
 			row.SelfUpdate = h.Locks.SelfUpdate
+			row.Reasons = h.Locks.Reasons
 		}
 		out = append(out, row)
 	}
@@ -244,6 +249,14 @@ func (s *Server) getSettingsConfig(w http.ResponseWriter, r *http.Request) {
 		metricsURL = pubURL + "/metrics"
 	}
 
+	var stacksDirs []engine.StacksDirEntry
+	var defStacksDir string
+	if s.reg != nil {
+		if _, entry, err := s.reg.Get(ctx, host.LocalID); err == nil {
+			stacksDirs = entry.StacksDirs
+			defStacksDir = s.resolveDefaultStacksDir(ctx, host.LocalID, entry)
+		}
+	}
 	resp := settingsConfigResp{
 		PublicURL:        pubURL,
 		PublicURLRestart: false,
@@ -272,22 +285,25 @@ func (s *Server) getSettingsConfig(w http.ResponseWriter, r *http.Request) {
 			"oidc":           oidcCfg.Configured(),
 			"selfUpdate":     s.cfg.SelfUpdate,
 		},
-		HostLocks:   s.collectHostLocks(ctx),
-		Diagnostics: s.buildDiagnostics(ctx, pubURL),
+		HostLocks:        s.collectHostLocks(ctx),
+		StacksDirs:       stacksDirs,
+		DefaultStacksDir: defStacksDir,
+		Diagnostics:      s.buildDiagnostics(ctx, pubURL),
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) putSettingsConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PublicURL       *string `json:"publicUrl"`
-		StatusPublicURL *string `json:"statusPublicUrl"`
-		AgentPublicAddr *string `json:"agentPublicAddr"`
-		MetricsToken    *string `json:"metricsToken"`
-		UpdateChannel   *string `json:"updateChannel"`
-		CleanupEnabled  *bool   `json:"cleanupEnabled"`
-		CleanupSchedule *string `json:"cleanupSchedule"`
-		CleanupVolumes  *bool   `json:"cleanupVolumes"`
+		PublicURL        *string `json:"publicUrl"`
+		StatusPublicURL  *string `json:"statusPublicUrl"`
+		AgentPublicAddr  *string `json:"agentPublicAddr"`
+		MetricsToken     *string `json:"metricsToken"`
+		UpdateChannel    *string `json:"updateChannel"`
+		CleanupEnabled   *bool   `json:"cleanupEnabled"`
+		CleanupSchedule  *string `json:"cleanupSchedule"`
+		CleanupVolumes   *bool   `json:"cleanupVolumes"`
+		DefaultStacksDir *string `json:"defaultStacksDir"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -400,6 +416,19 @@ func (s *Server) putSettingsConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.DefaultStacksDir != nil && s.reg != nil {
+		if _, entry, err := s.reg.Get(ctx, host.LocalID); err == nil {
+			v := strings.TrimSpace(*req.DefaultStacksDir)
+			if !validHostStacksDir(entry, v) {
+				writeErr(w, http.StatusBadRequest, "Default stacks folder must be one of the hub's configured stacks folders.")
+				return
+			}
+			if err := s.store.SetSetting(ctx, store.DefaultStacksDirKey(host.LocalID), v); err != nil {
+				s.engErr(w, err)
+				return
+			}
+		}
+	}
 
 	setAuditTarget(r, "config")
 	s.getSettingsConfig(w, r)
@@ -433,6 +462,54 @@ func (s *Server) buildDiagnostics(ctx context.Context, pubURL string) []diagnost
 			Title:  "Startup warning",
 			Detail: w,
 		})
+	}
+	for _, w := range s.selfEnvWarnings(ctx) {
+		out = append(out, diagnosticItem{
+			Level:  "warn",
+			ID:     "self_env_not_forwarded",
+			Title:  ".env variable not passed to Moorage",
+			Detail: w,
+		})
+	}
+	if s.reg != nil {
+		if h, _, err := s.reg.Get(ctx, host.LocalID); err == nil {
+			if ds, ok := h.(interface{ DuplicateStacks() []engine.DuplicateStack }); ok {
+				for _, d := range ds.DuplicateStacks() {
+					out = append(out, diagnosticItem{
+						Level:  "warn",
+						ID:     "duplicate_stack_name",
+						Title:  "Duplicate stack name across folders",
+						Detail: fmt.Sprintf("Stack %q exists in multiple folders (%s); the first folder (%s) is used.", d.Name, strings.Join(d.Dirs, ", "), d.Dirs[0]),
+					})
+				}
+			}
+			info := h.Info(ctx)
+			if info.InContainer {
+				hasMount := false
+				for _, d := range info.StacksDirs {
+					if d.Path == info.StacksDir && d.Source == "mount" {
+						hasMount = true
+						break
+					}
+				}
+				if !hasMount && len(info.MountMismatches) > 0 {
+					var parts []string
+					var rec string
+					for _, m := range info.MountMismatches {
+						parts = append(parts, m.Source+" -> "+m.Destination)
+						if rec == "" {
+							rec = fmt.Sprintf("- %s:%s", m.Source, m.Source)
+						}
+					}
+					out = append(out, diagnosticItem{
+						Level:  "warn",
+						ID:     "stacks_mount_mismatch",
+						Title:  "Stacks folder volume mismatch",
+						Detail: fmt.Sprintf("Primary stacks folder %s is not mounted at the same path inside and outside the container (found: %s). Mount it identically in compose.yaml, for example: %s.", info.StacksDir, strings.Join(parts, ", "), rec),
+					})
+				}
+			}
+		}
 	}
 	if s.cfg.RestoreFile != "" { // M20K: one-time variable, later starts ignore it
 		var rep RestoreReport
@@ -495,4 +572,30 @@ func (s *Server) buildDiagnostics(ctx context.Context, pubURL string) []diagnost
 		}
 	}
 	return out
+}
+
+func (s *Server) selfEnvWarnings(ctx context.Context) []string {
+	if s.reg == nil {
+		return nil
+	}
+	h, _, err := s.reg.Get(ctx, host.LocalID)
+	if err != nil {
+		return nil
+	}
+	sf, ok := h.(interface{ SelfStackFiles() (string, string, string, bool) })
+	if !ok {
+		return nil
+	}
+	svc, composeText, envText, found := sf.SelfStackFiles()
+	if !found || strings.TrimSpace(envText) == "" {
+		return nil
+	}
+	issues := lint.Lint(ctx, composeText, envText, lint.Options{Self: &lint.SelfLint{Service: svc}})
+	var warns []string
+	for _, is := range issues {
+		if is.Code == "self-env-not-forwarded" || is.Code == "self-env-warning" {
+			warns = append(warns, is.Message)
+		}
+	}
+	return warns
 }

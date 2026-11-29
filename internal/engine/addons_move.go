@@ -52,8 +52,9 @@ func (e *Engine) RelocateBindMounts(fromStack, addonID string) error {
 	if len(toMove) == 0 {
 		return nil
 	}
-	dstBase := filepath.Join(e.cfg.StacksDir, "add-ons", addonID)
-	if !within(e.cfg.StacksDir, dstBase) {
+	primary := e.PrimaryStacksDir()
+	dstBase := filepath.Join(primary, "add-ons", addonID)
+	if !within(primary, dstBase) {
 		return ErrInvalidName
 	}
 	if err := os.MkdirAll(dstBase, 0o750); err != nil {
@@ -84,7 +85,7 @@ func (e *Engine) RollbackBindMounts(fromStack, addonID string) error {
 	if err != nil {
 		return err
 	}
-	dstBase := filepath.Join(e.cfg.StacksDir, "add-ons", addonID)
+	dstBase := filepath.Join(e.PrimaryStacksDir(), "add-ons", addonID)
 	entries, err := os.ReadDir(dstBase)
 	if err != nil {
 		if os.IsNotExist(err) {

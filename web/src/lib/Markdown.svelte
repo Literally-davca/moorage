@@ -42,7 +42,7 @@
         <div class="md-code">
           <div class="md-code-bar">
             <span class="meta">{b.lang || 'text'}</span>
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => copy(b.text, i)} aria-label="Copy code">
+            <button type="button" class="btn btn-ghost btn-sm" class:copy-pop={copied === i} onclick={() => copy(b.text, i)} aria-label="Copy code">
               <Icon name={copied === i ? 'check' : 'copy'} />
               {copied === i ? 'Copied' : 'Copy'}
             </button>

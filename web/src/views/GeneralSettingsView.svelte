@@ -1,8 +1,14 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api, type HostLockRow, type SettingsConfig } from '../lib/api';
+  import { lockTooltip } from '../lib/locks';
+  import { app } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Select from '../lib/Select.svelte';
+  import { ask, chat } from '../lib/assistantStore.svelte';
+
+  const assistantOn = $derived(!!chat.info?.enabled && !!chat.info?.configured);
 
   let cfg = $state<SettingsConfig | null>(null);
   let error = $state('');
@@ -16,6 +22,9 @@
   let cleanupEnabled = $state(false);
   let cleanupSchedule = $state('03:30');
   let cleanupVolumes = $state(false);
+  let defaultStacksDir = $state('');
+  let dirSaving = $state(false);
+  let dirSaved = $state(false);
 
   const diags = $derived(cfg?.diagnostics ?? []);
 
@@ -30,6 +39,7 @@
       cleanupEnabled = r.cleanupEnabled;
       cleanupSchedule = r.cleanupSchedule || '03:30';
       cleanupVolumes = r.cleanupVolumes;
+      defaultStacksDir = r.defaultStacksDir ?? r.stacksDirs?.[0]?.path ?? '';
       error = '';
     } catch (e) {
       error = (e as Error).message;
@@ -66,6 +76,25 @@
     }
   }
 
+  async function saveDefaultStacksDir(dir: string) {
+    if (!cfg || dir === defaultStacksDir) return;
+    defaultStacksDir = dir;
+    dirSaving = true;
+    dirSaved = false;
+    error = '';
+    try {
+      cfg = await api.saveSettingsConfig({ defaultStacksDir: dir });
+      defaultStacksDir = cfg.defaultStacksDir ?? dir;
+      app.hosts = app.hosts.map((h) => (h.id === 'local' ? { ...h, defaultStacksDir } : h));
+      dirSaved = true;
+      setTimeout(() => (dirSaved = false), 2500);
+    } catch (err) {
+      error = (err as Error).message;
+    } finally {
+      dirSaving = false;
+    }
+  }
+
   // Environment locks: column, label and the variable that sets it (shown on hover)
   const lockCols = [
     { key: 'readOnly', label: 'Read-only', env: 'MOORAGE_READ_ONLY' },
@@ -81,19 +110,28 @@
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
   {#if cfg === null && !error}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:45%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={4} /></section>
   {:else if cfg}
     {#if diags.length > 0}
       <section class="card card-pad diag">
         <h2 class="section-title">Diagnostics</h2>
         <div class="diag-list">
-          {#each diags as d (d.id)}
+          {#each diags as d, i (`${d.id}:${i}`)}
             <div class="diag-row" class:warn={d.level === 'warn'}>
               <Icon name="alert" />
-              <div>
+              <div class="diag-body">
                 <div class="diag-title">{d.title}</div>
                 <div class="meta">{d.detail}</div>
               </div>
+              {#if assistantOn}
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-sm diag-explain"
+                  onclick={() => ask(`Explain "${d.title}" (${d.id}) in Moorage and give me the exact steps to fix it (compose.yaml lines or the Settings page).`)}
+                >
+                  <Icon name="wand" /> Explain
+                </button>
+              {/if}
             </div>
           {/each}
         </div>
@@ -201,8 +239,14 @@
       </div>
 
       {#if cfg.hostLocks?.length}
-        {#snippet lockPill(on: boolean, c: (typeof lockCols)[number])}
-          <span class="pill {on ? (c.key === 'readOnly' ? 'warn-pill' : 'on') : ''}">{c.key === 'readOnly' ? (on ? 'Locked (RO)' : 'Writable') : on ? 'On' : 'Off'}</span>
+        {#snippet lockPill(hl: HostLockRow, c: (typeof lockCols)[number])}
+          {@const on = hl[c.key]}
+          <span
+            class="pill {on ? (c.key === 'readOnly' ? 'warn-pill' : 'on') : ''}"
+            title={lockTooltip(c.key, c.env, on, hl.reasons, hl.readOnly)}
+          >
+            {c.key === 'readOnly' ? (on ? 'Locked (RO)' : 'Writable') : on ? 'On' : 'Off'}
+          </span>
         {/snippet}
         {#snippet hostCell(hl: HostLockRow)}
           <span class="hname">{hl.name}</span>
@@ -221,7 +265,7 @@
               {#each cfg.hostLocks as hl (hl.id)}
                 <tr>
                   <td class="hcol">{@render hostCell(hl)}</td>
-                  {#each lockCols as c (c.key)}<td>{@render lockPill(hl[c.key], c)}</td>{/each}
+                  {#each lockCols as c (c.key)}<td>{@render lockPill(hl, c)}</td>{/each}
                 </tr>
               {/each}
             </tbody>
@@ -232,13 +276,45 @@
             <div class="lock-card">
               <div>{@render hostCell(hl)}</div>
               {#each lockCols as c (c.key)}
-                <div class="lock-row"><span class="meta" title={c.env}>{c.label}</span>{@render lockPill(hl[c.key], c)}</div>
+                <div class="lock-row"><span class="meta" title={c.env}>{c.label}</span>{@render lockPill(hl, c)}</div>
               {/each}
             </div>
           {/each}
         </div>
       {/if}
     </section>
+
+    {#if cfg.stacksDirs?.length}
+      <section class="card card-pad locks">
+        <div class="head-row">
+          <div>
+            <h2 class="section-title">Stacks folders</h2>
+            <p class="meta">Managed compose folders on the hub. Bind mounts with identical host and container paths are detected automatically.</p>
+          </div>
+          {#if dirSaved}<span class="meta ok"><Icon name="check" /> Default updated</span>{/if}
+        </div>
+        <ul class="dir-list">
+          {#each cfg.stacksDirs as d (d.path)}
+            <li class="dir-row">
+              <span class="mono">{d.path}</span>
+              <span class="pill">{d.source}</span>
+            </li>
+          {/each}
+        </ul>
+        {#if cfg.stacksDirs.length >= 2}
+          <div class="field-wrap" style="max-width:420px">
+            <span class="label-row"><span>Default folder for new stacks</span></span>
+            <Select
+              label="Default stacks folder"
+              value={defaultStacksDir}
+              disabled={dirSaving}
+              items={cfg.stacksDirs.map((d) => ({ value: d.path, label: d.path }))}
+              onchange={(v) => void saveDefaultStacksDir(v)}
+            />
+          </div>
+        {/if}
+      </section>
+    {/if}
   {/if}
 </div>
 
@@ -329,6 +405,13 @@
   .diag-row.warn {
     box-shadow: inset 3px 0 0 var(--signal);
   }
+  .diag-body {
+    flex: 1;
+    min-width: 0;
+  }
+  .diag-explain {
+    flex-shrink: 0;
+  }
   .diag-title {
     font-size: 13px;
     font-weight: 500;
@@ -416,6 +499,23 @@
   .pill.env {
     background: var(--buoy-wash);
     color: var(--buoy-text);
+  }
+  .dir-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .dir-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: var(--r-md);
+    background: var(--well);
+    font-size: 13px;
   }
   @media (max-width: 560px) {
     .row-2 {

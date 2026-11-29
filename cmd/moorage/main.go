@@ -170,8 +170,9 @@ func wireSelfStack(ctx context.Context, eng *engine.Engine, cfg config.Config, i
 		return
 	}
 	s.Launch = func(c context.Context) error {
+		stackDir, _ := eng.StackDir(s.Project)
 		return selfupdate.LaunchStackApplyHelper(c, me, insp, selfupdate.StackApplyLaunch{
-			Self: s, StacksDir: cfg.StacksDir, DataDir: cfg.DataDir, IsHub: isHub,
+			Self: s, StacksDir: eng.PrimaryStacksDir(), StackDir: stackDir, DataDir: cfg.DataDir, IsHub: isHub,
 			ListenAddr: cfg.Listen, Version: version, DockerHost: os.Getenv("DOCKER_HOST"),
 			HostNetwork: helperHostNetwork(c, eng),
 		})
@@ -183,6 +184,31 @@ func wireSelfStack(ctx context.Context, eng *engine.Engine, cfg config.Config, i
 	log.Info("Moorage runs from a stack here", "stack", s.Project, "service", s.Service)
 	if r := eng.SelfResult(); r != nil && r.RolledBack && !r.Acknowledged {
 		log.Warn("the last Apply & restart was rolled back", "stack", s.Project, "at", r.At, "reason", r.Reason, "log", r.Log)
+	}
+}
+
+// wireMounts detects bind-mounted stacks folders and tailscaled.sock from Moorage's own
+// container and registers a retry hook for resilient startup when Docker starts later.
+func wireMounts(ctx context.Context, eng *engine.Engine, cfg config.Config, uiDefault string, log *slog.Logger) {
+	me := selfupdate.MobyEngine{API: eng.RawClient()}
+	apply := func(c context.Context) bool {
+		det, ok := selfupdate.DetectContainerMounts(c, me, cfg.DataDir)
+		if !ok {
+			return false
+		}
+		primary, extras, entries, tsServe, tsSock := selfupdate.ResolveStacksConfig(cfg, det, uiDefault)
+		eng.ApplyDetectedConfig(primary, extras, entries, det.MismatchedMounts, det.InContainer, tsServe, tsSock)
+		log.Debug("detected container mounts", "stacks", primary, "extra", extras, "tailscaleServe", tsServe, "tailscaleSocket", tsSock)
+		return true
+	}
+	if !apply(ctx) {
+		eng.SetMountDetector(func(c context.Context) bool {
+			if !apply(c) {
+				return false
+			}
+			eng.SyncAllHistory()
+			return true
+		})
 	}
 }
 
@@ -277,6 +303,10 @@ func runAgent(parentCtx context.Context, cfg config.Config, log *slog.Logger) (f
 		return nil, err
 	}
 	defer eng.Close()
+	wireMounts(ctx, eng, cfg, "", log)
+	if n := eng.SweepOrphanHostShells(ctx); n > 0 {
+		log.Info("removed orphan host shell helper containers", "count", n)
+	}
 	eng.SyncAllHistory()
 	eng.RecoverSnapshots(ctx) // M18F: resume containers a crashed snapshot left paused
 	wireSelfStack(ctx, eng, cfg, false, log)
@@ -318,7 +348,7 @@ func runAgent(parentCtx context.Context, cfg config.Config, log *slog.Logger) (f
 		WatchdogListen: cfg.WatchdogListen,
 		WatchdogAddr:   cfg.WatchdogAddr,
 	}
-	log.Info("agent starting", "hub", cfg.Hub, "stacks", cfg.StacksDir, "readOnly", cfg.ReadOnly, "terminal", cfg.Terminal && !cfg.ReadOnly, "probes", cfg.Probes, "selfUpdate", cfg.SelfUpdate, "version", version)
+	log.Info("agent starting", "hub", cfg.Hub, "stacks", eng.PrimaryStacksDir(), "readOnly", cfg.ReadOnly, "terminal", cfg.Terminal && !cfg.ReadOnly, "probes", cfg.Probes, "selfUpdate", cfg.SelfUpdate, "version", version)
 	if err := a.Run(ctx); err != nil {
 		return nil, err
 	}
@@ -392,6 +422,11 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 			return nil, err
 		}
 		defer eng.Close()
+		uiDefault, _ := db.GetSetting(ctx, store.DefaultStacksDirKey(host.LocalID))
+		wireMounts(ctx, eng, cfg, uiDefault, log)
+		if n := eng.SweepOrphanHostShells(ctx); n > 0 {
+			log.Info("removed orphan host shell helper containers", "count", n)
+		}
 		eng.SyncAllHistory()
 		eng.RecoverSnapshots(ctx) // M18F: resume containers a crashed snapshot left paused
 		wireSelfStack(ctx, eng, cfg, true, log)

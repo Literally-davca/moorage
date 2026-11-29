@@ -5,6 +5,7 @@
   import { currentHost, isAdmin, link } from '../lib/state.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import Confirm from '../lib/Confirm.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import { chat as assistantChat, ask as askAssistant } from '../lib/assistantStore.svelte';
 
   let {
@@ -345,8 +346,7 @@
   <section class="card card-pad"><p class="error-text" role="alert">{listError}</p></section>
 {:else if !entries}
   <section class="card card-pad" aria-busy="true">
-    <div class="skeleton" style="height:14px;width:60%"></div>
-    <div class="skeleton" style="height:14px;width:40%;margin-top:12px"></div>
+    <SkeletonRows rows={6} />
   </section>
 {:else}
   <div class="history">
@@ -394,7 +394,7 @@
       {/each}
       {#if more}
         <div class="more">
-          <button type="button" class="btn" onclick={loadMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Load more'}</button>
+          <button type="button" class="btn" onclick={loadMore} disabled={loadingMore}>{loadingMore ? 'Fetching older…' : 'Load more'}</button>
         </div>
       {/if}
     </section>
@@ -406,7 +406,7 @@
       {:else if detailError}
         <p class="error-text pad" role="alert">{detailError}</p>
       {:else if !detail}
-        <div class="pad" aria-busy="true"><div class="skeleton" style="height:14px;width:50%"></div></div>
+        <div class="pad" aria-busy="true"><SkeletonRows rows={4} compact /></div>
       {:else}
         {@const cur = entries.find((x) => x.ref.hash === detail?.hash)}
         <header class="dhead">

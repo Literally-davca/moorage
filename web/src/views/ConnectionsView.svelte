@@ -3,6 +3,7 @@
   import { api, type ConnectionsConfig, type CoolifyHostConn, type SisterLink } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Select from '../lib/Select.svelte';
   import AddonGate from '../lib/AddonGate.svelte';
   import SetupHint from '../lib/SetupHint.svelte';
@@ -275,7 +276,7 @@
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
   {#if !data}
-    <section class="card card-pad"><div class="skeleton" style="height:14px;width:45%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={4} /></section>
   {:else}
     <!-- 1. OIDC / SSO -->
     <form class="card card-pad block" onsubmit={saveOIDC}>

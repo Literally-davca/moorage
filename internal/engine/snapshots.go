@@ -797,7 +797,7 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 			if author == "" {
 				author = "moorage"
 			}
-			if err := e.saveStack(ctx, stack, compose, env, author, false, "Restore snapshot "+m.ID); err != nil {
+			if err := e.saveStack(ctx, stack, "", compose, env, author, false, "Restore snapshot "+m.ID); err != nil {
 				return fmt.Errorf("save configuration: %w", err)
 			}
 			fmt.Fprintln(op, "Configuration saved as a new version")

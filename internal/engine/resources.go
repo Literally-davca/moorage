@@ -31,11 +31,17 @@ type DiskUse struct {
 func (e *Engine) Resources() *HostResources {
 	r := &HostResources{Disks: []DiskUse{}}
 	seen := map[[2]int64]bool{}
-	for _, d := range []struct{ label, path string }{
+	candidates := []struct{ label, path string }{
 		{"System / Docker data", "/"},
-		{"Stacks folder", e.cfg.StacksDir},
+		{"Stacks folder", e.PrimaryStacksDir()},
 		{"Moorage data", e.cfg.DataDir},
-	} {
+	}
+	for _, dir := range e.ManagedStacksDirs() {
+		if dir != e.PrimaryStacksDir() {
+			candidates = append(candidates, struct{ label, path string }{"Stacks (" + dir + ")", dir})
+		}
+	}
+	for _, d := range candidates {
 		if d.path == "" {
 			continue
 		}

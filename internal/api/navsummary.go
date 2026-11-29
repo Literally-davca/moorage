@@ -106,7 +106,9 @@ func (s *Server) navSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	if currentUser(r).Role == "admin" {
 		out.Settings = s.settingsStates(ctx)
-		out.StartWarnings = s.startWarnings()
+		sw := s.startWarnings()
+		sw = append(sw, s.selfEnvWarnings(ctx)...)
+		out.StartWarnings = sw
 		if drafts, err := s.store.MCPDrafts(ctx, "pending"); err == nil {
 			for _, d := range drafts {
 				if !strings.HasPrefix(d.TokenName, assistantDraftPrefix) { // M20G: only MCP token drafts

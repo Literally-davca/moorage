@@ -122,7 +122,7 @@ export function expandVars(text: string): string {
     .replaceAll('{container}', stack ? stack + ' (its containers)' : 'the container on this page');
 }
 
-export const builtinCommands: { name: string; label: string; text: () => string }[] = [
+export const builtinCommands: { name: string; label: string; when?: (page: string) => boolean; text: () => string }[] = [
   {
     name: 'why',
     label: 'Why does it fail?',
@@ -131,10 +131,59 @@ export const builtinCommands: { name: string; label: string; text: () => string 
       return r.page === 'stack' ? `Why is ${r.name} not working, and how do I fix it? Check its Problems first.` : 'Which stacks need attention and why?';
     },
   },
-  { name: 'logs', label: 'Summarize recent errors in the logs', text: () => expandVars('Summarize the recent errors in the logs of {stack}.') },
+  {
+    name: 'logs',
+    label: 'Summarize recent errors in the logs',
+    when: (page) => page === 'stack' || page === 'logs',
+    text: () => expandVars('Summarize the recent errors in the logs of {stack}.'),
+  },
   { name: 'explain', label: 'Explain what is on my screen', text: () => 'Explain the notices and errors on my screen and how to fix them.' },
-  { name: 'link', label: 'Where does it run?', text: () => expandVars('Where does {stack} run? Give me its link.') },
+  {
+    name: 'link',
+    label: 'Where does it run?',
+    when: (page) => page === 'stack' || page === 'home',
+    text: () => expandVars('Where does {stack} run? Give me its link.'),
+  },
+  {
+    name: 'checks',
+    label: 'Check monitoring status',
+    when: (page) => page === 'monitoring' || page === 'check' || page === 'home' || page === 'help',
+    text: () => 'Which uptime checks are down or pending and what should I check first?',
+  },
+  {
+    name: 'setup',
+    label: 'Where do I configure hosts or alerts?',
+    when: (page) => page === 'settings' || page === 'help' || page === 'home',
+    text: () => expandVars('Explain the main settings, host locks, and diagnostics on {host}, and link me to the relevant Settings tab.'),
+  },
 ];
+
+/** quickPrompts derives 4–6 page-aware empty-state prompts from builtinCommands and user slash commands. */
+export function quickPrompts(): { label: string; text: string }[] {
+  const r = app.route as { page: string; name?: string };
+  const page = r.page;
+  const out: { label: string; text: string }[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, text: string) => {
+    if (!text || seen.has(text) || out.length >= 6) return;
+    seen.add(text);
+    out.push({ label, text });
+  };
+  for (const b of builtinCommands) {
+    if (!b.when || b.when(page)) {
+      const text = b.text();
+      const label = b.name === 'why' && page !== 'stack' ? 'Which stacks need attention?' : b.label;
+      add(label, text);
+    }
+  }
+  for (const c of chat.commands) {
+    add(`/${c.name}`, expandVars(c.text));
+  }
+  if (out.length < 4) {
+    for (const b of builtinCommands) add(b.label, b.text());
+  }
+  return out;
+}
 
 /** resolveSlash turns "/name rest" into the command's text; null when not a command. */
 export function resolveSlash(input: string): string | null {

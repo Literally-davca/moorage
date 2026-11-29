@@ -51,7 +51,7 @@ Vestavěné (`builtin`) funkce a integrace mimo univerzální jádro, zapínatel
 | **Označení rolí v Discordu / Slacku při DOWN** | Volitelný ping `@role` jen u DOWN kritických kontrol (logy nikdy nikoho neoznačí). | implementováno v M19L (2026-11-27) (`PLAN.md`), podmínky nastavitelné | agent |
 | **Wasm (`wazero`) sandbox pro uživatelské add-ony** | Vlastní notifikátory a sondy bez nafukování jádra a bez spouštění cizích procesů. | nápad (z analýzy konkurence) | agent |
 | **API tokeny a CLI `moorage` + TUI `moorage cli`** | Automatizace (CI nasadí stack, skript zjistí stav) přes Unix socket / token a interaktivní TUI layout; headless režim bez web portu. | zařazeno do `M16B` (`PLAN.md`) | uživatel + agent |
-| **Shell completions a multi-profil CLI (`~/.config/moorage/config.json`)** | Automatické doplňování pro bash/zsh/fish a přepínání více vzdálených hubů bez opakování `--url` a `--token`. | nápad (po M16B) | agent |
+| **Multi-profil CLI (`~/.config/moorage/config.json`)** | Přepínání více vzdálených hubů bez opakování `--url` a `--token` (shell completion hotové v M23, bod 10). | nápad | agent |
 | **Windows Named Pipe pro lokální CLI** | Lokální CLI připojení bez TCP portu i na Windows hostech (v M16B lokálně přes Unix socket na Linuxu/macOS, na Windows přes `--url` + token). | nápad (po M16B) | agent |
 | **Vlastní klávesové mapování a motivy pro TUI** | Přizpůsobení zkratek a barevného schématu v `moorage cli` mimo výchozí paletu „klidný přístav“. | nápad (po M16B) | agent |
 | **GitOps sync (pull z Git repozitáře)** | Napojení stacku na GitHub/Gitea/Forgejo větev s automatickým nasazením po commitu nebo webhooku. | zařazeno do `M21G` (`PLAN.md`) | agent |

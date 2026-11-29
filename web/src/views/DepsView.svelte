@@ -3,6 +3,7 @@
   import { api, type AutoRestartMode, type DepNode, type HostDeps, type StackDep } from '../lib/api';
   import { app, currentHost, isAdmin, stackLabel, userPrefs } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonCards from '../lib/SkeletonCards.svelte';
   import Select, { type SelectItem } from '../lib/Select.svelte';
   import {
     autoRestartLabels,
@@ -884,7 +885,7 @@
       <p class="meta note">Standalone stacks without dependencies: {aloneText}</p>
     {/if}
   {:else if !error}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:50%"></div></section>
+    <SkeletonCards count={4} />
   {/if}
 </div>
 

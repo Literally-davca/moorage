@@ -37,6 +37,9 @@ func BaseDomainKey(hostID string) string { return "base_domain:" + hostID }
 // legacy HostIPKey value is the host's only (default) address.
 func HostAddressesKey(hostID string) string { return "host_addresses:" + hostID }
 
+// DefaultStacksDirKey stores the default stacks folder selected in the UI for a host (M23).
+func DefaultStacksDirKey(hostID string) string { return "default_stacks_dir:" + hostID }
+
 // GetSetting returns a single setting value or "" if not set.
 func (s *Store) GetSetting(ctx context.Context, key string) (string, error) {
 	if s == nil {

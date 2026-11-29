@@ -57,6 +57,7 @@ type saveReq struct {
 	Env     string `json:"env"`
 	Author  string `json:"author"`
 	Create  bool   `json:"create"`
+	Dir     string `json:"dir,omitempty"`
 	// Note is the first version message of a created stack (from a template). Older
 	// agents ignore the field; the engine cleans it to one short line.
 	Note string `json:"note,omitempty"`
@@ -215,6 +216,10 @@ func NewAgentHandler(h Host, o AgentOptions) http.Handler {
 	mux.HandleFunc("PUT /stacks/{name}", write(func(w http.ResponseWriter, r *http.Request) {
 		var req saveReq
 		if !agentRead(w, r, &req) {
+			return
+		}
+		if dc, ok := h.(DirCreator); ok && req.Create && req.Dir != "" {
+			replyErr(w, dc.CreateInDir(r.Context(), r.PathValue("name"), req.Dir, req.Compose, req.Env, req.Author, req.Note))
 			return
 		}
 		if nc, ok := h.(NotedCreator); ok && req.Create && req.Note != "" {
@@ -760,6 +765,11 @@ func (rm *Remote) Save(ctx context.Context, name, compose, env, author string, c
 // ignores the note and creates the stack with the plain message.
 func (rm *Remote) CreateNoted(ctx context.Context, name, compose, env, author, note string) error {
 	return rm.call(ctx, http.MethodPut, p(name), saveReq{Compose: compose, Env: env, Author: author, Create: true, Note: note}, nil)
+}
+
+// CreateInDir creates a stack inside a specific stacks folder on the agent.
+func (rm *Remote) CreateInDir(ctx context.Context, name, dir, compose, env, author, note string) error {
+	return rm.call(ctx, http.MethodPut, p(name), saveReq{Compose: compose, Env: env, Author: author, Create: true, Dir: dir, Note: note}, nil)
 }
 
 // SelfApply asks the agent to apply changes to the stack it runs from.

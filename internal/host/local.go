@@ -23,6 +23,21 @@ func (l Local) Locks() engine.HostLocks { return l.E.Locks() }
 // Network returns MOORAGE_HOST_IP and MOORAGE_BASE_DOMAIN of this host.
 func (l Local) Network() (string, string) { return l.E.Network() }
 
+// PrimaryStacksDir returns the effective primary stacks folder of this host.
+func (l Local) PrimaryStacksDir() string { return l.E.PrimaryStacksDir() }
+
+// StacksDirsInfo returns all managed stacks folders and their source.
+func (l Local) StacksDirsInfo() []engine.StacksDirEntry { return l.E.StacksDirsInfo() }
+
+// DuplicateStacks reports stack names colliding across managed stacks folders.
+func (l Local) DuplicateStacks() []engine.DuplicateStack { return l.E.DuplicateStacks() }
+
+// TailscaleServeEnabled reports whether Tailscale Serve is enabled on this host.
+func (l Local) TailscaleServeEnabled() bool { return l.E.TailscaleServeEnabled() }
+
+// SelfStackFiles returns the self-stack service name, compose.yaml, and .env from disk.
+func (l Local) SelfStackFiles() (string, string, string, bool) { return l.E.SelfStackFiles() }
+
 func (l Local) ListStacks(ctx context.Context) ([]engine.StackSummary, error) {
 	return l.E.ListStacks(ctx)
 }
@@ -46,6 +61,11 @@ func (l Local) Save(ctx context.Context, name, compose, env, author string, crea
 // CreateNoted creates a stack whose first version message is note.
 func (l Local) CreateNoted(ctx context.Context, name, compose, env, author, note string) error {
 	return l.E.CreateStackNoted(ctx, name, compose, env, author, note)
+}
+
+// CreateInDir creates a stack inside a specific managed stacks folder with an optional note.
+func (l Local) CreateInDir(ctx context.Context, name, dir, compose, env, author, note string) error {
+	return l.E.SaveStackInDir(ctx, name, dir, compose, env, author, true, note)
 }
 
 // SelfApply saves and applies the stack Moorage runs from through the helper container.

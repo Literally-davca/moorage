@@ -3,6 +3,7 @@
   import { api, type StatusPage } from '../lib/api';
   import { isAdmin } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
 
   let pages = $state<StatusPage[] | null>(null);
   let error = $state('');
@@ -61,7 +62,7 @@
       <p class="meta">
         {#if pages}
           {pages.length} {pages.length === 1 ? 'page' : 'pages'} · public uptime view without sign-in
-        {:else}Loading…{/if}
+        {:else}<span class="skeleton inline-skel" style="width:120px"></span>{/if}
       </p>
     </div>
     {#if isAdmin()}
@@ -97,7 +98,7 @@
             </span>
           </a>
           <div class="actions">
-            <button type="button" class="btn btn-ghost" onclick={(e) => copyURL(e, p)} title="Copy public URL">
+            <button type="button" class="btn btn-ghost" class:copy-pop={copiedId === p.id} onclick={(e) => copyURL(e, p)} title="Copy public URL">
               <Icon name={copiedId === p.id ? 'check' : 'copy'} />
               <span>{copiedId === p.id ? 'Copied' : 'Copy URL'}</span>
             </button>
@@ -110,7 +111,7 @@
       {/each}
     </section>
   {:else}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:50%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={3} /></section>
   {/if}
 </div>
 

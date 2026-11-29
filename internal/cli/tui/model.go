@@ -60,8 +60,10 @@ type ActionCmd struct {
 	Quit          bool
 	Refresh       bool
 	LoadStack     bool
+	LoadTab       bool
 	RunOp         *ConfirmAction
 	ToggleCheckID int64
+	LoadVersion   string // full hash of the revision whose diff to load
 }
 
 type Model struct {
@@ -84,6 +86,9 @@ type Model struct {
 	RightScroll int
 	HistSel     int
 	CheckSel    int
+	// HistDiffOpen shows the diff of Versions[HistSel]; HistDiff is nil while it loads.
+	HistDiffOpen bool
+	HistDiff     *client.Version
 
 	HelpOpen    bool
 	HostModal   bool
@@ -264,23 +269,21 @@ func (m *Model) HandleKey(k KeyEvent) (ActionCmd, bool) {
 			m.Pane = PaneRight
 			return ActionCmd{LoadStack: true}, true
 		}
-		if m.Tab == TabHistory && m.HistSel >= 0 && m.HistSel < len(m.Versions) {
-			st := m.SelectedStack()
-			if st != nil {
-				v := m.Versions[m.HistSel]
-				short := v.Short
-				if short == "" && len(v.Hash) >= 7 {
-					short = v.Hash[:7]
-				}
-				m.Confirm = &ConfirmAction{
-					Action: "rollback",
-					Stack:  st.Name,
-					Hash:   v.Hash,
-					Title:  fmt.Sprintf("Rollback %s to %s?", m.StackLabel(*st), short),
-					Body:   "Restores compose.yaml/.env to this version and deploys it.",
-				}
-				return ActionCmd{}, true
-			}
+		// Enter shows what the revision changed first; R in that view rolls back.
+		if m.Tab == TabHistory && !m.HistDiffOpen && m.HistSel >= 0 && m.HistSel < len(m.Versions) {
+			m.HistDiffOpen = true
+			m.HistDiff = nil
+			m.RightScroll = 0
+			return ActionCmd{LoadVersion: m.Versions[m.HistSel].Hash}, true
+		}
+		return ActionCmd{}, false
+
+	case KeyEsc:
+		if m.HistDiffOpen {
+			m.HistDiffOpen = false
+			m.HistDiff = nil
+			m.RightScroll = 0
+			return ActionCmd{}, true
 		}
 		return ActionCmd{}, false
 
@@ -311,10 +314,11 @@ func (m *Model) HandleKey(k KeyEvent) (ActionCmd, bool) {
 			idx := int(k.Rune - '1')
 			m.Tab = tabOrder[idx]
 			m.RightScroll = 0
-			return ActionCmd{}, true
+			m.HistDiffOpen, m.HistDiff = false, nil
+			return ActionCmd{LoadTab: true}, true
 		case ' ':
-			if m.Tab == TabChecks && m.CheckSel >= 0 && m.CheckSel < len(m.Checks) {
-				return ActionCmd{ToggleCheckID: m.Checks[m.CheckSel].ID}, true
+			if m.Tab == TabChecks && m.CheckSel >= 0 && m.CheckSel < len(m.StackChecks()) {
+				return ActionCmd{ToggleCheckID: m.StackChecks()[m.CheckSel].ID}, true
 			}
 		case 'u':
 			return m.promptStackAction("up", "Deploy / up", "Runs docker compose up -d on the stack.")
@@ -329,6 +333,9 @@ func (m *Model) HandleKey(k KeyEvent) (ActionCmd, bool) {
 		case 'U':
 			return m.promptStackAction("update", "Pull & recreate", "Pulls images and recreates updated containers.")
 		case 'R':
+			if m.HistDiffOpen {
+				return m.promptRollback()
+			}
 			return ActionCmd{Refresh: true}, true
 		}
 	}
@@ -354,6 +361,46 @@ func (m *Model) promptStackAction(action, verb, body string) (ActionCmd, bool) {
 	return ActionCmd{}, true
 }
 
+// promptRollback asks to restore and deploy the revision shown in the diff view.
+func (m *Model) promptRollback() (ActionCmd, bool) {
+	st := m.SelectedStack()
+	if st == nil || m.HistSel < 0 || m.HistSel >= len(m.Versions) {
+		return ActionCmd{}, false
+	}
+	v := m.Versions[m.HistSel]
+	short := v.Short
+	if short == "" && len(v.Hash) >= 7 {
+		short = v.Hash[:7]
+	}
+	m.Confirm = &ConfirmAction{
+		Action: "rollback",
+		Stack:  st.Name,
+		Hash:   v.Hash,
+		Title:  fmt.Sprintf("Rollback %s to %s?", m.StackLabel(*st), short),
+		Body:   "Restores compose.yaml/.env to this version and deploys it.",
+	}
+	return ActionCmd{}, true
+}
+
+// StackChecks are the checks bound to the selected stack on the current host.
+func (m *Model) StackChecks() []client.Check {
+	st := m.SelectedStack()
+	if st == nil {
+		return nil
+	}
+	var out []client.Check
+	for _, c := range m.Checks {
+		match := c.Stack == st.Name && c.HostID == m.HostID
+		for _, t := range c.Settings.Stacks { // checks that watch several stacks
+			match = match || (t.Stack == st.Name && t.HostID == m.HostID)
+		}
+		if match {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 func (m *Model) moveCursor(delta int) (ActionCmd, bool) {
 	if m.Pane == PaneLeft {
 		list := m.FilteredStacks()
@@ -376,8 +423,10 @@ func (m *Model) moveCursor(delta int) (ActionCmd, bool) {
 		return ActionCmd{}, false
 	}
 
-	switch m.Tab {
-	case TabHistory:
+	switch {
+	case m.Tab == TabHistory && m.HistDiffOpen:
+		m.RightScroll = max(0, m.RightScroll+delta)
+	case m.Tab == TabHistory:
 		m.HistSel += delta
 		if m.HistSel < 0 {
 			m.HistSel = 0
@@ -385,13 +434,13 @@ func (m *Model) moveCursor(delta int) (ActionCmd, bool) {
 		if m.HistSel >= len(m.Versions) && len(m.Versions) > 0 {
 			m.HistSel = len(m.Versions) - 1
 		}
-	case TabChecks:
+	case m.Tab == TabChecks:
 		m.CheckSel += delta
 		if m.CheckSel < 0 {
 			m.CheckSel = 0
 		}
-		if m.CheckSel >= len(m.Checks) && len(m.Checks) > 0 {
-			m.CheckSel = len(m.Checks) - 1
+		if n := len(m.StackChecks()); m.CheckSel >= n && n > 0 {
+			m.CheckSel = n - 1
 		}
 	default:
 		m.RightScroll += delta

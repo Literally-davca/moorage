@@ -3,10 +3,13 @@ package lint
 import (
 	"fmt"
 	"net"
+	"path"
+	"sort"
 	"strconv"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
+	"go.yaml.in/yaml/v4"
 
 	"moorage/internal/config"
 )
@@ -109,8 +112,8 @@ func SelfListens(s types.ServiceConfig) ([]SelfListen, []Issue) {
 }
 
 // selfIssues are the self-stack rules on the resolved project.
-func selfIssues(proj *types.Project, o Options, line func(string) int, add func(Issue)) {
-	if o.Self == nil {
+func selfIssues(proj *types.Project, doc *yaml.Node, envVars map[string]string, o Options, line func(string) int, add func(Issue)) {
+	if o.Self == nil || proj == nil {
 		return
 	}
 	s, ok := proj.Services[o.Self.Service]
@@ -126,7 +129,7 @@ func selfIssues(proj *types.Project, o Options, line func(string) int, add func(
 	// Check MOORAGE_* env values using config.Check (M22).
 	envMap := map[string]string{}
 	for k, v := range s.Environment {
-		if strings.HasPrefix(k, "MOORAGE_") && v != nil {
+		if strings.HasPrefix(strings.ToUpper(k), "MOORAGE_") && v != nil {
 			envMap[k] = *v
 		}
 	}
@@ -144,6 +147,45 @@ func selfIssues(proj *types.Project, o Options, line func(string) int, add func(
 				continue // already reported as self-listen-invalid
 			}
 			add(Issue{Severity: Warning, Code: "self-env-warning", Service: s.Name, Line: ln, Message: w})
+		}
+	}
+	// Warn when .env defines MOORAGE_* variables that compose.yaml does not forward to the
+	// Moorage service (neither in environment: nor via env_file: .env).
+	if len(envVars) > 0 && !serviceHasDotEnvFile(doc, s.Name) {
+		var keys []string
+		for k := range envVars {
+			if strings.HasPrefix(strings.ToUpper(k), "MOORAGE_") {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if k != strings.ToUpper(k) {
+				add(Issue{
+					Severity: Warning,
+					Code:     "self-env-warning",
+					Service:  s.Name,
+					Line:     ln,
+					Message:  fmt.Sprintf("%s in .env is ignored (environment variable names are case-sensitive; did you mean %s?)", k, strings.ToUpper(k)),
+				})
+				continue
+			}
+			if _, forwarded := s.Environment[k]; !forwarded {
+				add(Issue{
+					Severity: Warning,
+					Code:     "self-env-not-forwarded",
+					Service:  s.Name,
+					Line:     ln,
+					Message:  fmt.Sprintf("%s is set in .env but not passed to service %s in compose.yaml, so Moorage will not see it.", k, s.Name),
+					Fix: &Fix{
+						Kind:    "forward-self-env",
+						Label:   fmt.Sprintf("Add %s: ${%s} to compose.yaml", k, k),
+						Service: s.Name,
+						Line:    ln,
+						Keys:    []string{k},
+					},
+				})
+			}
 		}
 	}
 	if s.NetworkMode != "host" {
@@ -208,4 +250,37 @@ func dedupe(in []string) []string {
 		}
 	}
 	return out
+}
+
+func serviceHasDotEnvFile(doc *yaml.Node, service string) bool {
+	sn, ok := findService(doc, service)
+	if !ok {
+		return false
+	}
+	ef := mapGet(sn.node, "env_file")
+	if ef == nil {
+		return false
+	}
+	isDotEnv := func(p string) bool {
+		p = strings.TrimSpace(p)
+		return path.Clean(p) == ".env"
+	}
+	switch ef.val.Kind {
+	case yaml.ScalarNode:
+		return isDotEnv(ef.val.Value)
+	case yaml.SequenceNode:
+		for _, item := range ef.val.Content {
+			switch item.Kind {
+			case yaml.ScalarNode:
+				if isDotEnv(item.Value) {
+					return true
+				}
+			case yaml.MappingNode:
+				if p := mapGet(item, "path"); p != nil && p.val.Kind == yaml.ScalarNode && isDotEnv(p.val.Value) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

@@ -1,6 +1,10 @@
 package client
 
-import "time"
+import (
+	"time"
+
+	"moorage/internal/engine"
+)
 
 type CoolifyNameMeta struct {
 	UUID        string `json:"uuid"`
@@ -24,16 +28,38 @@ type HostEntry struct {
 	LastSeen   string `json:"lastSeen,omitempty"`
 }
 
+type HostLocks struct {
+	ReadOnly        bool              `json:"readOnly"`
+	ManageExternal  bool              `json:"manageExternal"`
+	ExtraStacksDirs []string          `json:"extraStacksDirs,omitempty"`
+	Terminal        bool              `json:"terminal"`
+	HostTerminal    bool              `json:"hostTerminal"`
+	Exec            bool              `json:"exec"`
+	SelfUpdate      bool              `json:"selfUpdate"`
+	TailscaleServe  bool              `json:"tailscaleServe,omitempty"`
+	Reasons         map[string]string `json:"reasons,omitempty"`
+}
+
+type StacksDirEntry struct {
+	Path   string `json:"path"`
+	Source string `json:"source"`
+}
+
 type HostInfo struct {
-	Name          string `json:"name"`
-	Engine        string `json:"engine"`
-	EngineVersion string `json:"engineVersion,omitempty"`
-	DockerVersion string `json:"dockerVersion,omitempty"`
-	OS            string `json:"os,omitempty"`
-	Arch          string `json:"arch,omitempty"`
-	CPUs          int    `json:"cpus,omitempty"`
-	MemBytes      int64  `json:"memBytes,omitempty"`
-	StacksDir     string `json:"stacksDir,omitempty"`
+	Name          string           `json:"name"`
+	Engine        string           `json:"engine"`
+	EngineVersion string           `json:"engineVersion,omitempty"`
+	DockerVersion string           `json:"dockerVersion,omitempty"`
+	Rootless      bool             `json:"rootless,omitempty"`
+	OS            string           `json:"os,omitempty"`
+	Arch          string           `json:"arch,omitempty"`
+	CPUs          int              `json:"cpus,omitempty"`
+	MemBytes      int64            `json:"memBytes,omitempty"`
+	StacksDir     string           `json:"stacksDir,omitempty"`
+	StacksDirs    []StacksDirEntry `json:"stacksDirs,omitempty"`
+	Reachable     bool             `json:"reachable,omitempty"`
+	Error         string           `json:"error,omitempty"`
+	Locks         HostLocks        `json:"locks"`
 }
 
 type Container struct {
@@ -73,27 +99,23 @@ type Stack struct {
 }
 
 type ContainerStat struct {
-	ID         string  `json:"id"`
-	Name       string  `json:"name"`
-	Service    string  `json:"service,omitempty"`
-	CPUPercent float64 `json:"cpuPercent"`
-	MemUsage   int64   `json:"memUsage"`
-	MemLimit   int64   `json:"memLimit"`
-	MemPercent float64 `json:"memPercent"`
-	NetRx      int64   `json:"netRx"`
-	NetTx      int64   `json:"netTx"`
-	BlockRead  int64   `json:"blockRead"`
-	BlockWrite int64   `json:"blockWrite"`
+	ID       string  `json:"id"`
+	CPU      float64 `json:"cpu"`
+	MemUsed  uint64  `json:"memUsed"`
+	MemLimit uint64  `json:"memLimit"`
+	CPUNote  string  `json:"cpuNote,omitempty"`
+	MemNote  string  `json:"memNote,omitempty"`
 }
 
 type Version struct {
 	Hash    string    `json:"hash"`
 	Short   string    `json:"short,omitempty"`
-	At      time.Time `json:"at"`
+	At      time.Time `json:"time"`
 	Author  string    `json:"author"`
 	Message string    `json:"message"`
-	Compose string    `json:"compose,omitempty"`
-	Env     string    `json:"env,omitempty"`
+	// Diff and Content come only from GET …/history/{hash}.
+	Diff    []engine.FileDiff `json:"diff,omitempty"`
+	Content map[string]string `json:"content,omitempty"`
 }
 
 type Op struct {
@@ -124,7 +146,7 @@ type LintIssue struct {
 type DeletedStack struct {
 	Name   string    `json:"name"`
 	Hash   string    `json:"hash"`
-	At     time.Time `json:"at"`
+	At     time.Time `json:"deletedAt"`
 	Author string    `json:"author"`
 }
 
@@ -170,9 +192,15 @@ type Check struct {
 	HostID            string `json:"hostId,omitempty"`
 	HostName          string `json:"hostName,omitempty"`
 	Stack             string `json:"stack,omitempty"`
-	Interval          int    `json:"interval"`
-	Enabled           bool   `json:"enabled"`
-	State             struct {
+	Settings          struct {
+		Stacks []struct {
+			HostID string `json:"hostId"`
+			Stack  string `json:"stack"`
+		} `json:"stacks,omitempty"`
+	} `json:"settings"`
+	Interval int  `json:"interval"`
+	Enabled  bool `json:"enabled"`
+	State    struct {
 		Status string `json:"status"`
 		Since  string `json:"since,omitempty"`
 		Last   *struct {

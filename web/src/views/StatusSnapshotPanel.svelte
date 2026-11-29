@@ -2,6 +2,7 @@
   import { api, type StatusSnapshot, type StatusPage } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
   import Select from '../lib/Select.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
 
   let loading = $state(true);
   let busy = $state(false);
@@ -128,7 +129,7 @@
   {#if message}<p class="ok-msg"><Icon name="check" /> {message}</p>{/if}
 
   {#if loading}
-    <p class="meta">Loading…</p>
+    <SkeletonRows rows={3} compact />
   {:else}
     {#if snap?.last}
       <div class="secret-box">

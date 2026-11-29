@@ -172,6 +172,30 @@ func serviceEnvKeys(svc *yaml.Node) map[string]bool {
 	return out
 }
 
+// forwardSelfEnv inserts KEY: "${KEY}" into the service's environment so .env variables
+// reach the Moorage container.
+func forwardSelfEnv(t *textDoc, doc *yaml.Node, f Fix) error {
+	if len(f.Keys) == 0 {
+		return ErrNoFix
+	}
+	mapped := Fix{
+		Kind:    "add-env-generate",
+		Service: f.Service,
+		Line:    f.Line,
+		Keys:    make([]string, 0, len(f.Keys)),
+	}
+	for _, k := range f.Keys {
+		k = strings.TrimSpace(k)
+		if validEnvKey(k) {
+			mapped.Keys = append(mapped.Keys, k+"==${"+k+"}")
+		}
+	}
+	if len(mapped.Keys) == 0 {
+		return ErrNoFix
+	}
+	return addEnvGenerate(t, doc, mapped)
+}
+
 // addEnvGenerate inserts KEY: "@generate(spec)" (or KEY: value for "=value") into the
 // service's environment. f.Keys are "KEY=spec" pairs.
 func addEnvGenerate(t *textDoc, doc *yaml.Node, f Fix) error {

@@ -98,6 +98,7 @@
         ]
       : []),
     { id: 'pg:acc', group: 'Page', title: 'Account', sub: 'Password, TOTP and sessions', icon: 'userCircle', run: () => { location.hash = '#/account'; } },
+    { id: 'pg:help', group: 'Page', title: 'Help', sub: 'Troubleshooting guides and AI prompts', icon: 'help', run: () => { location.hash = '#/help'; } },
   ]);
 
   const allItems = $derived.by<PaletteItem[]>(() => {
@@ -255,7 +256,7 @@
           spellcheck="false"
           autocomplete="off"
         />
-        {#if loading}<span class="meta">loading…</span>{/if}
+        {#if loading}<span class="skeleton" style="width:48px;height:12px;flex:none" aria-busy="true" aria-label="Loading"></span>{/if}
         <kbd class="kbd">Esc</kbd>
       </div>
       <div class="pal-list" role="listbox">
@@ -299,11 +300,19 @@
     place-items: start center;
     padding: 10vh 16px 16px;
     z-index: 90;
+    animation: m23-fade 120ms var(--ease-out);
   }
   .pal-box {
     width: min(600px, 100%);
     overflow: hidden;
     box-shadow: 0 0 0 1px var(--rope-stronger);
+    animation: pal-pop 140ms var(--ease-out);
+  }
+  @keyframes pal-pop {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+    }
   }
   .pal-input {
     display: flex;

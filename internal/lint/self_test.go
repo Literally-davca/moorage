@@ -114,3 +114,46 @@ func TestSelfEnvCheck(t *testing.T) {
 		t.Fatalf("want self-env-warning for non-essential vars, got %+v", got)
 	}
 }
+
+func TestSelfEnvNotForwardedAndFix(t *testing.T) {
+	compose := `services:
+  moorage:
+    image: ghcr.io/literally-davca/moorage:0.1.7
+    environment:
+      MOORAGE_LISTEN: ":5080"
+`
+	env := "MOORAGE_HOST_TERMINAL=true\n"
+	opts := Options{Name: "moorage", Self: &SelfLint{Service: "moorage"}}
+	got := selfCodes(t, compose, env, opts)
+	is, ok := got["self-env-not-forwarded"]
+	if !ok || is.Severity != Warning || is.Fix == nil || is.Fix.Kind != "forward-self-env" {
+		t.Fatalf("want self-env-not-forwarded with forward-self-env fix, got %+v", got)
+	}
+	res, err := Apply(compose, env, *is.Fix)
+	if err != nil || !res.Changed {
+		t.Fatalf("Apply failed: err=%v changed=%v", err, res.Changed)
+	}
+	if !strings.Contains(res.Compose, `MOORAGE_HOST_TERMINAL: "${MOORAGE_HOST_TERMINAL}"`) {
+		t.Fatalf("expected forwarded line in compose:\n%s", res.Compose)
+	}
+	if after := selfCodes(t, res.Compose, res.Env, opts); len(after) != 0 {
+		t.Fatalf("expected no self issues after fix, got %+v", after)
+	}
+
+	// env_file: .env forwards all .env vars automatically -> no warning
+	withEnvFile := `services:
+  moorage:
+    image: ghcr.io/literally-davca/moorage:0.1.7
+    env_file:
+      - .env
+`
+	if got := selfCodes(t, withEnvFile, env, opts); len(got) != 0 {
+		t.Fatalf("env_file .env should silence self-env-not-forwarded, got %+v", got)
+	}
+
+	// Lowercase variable in .env triggers case-sensitivity warning.
+	gotCase := selfCodes(t, compose, "moorage_host_terminal=true\n", opts)
+	if is, ok := gotCase["self-env-warning"]; !ok || !strings.Contains(is.Message, "MOORAGE_HOST_TERMINAL") {
+		t.Fatalf("expected case-sensitivity warning, got %+v", gotCase)
+	}
+}

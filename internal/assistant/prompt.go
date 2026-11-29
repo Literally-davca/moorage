@@ -34,6 +34,7 @@ var Routes = []Route{
 	{"settings/templates", "Settings: template sources"},
 	{"settings/import", "Settings: import from Portainer / Uptime Kuma / Gatus"},
 	{"account", "Account: password, two-factor, passkeys"},
+	{"help", "Help: troubleshooting guides and quick AI questions"},
 }
 
 // SystemPrompt is the static, cacheable part.

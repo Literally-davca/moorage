@@ -102,8 +102,10 @@ Global flags override environment variables:
 
 ### History, Diffs, Rollback & Deleted Stack Restore
 - `moorage history list|ls <stack>` — list git versions of a stack
-- `moorage history show <stack> <hash>` — inspect compose & env at a commit hash
-- `moorage history diff <stack> <hashA> [hashB]` — unified diff between commits or current state
+- `moorage history show <stack> <hash>` — print the files (compose.yaml, .env) of a revision
+- `moorage history diff <stack> <hash>` — what that revision changed against the previous one
+- `moorage history diff <stack> <hashA> <hashB|live>` — compare two revisions, or a revision with the files on disk now
+- Short hashes from `history list` work everywhere; an older agent that does not send revision files answers `show` and two-revision `diff` with "agent too old".
 - `moorage rollback <stack> <hash>` — restore version and deploy
 - `moorage restore list|ls` — list soft-deleted stacks still recoverable from git history
 - `moorage restore stack <name> <hash>` — restore deleted stack files (and optionally deploy)
@@ -134,8 +136,8 @@ Global flags override environment variables:
   - `1`: **Containers** & resource summary
   - `2`: **Logs** (live streamed stack logs)
   - `3`: **Compose & Env**
-  - `4`: **History** (with `Enter` confirmation prompt to roll back to the highlighted commit)
-  - `5`: **Checks** (with `Space` toggle pause/resume)
+  - `4`: **History** (`Enter` shows what the highlighted revision changed; `R` in that view rolls back and deploys after a confirmation; `Esc` closes it)
+  - `5`: **Checks** of the selected stack only (with `Space` toggle pause/resume); checks without a stack are in `moorage checks ls`
 
 ### Keybindings
 
@@ -145,11 +147,36 @@ Global flags override environment variables:
 | `↑`/`↓`, `j`/`k` | Move cursor |
 | `PgUp`/`PgDn` | Scroll right pane |
 | `1`–`5` | Switch detail tab |
-| `Enter` | Select stack / focus right pane (or trigger rollback on History tab) |
+| `Enter` | Select stack / focus right pane (on History: show the revision diff) |
+| `Esc` | Close the revision diff |
 | `/` | Filter stacks (`Enter` confirm, `Esc` cancel) |
 | `H` | Open host selector modal |
 | `u` / `d` / `r` / `s` / `p` / `U` | Confirm & run `up` / `down` / `restart` / `stop` / `pull` / `update` |
 | `Space` | Pause / resume selected check (on Checks tab) |
-| `R` / `Ctrl+R` | Refresh stacks & details |
+| `R` / `Ctrl+R` | Refresh stacks & details (`R` in a revision diff: rollback & deploy) |
 | `?` | Toggle help overlay |
 | `q` | Quit |
+
+---
+
+## 5. Shell Completions (`bash`, `zsh`, `fish`, `powershell`)
+
+`moorage completion` generates shell completions for subcommands, flags, and live server resources (stack names, host IDs, check IDs, and git version hashes).
+
+`scripts/install-cli.sh` detects your `$SHELL` (`bash`, `zsh`, `fish`) and installs the completion file automatically. To set it up manually:
+
+```sh
+# Bash (requires bash-completion)
+moorage completion bash > ~/.local/share/bash-completion/completions/moorage
+
+# Zsh (ensure ~/.local/share/zsh/site-functions is in $fpath before compinit)
+moorage completion zsh > ~/.local/share/zsh/site-functions/_moorage
+
+# Fish
+moorage completion fish > ~/.config/fish/completions/moorage.fish
+
+# PowerShell
+moorage completion powershell | Out-String | Invoke-Expression
+```
+
+When using the Docker wrapper installed by `scripts/install-cli.sh`, `moorage __complete …` automatically runs `docker exec -i` without `-t`, so tab completion works against the container seamlessly. Dynamic completions time out silently after 2 s if the hub is unreachable.

@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M23 · Pills, chart points, animations</title>
+<link rel="stylesheet" href="../m22/base.css">
+<style>
+  body { padding: 24px; }
+  .wrap { max-width: 1100px; margin: 0 auto; display: grid; gap: 18px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .demo { display: grid; gap: 10px; align-content: start; }
+  .demo h2 { display: flex; gap: 8px; align-items: center; }
+  .demo .n { font-size: 11px; color: var(--buoy-ink); background: var(--buoy); border-radius: 999px; padding: 0 7px; }
+
+  /* host pills */
+  .hosts { display: flex; gap: 8px; flex-wrap: wrap; }
+  .hp { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--pier); box-shadow: inset 0 0 0 1px var(--rope-strong); color: var(--foam); cursor: pointer; transition: box-shadow .15s, transform .15s; }
+  .hp:hover { box-shadow: inset 0 0 0 1px var(--rope-stronger); }
+  .hp.on { box-shadow: inset 0 0 0 2px var(--buoy); }
+  .hp strong { margin-right: 2px; }
+  .tag { font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: 999px; background: var(--rope-strong); color: var(--mist); display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .tag.ok { background: rgba(76, 195, 138, .14); color: var(--afloat); }
+  .tag.bad { background: var(--adrift-wash); color: var(--adrift-text); }
+  .tag.warn { background: var(--signal-wash); color: var(--signal); }
+  .tag.ro { background: var(--info-wash); color: var(--info-text); }
+  .tag .dot { width: 6px; height: 6px; }
+
+  /* chart */
+  .chart { width: 100%; height: 150px; display: block; }
+  .chart .ln { fill: none; stroke: var(--afloat); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .chart .pk { fill: none; stroke: var(--afloat); stroke-opacity: .35; stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+  .pt { fill: var(--pier); stroke: var(--afloat); stroke-width: 1.5; }
+  .pt.hi { fill: var(--afloat); }
+  .cwrap { position: relative; }
+  .tip { position: absolute; pointer-events: none; background: var(--pier-raised); box-shadow: inset 0 0 0 1px var(--rope-stronger); border-radius: var(--r-sm); padding: 3px 8px; font-size: 12px; white-space: nowrap; transform: translate(-50%, -120%); display: none; }
+  .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--rope-stronger); display: none; }
+  .seg { display: inline-flex; background: var(--well); border-radius: var(--r-sm); padding: 2px; }
+  .seg button { border: 0; background: transparent; color: var(--haze); font: inherit; font-size: 12px; padding: 1px 8px; border-radius: 5px; cursor: pointer; }
+  .seg button.on { background: var(--pier-raised); color: var(--foam); }
+
+  /* animations */
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(242, 85, 90, .6); } 100% { box-shadow: 0 0 0 8px rgba(242, 85, 90, 0); } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes flash { 0% { background: var(--adrift-wash); } 100% { background: transparent; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @keyframes shimmer { from { background-position: -200px 0; } to { background-position: 200px 0; } }
+  @keyframes draw { from { stroke-dashoffset: 400; } to { stroke-dashoffset: 0; } }
+  @keyframes toast { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
+  .dot.pulse { animation: pulse 1.6s ease-out infinite; }
+  .busy { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--buoy-wash); border-top-color: var(--buoy); animation: spin .8s linear infinite; display: inline-block; }
+  .rowx { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: var(--r-md); border-bottom: 1px solid var(--rope); }
+  .rowx.flash { animation: flash 1.2s ease-out; }
+  .stagger > * { animation: rise .25s ease-out both; }
+  .bar { height: 6px; border-radius: 3px; background: var(--rope-stronger); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--afloat); width: 20%; transition: width .5s cubic-bezier(.2, .8, .2, 1); }
+  .tabsx { position: relative; display: flex; gap: 2px; border-bottom: 1px solid var(--rope-strong); }
+  .tabsx a { padding: 8px 12px; color: var(--mist); cursor: pointer; }
+  .tabsx .ink { position: absolute; bottom: -1px; height: 2px; background: var(--buoy); transition: left .2s ease, width .2s ease; }
+  .prog { height: 4px; border-radius: 2px; background: linear-gradient(90deg, var(--buoy-wash) 0, var(--buoy) 50%, var(--buoy-wash) 100%); background-size: 200px 4px; animation: shimmer 1.1s linear infinite; }
+  .check path { stroke: var(--afloat); stroke-width: 3; fill: none; stroke-dasharray: 400; animation: draw .5s ease-out both; }
+  .toastx { position: fixed; right: 20px; bottom: 20px; background: var(--pier-raised); box-shadow: inset 0 0 0 1px var(--rope-stronger), 0 8px 24px rgba(0,0,0,.4); border-radius: var(--r-md); padding: 10px 14px; animation: toast .2s ease-out; }
+  .press:active { transform: scale(.97); }
+  .tile { padding: 12px; border-radius: var(--r-md); background: var(--pier-raised); transition: transform .15s, box-shadow .15s; }
+  .tile:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
+  .num { font-variant-numeric: tabular-nums; }
+  .skel { display: inline-block; border-radius: 4px; background: linear-gradient(90deg, var(--rope-strong), var(--rope-stronger), var(--rope-strong)); background-size: 200px 100%; animation: shimmer 1.2s linear infinite; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>M23 · návrhy</h1>
+  <div class="note">Statický mockup s ukázkovými daty. Animace se spouštějí tlačítky „Přehrát“. Při zapnutém „omezit pohyb“ v systému se nevykreslí žádná.</div>
+
+  <section class="card demo">
+    <h2><span class="n">A</span> Hosty na Home jako pilulky</h2>
+    <div class="hosts">
+      <span class="hp on"><span class="dot up"></span><strong>ep-pi</strong><span class="tag">hub</span><span class="tag ok num">9/9 up</span></span>
+      <span class="hp"><span class="dot up"></span><strong>ep-vps</strong><span class="tag">agent</span><span class="tag ro">🔒 RO</span><span class="tag warn num">5/6 up</span></span>
+      <span class="hp"><span class="dot off"></span><strong>nas</strong><span class="tag">agent</span><span class="tag bad">offline · 2 h</span></span>
+    </div>
+    <p class="meta">Pořadí: tečka stavu, jméno, hub/agent, RO (jen když je), funkční/celkem (zelená = vše běží, žlutá = něco ne). Offline host místo počtu ukazuje, jak dlouho je pryč. Celá pilulka je tlačítko výběru hostu.</p>
+  </section>
+
+  <section class="card demo">
+    <h2><span class="n">B</span> Body u měření v grafu</h2>
+    <div class="row between"><span class="seg" id="ranges"><button data-n="12">1 h</button><button data-n="288" class="on">24 h</button><button data-n="2016">7 d</button></span><span class="meta" id="cinfo"></span></div>
+    <div class="cwrap" id="cw"><svg class="chart" id="chart" viewBox="0 0 600 150" preserveAspectRatio="none"></svg><div class="cross" id="cross"></div><div class="tip" id="tip"></div></div>
+    <p class="meta">Bod u každého měření, když se vejdou (≥ 6 px od sebe). Při hustších datech body zmizí a ukáže se jen bod pod myší s hodnotou a časem. Najetím myši vždy uvidíš přesné měření.</p>
+  </section>
+
+  <h2>C · Animace (vyber čísla)</h2>
+  <div class="grid">
+    <section class="card demo">
+      <h2><span class="n">1</span> Stav, který potřebuje pozornost</h2>
+      <div class="row"><span class="dot down pulse"></span> immich · down <span class="grow"></span><span class="busy"></span> nextcloud · deploying</div>
+      <p class="meta">Červená tečka pulzuje jen u stacku, který je dole. Točící se kroužek u běžící operace (deploy, update, restart). Kde: seznam stacků, dlaždice, levý panel, pilulky hostů.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">2</span> Bliknutí při změně stavu</h2>
+      <div class="rowx" id="fl"><span class="dot up" id="fld"></span> uptime-kuma <span class="grow"></span><span class="pill ok" id="flp">Up</span></div>
+      <button class="btn sm press" onclick="flash()">Přehrát</button>
+      <p class="meta">Řádek jednou blikne, když stack nebo kontrola změní stav při obnovení dat. Běžné obnovení každých pár sekund nebliká.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">3</span> Postupné vykreslení seznamu</h2>
+      <div id="st"></div>
+      <button class="btn sm press" onclick="stagger()">Přehrát</button>
+      <p class="meta">Při prvním načtení naskočí řádky s rozestupem 20 ms (nejvýš prvních 12). Při obnovení dat už ne.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">4</span> Plynulé ukazatele</h2>
+      <div class="row meta">RAM <span class="grow"></span><span class="num" id="bv">20 %</span></div>
+      <div class="bar"><i id="bi"></i></div>
+      <button class="btn sm press" onclick="bar()">Přehrát</button>
+      <p class="meta">Pruhy RAM/disk a čísla se posunou plynule místo skoku. Kde: hlavička hostu, dlaždice, Overview.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">5</span> Klouzavé podtržení tabu</h2>
+      <nav class="tabsx" id="tx"><a>Overview</a><a>Logbook</a><a>Compose</a><a>Logs</a><span class="ink" id="ink"></span></nav>
+      <p class="meta">Podtržení přejede na vybraný tab. Kde: detail stacku, Monitoring, Settings, Logs.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">6</span> Průběh a dokončení operace</h2>
+      <div class="prog" id="pg"></div>
+      <svg class="check" id="ck" width="28" height="28" viewBox="0 0 40 40" style="display:none"><path d="M8 21 l8 8 l16 -18"/></svg>
+      <button class="btn sm press" onclick="op()">Přehrát</button>
+      <p class="meta">Během deploye/update se pruh vlní, po úspěchu se nakreslí fajfka. Chyba: pruh zčervená bez animace.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">7</span> Toasty a panely</h2>
+      <button class="btn sm press" onclick="toast()">Přehrát</button>
+      <p class="meta">Upozornění vyjedou zespodu a zmizí. Asistent, panel Move/Git a menu se otevřou krátkým posunem a průhledností (150 ms).</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">8</span> Graf se nakreslí</h2>
+      <svg width="100%" height="60" viewBox="0 0 200 60" preserveAspectRatio="none" id="gd"><polyline fill="none" stroke="#4CC38A" stroke-width="1.5" stroke-dasharray="400" style="animation: draw .6s ease-out both" points="0,40 20,38 40,42 60,30 80,34 100,22 120,26 140,18 160,24 180,16 200,20"/></svg>
+      <button class="btn sm press" onclick="redraw()">Přehrát</button>
+      <p class="meta">Čára se při načtení nebo změně rozsahu vykreslí zleva doprava. Graf Resources, Home, Overview.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">9</span> Odezva na myš</h2>
+      <div class="row"><div class="tile">Dlaždice stacku</div><button class="btn press">Tlačítko</button></div>
+      <p class="meta">Dlaždice se při najetí lehce zvednou, tlačítka se při stisku nepatrně zmáčknou.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">10</span> Přeskládání sekcí</h2>
+      <p class="meta">V režimu Customize se sekce Overview při přesunu plynule posunou na nové místo (Svelte <code>animate:flip</code>) a přetahovaná sekce má stín. Stejně řádky v seznamu stacků při změně řazení.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">11</span> Sklopení levého panelu</h2>
+      <p class="meta">Panel se zúží plynule (150 ms) a jména stacků zmizí průhledností, místo skoku. Viz <a href="../m22/shell.html">m22/shell.html</a>.</p>
+    </section>
+  </div>
+
+  <h2>C · Další návrhy (12–19)</h2>
+  <div class="grid">
+    <section class="card demo">
+      <h2><span class="n">12</span> Skeleton přejde v obsah</h2>
+      <div id="sk" class="rowx"><span class="skel" style="width:8px;height:8px;border-radius:50%"></span><span class="skel" style="width:120px;height:10px"></span></div>
+      <button class="btn sm press" onclick="skel()">Přehrát</button>
+      <p class="meta">Šedé placeholdery se prolnou do skutečných dat (150 ms) místo skoku a posunu stránky.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">13</span> Odznak se „ťukne“, když číslo roste</h2>
+      <div class="row">Image updates <span class="cnt" id="bd">55</span></div>
+      <button class="btn sm press" onclick="bump()">Přehrát</button>
+      <p class="meta">Počty v horní liště (updates, failing checks) krátce zvětší, když přibude nová položka. Klesání bez animace.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">14</span> Kopírování potvrdí fajfka</h2>
+      <div class="row"><span class="mono">http://100.87.100.2:9999</span><button class="btn sm press" id="cp" onclick="copied()">⧉</button></div>
+      <p class="meta">Ikona kopírování se na 1,2 s změní ve fajfku (odkazy, tokeny, příkazy, setup token).</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">15</span> Nové řádky logu</h2>
+      <div id="lg" class="mono" style="max-height:90px;overflow:hidden;display:grid;gap:2px"></div>
+      <button class="btn sm press" onclick="logline()">Přehrát</button>
+      <p class="meta">Nové řádky v živém logu krátce zesvětlí. Když nejsi dole, vyjede tlačítko „↓ 12 new lines“.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">16</span> Host přejde online/offline</h2>
+      <span class="hp" id="hpx"><span class="dot up" id="hpd" style="transition:background .4s"></span><strong>ep-vps</strong><span class="tag">agent</span><span class="tag ok num" id="hpt">6/6 up</span></span>
+      <button class="btn sm press" onclick="hostflip()">Přehrát</button>
+      <p class="meta">Tečka plynule změní barvu a štítek se vymění prolnutím; pilulka jednou blikne.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">17</span> Přechod mezi stránkami</h2>
+      <p class="meta">Obsah nové stránky naběhne průhledností a posunem o 4 px (120 ms). Žádné posouvání celé stránky do strany.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">18</span> Lint a diff v editoru</h2>
+      <p class="meta">Nově nalezený problém v compose jednou podsvítí svůj řádek; panel s diffem (Save, Apply, doména) vyjede zprava a zavře se zpět.</p>
+    </section>
+    <section class="card demo">
+      <h2><span class="n">19</span> Terminál se připojuje</h2>
+      <p class="meta">Při připojení tři tečky „Connecting…“, po spojení pilulka „Connected“ prolnutím; při odpojení terminál zešedne místo okamžitého zmizení.</p>
+    </section>
+  </div>
+</div>
+<script>
+  // --- B: chart with points ---
+  const svg = document.getElementById('chart'), W = 600, H = 150;
+  function series(n) { const a = []; let v = 60; for (let i = 0; i < n; i++) { v += (Math.random() - .5) * 8; v = Math.max(20, Math.min(120, v)); a.push({ t: i, v, p: v + Math.random() * 10 }); } return a; }
+  let data = series(288);
+  function draw() {
+    const top = Math.max(...data.map((d) => d.p)) * 1.1, x = (i) => (i / (data.length - 1)) * W, y = (v) => H - (v / top) * (H - 8) - 4;
+    const gap = W / (data.length - 1) * (document.getElementById('cw').clientWidth / W);
+    let s = `<polyline class="pk" points="${data.map((d, i) => x(i) + ',' + y(d.p)).join(' ')}"/><polyline class="ln" points="${data.map((d, i) => x(i) + ',' + y(d.v)).join(' ')}"/>`;
+    svg.innerHTML = s;
+    document.getElementById('cinfo').textContent = gap >= 6 ? 'body u každého měření' : 'bod jen pod myší';
+    const cw = document.getElementById('cw');
+    cw.querySelectorAll('.dotlayer').forEach((e) => e.remove());
+    const layer = document.createElement('div'); layer.className = 'dotlayer'; layer.style.cssText = 'position:absolute;inset:0;pointer-events:none';
+    if (gap >= 6) data.forEach((d, i) => layer.insertAdjacentHTML('beforeend', `<svg style="position:absolute;left:${x(i) / W * 100}%;top:${y(d.v) / H * 100}%;transform:translate(-50%,-50%);overflow:visible" width="8" height="8"><circle class="pt" cx="4" cy="4" r="3"/></svg>`));
+    layer.insertAdjacentHTML('beforeend', '<svg id="hv" style="position:absolute;display:none;transform:translate(-50%,-50%);overflow:visible" width="10" height="10"><circle class="pt hi" cx="5" cy="5" r="4"/></svg>');
+    cw.append(layer);
+    cw.onmousemove = (e) => {
+      const r = cw.getBoundingClientRect(), i = Math.round((e.clientX - r.left) / r.width * (data.length - 1)), d = data[Math.max(0, Math.min(data.length - 1, i))];
+      const px = x(data.indexOf(d)) / W * 100, py = y(d.v) / H * 100;
+      const tip = document.getElementById('tip'), cross = document.getElementById('cross'), hv = document.getElementById('hv');
+      tip.style.display = cross.style.display = hv.style.display = 'block';
+      tip.style.left = hv.style.left = cross.style.left = px + '%'; tip.style.top = hv.style.top = py + '%';
+      const ago = (data.length - 1 - data.indexOf(d)) * (24 * 60 / 288), at = new Date(Date.now() - ago * 60000);
+      const rel = ago < 60 ? `před ${Math.round(ago)} min` : `před ${Math.floor(ago / 60)} h ${Math.round(ago % 60)} min`;
+      tip.textContent = `${d.v.toFixed(0)} MB · peak ${d.p.toFixed(0)} MB · ${at.toLocaleTimeString('cs', { hour: '2-digit', minute: '2-digit' })} · ${rel}`;
+    };
+    cw.onmouseleave = () => ['tip', 'cross', 'hv'].forEach((id) => (document.getElementById(id).style.display = 'none'));
+  }
+  document.querySelectorAll('#ranges button').forEach((b) => (b.onclick = () => { document.querySelectorAll('#ranges button').forEach((x) => x.classList.toggle('on', x === b)); data = series(+b.dataset.n); draw(); }));
+  draw(); addEventListener('resize', draw);
+
+  // --- C: animations ---
+  function flash() { const r = document.getElementById('fl'); r.classList.remove('flash'); void r.offsetWidth; r.classList.add('flash'); const d = document.getElementById('fld'), p = document.getElementById('flp'); const down = d.classList.contains('up'); d.className = 'dot ' + (down ? 'down' : 'up'); p.className = 'pill ' + (down ? 'down' : 'ok'); p.textContent = down ? 'Down' : 'Up'; }
+  function stagger() { const st = document.getElementById('st'); st.className = ''; st.innerHTML = ['beszel', 'dockge', 'freellmapi', 'homepage', 'uptime-kuma'].map((n, i) => `<div class="rowx" style="animation-delay:${i * 20}ms"><span class="dot up"></span>${n}</div>`).join(''); void st.offsetWidth; st.className = 'stagger'; }
+  stagger();
+  function bar() { const v = 20 + Math.round(Math.random() * 70); document.getElementById('bi').style.width = v + '%'; const el = document.getElementById('bv'), from = parseInt(el.textContent), t0 = performance.now(); (function f(t) { const k = Math.min(1, (t - t0) / 500); el.textContent = Math.round(from + (v - from) * k) + ' %'; if (k < 1) requestAnimationFrame(f); })(t0); }
+  const tabs = [...document.querySelectorAll('#tx a')], ink = document.getElementById('ink');
+  function sel(a) { tabs.forEach((x) => (x.style.color = x === a ? 'var(--foam)' : '')); ink.style.left = a.offsetLeft + 'px'; ink.style.width = a.offsetWidth + 'px'; }
+  tabs.forEach((a) => (a.onclick = () => sel(a))); sel(tabs[0]);
+  function op() { const pg = document.getElementById('pg'), ck = document.getElementById('ck'); ck.style.display = 'none'; pg.style.display = 'block'; setTimeout(() => { pg.style.display = 'none'; ck.style.display = 'block'; const p = ck.querySelector('path'); p.style.animation = 'none'; void p.offsetWidth; p.style.animation = ''; }, 1600); }
+  function toast() { const t = document.createElement('div'); t.className = 'toastx'; t.textContent = '✓ homepage updated to v0.9.13'; document.body.append(t); setTimeout(() => t.remove(), 2500); }
+  function skel() { const s = document.getElementById('sk'); s.style.transition = 'none'; s.style.opacity = 1; s.innerHTML = '<span class="skel" style="width:8px;height:8px;border-radius:50%"></span><span class="skel" style="width:120px;height:10px"></span>'; setTimeout(() => { s.style.transition = 'opacity .15s'; s.style.opacity = 0; setTimeout(() => { s.innerHTML = '<span class="dot up"></span> uptime-kuma <span class="grow"></span><span class="pill ok">Up</span>'; s.style.opacity = 1; }, 150); }, 700); }
+  function bump() { const b = document.getElementById('bd'); b.textContent = +b.textContent + 1; b.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.35)' }, { transform: 'scale(1)' }], { duration: 280, easing: 'ease-out' }); }
+  function copied() { const b = document.getElementById('cp'); b.textContent = '✓'; b.style.color = 'var(--afloat)'; setTimeout(() => { b.textContent = '⧉'; b.style.color = ''; }, 1200); }
+  let ln = 0;
+  function logline() { const l = document.getElementById('lg'), d = document.createElement('div'); d.textContent = `12:04:${String(10 + ln++).padStart(2, '0')} GET /api/health 200 3ms`; d.style.transition = 'background 1s'; d.style.background = 'var(--info-wash)'; l.append(d); if (l.children.length > 5) l.firstChild.remove(); requestAnimationFrame(() => requestAnimationFrame(() => (d.style.background = 'transparent'))); }
+  function hostflip() { const d = document.getElementById('hpd'), t = document.getElementById('hpt'), on = d.classList.contains('up'); d.className = 'dot ' + (on ? 'off' : 'up'); t.animate([{ opacity: 1 }, { opacity: 0 }, { opacity: 1 }], { duration: 300 }); setTimeout(() => { t.className = 'tag num ' + (on ? 'bad' : 'ok'); t.textContent = on ? 'offline · now' : '6/6 up'; }, 150); document.getElementById('hpx').animate([{ boxShadow: 'inset 0 0 0 2px var(--signal)' }, { boxShadow: 'inset 0 0 0 1px var(--rope-strong)' }], { duration: 900 }); }
+  function redraw() { const p = document.querySelector('#gd polyline'); p.style.animation = 'none'; void p.getBBox(); p.style.animation = 'draw .6s ease-out both'; }
+</script>
+</body>
+</html>

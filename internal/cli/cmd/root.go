@@ -61,6 +61,7 @@ func newRootCmd(version string, hooks ServerHooks) *cobra.Command {
 	pf.BoolVar(&opts.jsonOut, "json", false, "output raw JSON")
 	pf.BoolVarP(&opts.quiet, "quiet", "q", false, "minimal output (ids/names only)")
 	pf.BoolVarP(&opts.yes, "yes", "y", false, "skip confirmation prompts")
+	_ = root.RegisterFlagCompletionFunc("host", completeHosts(opts, 0))
 
 	if hooks.RunServer != nil {
 		root.AddCommand(

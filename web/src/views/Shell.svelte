@@ -23,6 +23,7 @@
   import CommandPalette from '../lib/CommandPalette.svelte';
   import AssistantPanel from '../lib/AssistantPanel.svelte';
   import AssistantView from './AssistantView.svelte';
+  import HelpView from './HelpView.svelte';
   import { chat, open as openAssistant, ask as askAssistant } from '../lib/assistantStore.svelte';
   import { noteToast } from '../lib/pageNotices.svelte';
 
@@ -166,6 +167,69 @@
       badge: app.nav?.mcpDrafts ? { n: app.nav.mcpDrafts, tone: 'blue', title: `${app.nav.mcpDrafts} MCP drafts awaiting approval` } : undefined,
     },
   ]);
+  // M23 (C13/C2/C17): badge bump on count increase, sidebar status flash, 120 ms route transition
+  let prevBadges: Record<string, number> = {};
+  let badgeBumps = $state<Record<string, boolean>>({});
+  $effect(() => {
+    const curCounts: Record<string, number> = {};
+    const grow: string[] = [];
+    for (const p of pages) {
+      if (p.badge) {
+        curCounts[p.href] = p.badge.n;
+        if (prevBadges[p.href] !== undefined && p.badge.n > prevBadges[p.href]) {
+          grow.push(p.href);
+        }
+      }
+    }
+    prevBadges = curCounts;
+    if (grow.length > 0) {
+      untrack(() => {
+        const up = { ...badgeBumps };
+        for (const k of grow) up[k] = true;
+        badgeBumps = up;
+        setTimeout(() => {
+          const cleared = { ...badgeBumps };
+          for (const k of grow) delete cleared[k];
+          badgeBumps = cleared;
+        }, 250);
+      });
+    }
+  });
+  let sideFlash = $state<Record<string, boolean>>({});
+  let prevSideHost = '';
+  let prevSideMap = new Map<string, string>();
+  $effect(() => {
+    const h = app.host;
+    const list = stacks;
+    if (h !== prevSideHost) {
+      prevSideHost = h;
+      prevSideMap = new Map();
+    }
+    if (!list) return;
+    const changed: string[] = [];
+    const next = new Map<string, string>();
+    for (const s of list) {
+      next.set(s.name, s.status);
+      const old = prevSideMap.get(s.name);
+      if (old !== undefined && old !== s.status) changed.push(s.name);
+    }
+    prevSideMap = next;
+    if (changed.length > 0) {
+      untrack(() => {
+        const up = { ...sideFlash };
+        for (const n of changed) up[n] = true;
+        sideFlash = up;
+        setTimeout(() => {
+          const clr = { ...sideFlash };
+          for (const n of changed) delete clr[n];
+          sideFlash = clr;
+        }, 260);
+      });
+    }
+  });
+  const routeAnimKey = $derived(
+    `${app.host}:${app.route.page}:${'name' in app.route ? app.route.name : ''}:${'tab' in app.route ? app.route.tab : ''}`,
+  );
   let userMenu = $state(false);
 
   type Toast = { id: number; title: string; body: string };
@@ -520,7 +584,7 @@
         <a class="pg" href={p.href} aria-current={p.current ? 'page' : undefined} title={p.label}>
           <Icon name={p.icon} />
           <span class="t">{p.label}</span>
-          {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} title={p.badge.title}>{p.badge.n}</span>{/if}
+          {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} class:badge-bump={!!badgeBumps[p.href]} title={p.badge.title}>{p.badge.n}</span>{/if}
         </a>
       {/each}
     </nav>
@@ -531,6 +595,7 @@
     <button type="button" class="tab pal-btn" onclick={() => (paletteOpen = true)} title="Quick search (Ctrl+K)" aria-label="Quick search">
       <Icon name="search" /> <kbd class="kbd-hint">Ctrl K</kbd>
     </button>
+    <a class="tab top-icon" class:cur={app.route.page === 'help'} href="#/help" aria-label="Help" title="Help"><Icon name="help" /></a>
     {#if assistantOn}
       <button type="button" id="assistant-toggle" class="tab pal-btn" onclick={() => (chat.open ? (chat.open = false) : openAssistant())} title="Assistant (Ctrl+J)" aria-label="Assistant" aria-expanded={chat.open}>
         <Icon name="wand" />
@@ -616,7 +681,7 @@
               {#if !collapsed}
                 {#each grp.items as s (s.name)}
                   {@const disp = s.displayName || s.name}
-                  <a class="stack-item" href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
+                  <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
                     title={`${disp} · ${statusLabel[s.status]}`}>
                     <span class="dot {s.status}" title={statusLabel[s.status]}></span>
                     <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
@@ -631,7 +696,7 @@
         {:else}
           {#each filtered as s (s.name)}
             {@const disp = s.displayName || s.name}
-            <a class="stack-item" href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
+            <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
               title={`${disp} · ${statusLabel[s.status]}`}>
               <span class="dot {s.status}" title={statusLabel[s.status]}></span>
               <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
@@ -693,6 +758,8 @@
         </span>
       </div>
     {/if}
+    {#key routeAnimKey}
+      <div class="route-enter">
     {#if app.route.page === 'settings'}
       <SettingsView tab={app.route.tab} onHostsChanged={loadHosts} />
     {:else if app.route.page === 'monitoring'}
@@ -711,6 +778,8 @@
       <AccountView />
     {:else if app.route.page === 'assistant'}
       <AssistantView />
+    {:else if app.route.page === 'help'}
+      <HelpView />
     {:else if app.route.page === 'stack'}
       {#key app.route.name}
         <StackDetail name={app.route.name} onChanged={refresh} />
@@ -736,6 +805,8 @@
     {:else}
       <Home {stacks} {host} />
     {/if}
+      </div>
+    {/key}
   </main>
   </div>
 </div>
@@ -776,7 +847,7 @@
 {#if toasts.length > 0}
   <div class="toasts" aria-live="polite">
     {#each toasts as t (t.id)}
-      <div class="toast card">
+      <div class="toast card toast-enter">
         <Icon name="alert" />
         <div class="toast-body">
           <div class="toast-title">{t.title}</div>
@@ -849,7 +920,10 @@
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
     gap: 12px;
     align-items: start;
-    transition: grid-template-columns 150ms var(--ease-out);
+    transition: grid-template-columns 200ms var(--ease-out);
+  }
+  .slbl {
+    transition: opacity 150ms var(--ease-out);
   }
   .body.collapsed {
     grid-template-columns: 56px minmax(0, 1fr);

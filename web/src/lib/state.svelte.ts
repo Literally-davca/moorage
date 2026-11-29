@@ -32,9 +32,10 @@ export type Route =
   | { page: 'updates' }
   | { page: 'account' }
   | { page: 'assistant' }
+  | { page: 'help' }
   | { page: 'maintenanceForm'; id: number | null };
 
-const globalPages = ['settings', 'monitoring', 'hosts', 'checks', 'status-pages', 'maintenance', 'updates', 'notifications', 'audit', 'template-sources', 'users', 'account', 'assistant'];
+const globalPages = ['settings', 'monitoring', 'hosts', 'checks', 'status-pages', 'maintenance', 'updates', 'notifications', 'audit', 'template-sources', 'users', 'account', 'assistant', 'help'];
 
 // Routes: #/h/<host>, #/h/<host>/new, #/h/<host>/stacks/<name>, #/settings/hosts.
 // Older links without a host (#/stacks/<name>) open on the current host.
@@ -60,6 +61,7 @@ function parse(hash: string): { route: Route; host?: string } {
   if (path === 'updates') return { route: { page: 'updates' } };
   if (path === 'account') return { route: { page: 'account' } };
   if (path === 'assistant') return { route: { page: 'assistant' } };
+  if (path === 'help') return { route: { page: 'help' } };
   if (path === 'maintenance/new') return { route: { page: 'maintenanceForm', id: null } };
   const mm = /^maintenance\/(\d+)$/.exec(path);
   if (mm) return { route: { page: 'maintenanceForm', id: Number(mm[1]) } };

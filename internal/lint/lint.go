@@ -301,7 +301,7 @@ func Lint(ctx context.Context, compose, env string, o Options) []Issue {
 				Fix: &Fix{Kind: "add-healthcheck", Label: "Add healthcheck", Service: name, Line: ln}})
 		}
 	}
-	selfIssues(proj, o, line, add)
+	selfIssues(proj, doc, vars, o, line, add)
 	return out
 }
 

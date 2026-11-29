@@ -226,3 +226,48 @@ func TestFromEnvOIDC(t *testing.T) {
 		t.Fatalf("broken: %+v %v", c.OIDC, err)
 	}
 }
+
+func TestEnvCasingAndLockReasons(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MOORAGE_DATA_DIR", dir+"/data")
+	t.Setenv("MOORAGE_STACKS_DIR", dir+"/stacks")
+	t.Setenv("moorage_host_terminal", "true")
+	t.Setenv("MOORAGE_HOST_TERMINAL", "false")
+	t.Setenv("MOORAGE_TERMINAL", "true")
+	c, err := FromEnv()
+	if err != nil {
+		t.Fatalf("FromEnv: %v", err)
+	}
+	foundCaseWarn := false
+	for _, w := range c.StartWarnings {
+		if strings.Contains(w, "moorage_host_terminal") && strings.Contains(w, "MOORAGE_HOST_TERMINAL") {
+			foundCaseWarn = true
+		}
+	}
+	if !foundCaseWarn {
+		t.Fatalf("expected case-sensitivity warning, got %v", c.StartWarnings)
+	}
+	if c.LockReasons["hostTerminal"] != "false" {
+		t.Fatalf("hostTerminal reason = %q, want false", c.LockReasons["hostTerminal"])
+	}
+	if c.LockReasons["manageExternal"] != "unset" {
+		t.Fatalf("manageExternal reason = %q, want unset", c.LockReasons["manageExternal"])
+	}
+	if c.LockReasons["terminal"] != "enabled" || c.LockReasons["exec"] != "via_terminal" {
+		t.Fatalf("terminal/exec reasons = %+v", c.LockReasons)
+	}
+
+	t.Setenv("MOORAGE_READ_ONLY", "true")
+	c, err = FromEnv()
+	if err != nil {
+		t.Fatalf("FromEnv read-only: %v", err)
+	}
+	if c.LockReasons["readOnly"] != "enabled" || c.LockReasons["hostTerminal"] != "read_only" || c.LockReasons["terminal"] != "read_only" {
+		t.Fatalf("read-only reasons = %+v", c.LockReasons)
+	}
+
+	_, checkWarns := Check(map[string]string{"moorage_host_terminal": "true"})
+	if len(checkWarns) == 0 || !strings.Contains(checkWarns[0], "MOORAGE_HOST_TERMINAL") {
+		t.Fatalf("Check casing warning missing: %v", checkWarns)
+	}
+}

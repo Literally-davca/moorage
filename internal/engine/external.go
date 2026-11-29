@@ -68,7 +68,7 @@ func (e *Engine) AllContainers(ctx context.Context) ([]ContainerInfo, error) {
 		ci := ContainerInfo{Container: toContainer(s), Project: s.Labels[labelProject], WorkingDir: s.Labels[labelWorkingDir]}
 		ci.Standalone = ci.Project == ""
 		if !ci.Standalone && nameRe.MatchString(ci.Project) {
-			ci.Managed = composeFile(filepath.Join(e.cfg.StacksDir, ci.Project)) != "" || e.externalStackDir(ci.Project) != ""
+			ci.Managed = composeFile(filepath.Join(e.PrimaryStacksDir(), ci.Project)) != "" || e.externalStackDir(ci.Project) != ""
 		}
 		for k, v := range s.Labels {
 			if strings.HasPrefix(k, "coolify.") || strings.HasPrefix(k, "moorage.") {
@@ -95,17 +95,18 @@ func (e *Engine) AllContainers(ctx context.Context) ([]ContainerInfo, error) {
 // ManageExternal reports whether this host allows managing Docker outside the stacks folder.
 func (e *Engine) ManageExternal() bool { return e.cfg.ManageExternal && !e.cfg.ReadOnly }
 
-// externalStackDir finds the folder of a stack outside MOORAGE_STACKS_DIR that may be
-// fully managed: <extra dir>/<name>, or the compose working_dir when it is usable here.
+// externalStackDir finds the folder of a stack outside the primary stacks folder:
+// <extra/mount dir>/<name> (always managed without MOORAGE_MANAGE_EXTERNAL), or the
+// compose working_dir when MOORAGE_MANAGE_EXTERNAL is enabled.
 func (e *Engine) externalStackDir(name string) string {
-	if !e.ManageExternal() {
-		return ""
-	}
-	for _, root := range e.cfg.ExtraStacksDirs {
+	for _, root := range e.ManagedStacksDirs() {
 		p := filepath.Join(root, name)
 		if within(root, p) && composeFile(p) != "" {
 			return p
 		}
+	}
+	if !e.ManageExternal() {
+		return ""
 	}
 	externalDirs.mu.Lock()
 	dir := externalDirs.dirs[name]
@@ -188,8 +189,15 @@ func within(root, p string) bool {
 	return err == nil && rel != "." && !strings.HasPrefix(rel, "..") && !filepath.IsAbs(rel)
 }
 
-// inStacksDir reports whether dir is a stack of MOORAGE_STACKS_DIR itself.
-func (e *Engine) inStacksDir(dir string) bool { return within(e.cfg.StacksDir, dir) }
+// inStacksDir reports whether dir is inside any managed stacks folder.
+func (e *Engine) inStacksDir(dir string) bool {
+	for _, root := range e.ManagedStacksDirs() {
+		if within(root, dir) {
+			return true
+		}
+	}
+	return false
+}
 
 // ExternalStackAction starts, stops or restarts every container of a compose project
 // Moorage doesn't manage, through the Docker API (no compose file needed).

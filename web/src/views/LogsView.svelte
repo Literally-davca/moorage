@@ -3,6 +3,7 @@
   import { api, type ContainerInfo } from '../lib/api';
   import { app, currentHost, isAdmin, stackLabel } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Select from '../lib/Select.svelte';
   import LogViewer from './LogViewer.svelte';
   import TerminalPanel from './TerminalPanel.svelte';
@@ -135,9 +136,9 @@
   {/if}
 
   {#if loading && containers.length === 0}
-    <section class="card card-pad" aria-busy="true">
-      <div class="skeleton" style="height:20px;width:240px"></div>
-      <div class="skeleton" style="height:360px;width:100%;margin-top:12px"></div>
+    <section class="card card-pad" aria-busy="true" style="display:grid;gap:12px">
+      <div class="skeleton" style="height:28px;width:240px"></div>
+      <SkeletonRows rows={8} compact />
     </section>
   {:else}
     <div class="panes" class:split={splitView}>

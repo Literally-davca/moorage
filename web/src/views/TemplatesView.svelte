@@ -3,6 +3,7 @@
   import { api, type TemplateCatalog, type TemplateEntry } from '../lib/api';
   import { isAdmin, link } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonCards from '../lib/SkeletonCards.svelte';
   import AddonGate from '../lib/AddonGate.svelte';
   import SetupHint from '../lib/SetupHint.svelte';
 
@@ -109,9 +110,7 @@
   </div>
 
   {#if catalog === null && !error}
-    <div class="grid">
-      {#each [1, 2, 3, 4] as i (i)}<div class="card tpl"><span class="skeleton" style="height:12px;width:{80 + i * 20}px"></span></div>{/each}
-    </div>
+    <SkeletonCards count={4} />
   {:else if catalog && shown.length === 0}
     <section class="card card-pad"><p class="meta">{query || category ? 'No template matches.' : 'No templates yet.'}</p></section>
   {:else}

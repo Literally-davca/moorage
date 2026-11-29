@@ -1793,3 +1793,99 @@ Implementovány všechny tři části M22:
 - **Odolný start a `config.Check`:** tolerantní čtení `MOORAGE_*` (ořez mezer, `\r`, uvozovek; bool `yes/no/on/off`), prázdné nastavené `MOORAGE_LISTEN` = `:5080` s varováním (nenastavené dál headless), nepodstatné volby (`MOORAGE_METRICS_TOKEN`, `MOORAGE_UPDATE_CHANNEL`, `MOORAGE_PUID`/`PGID`, `MOORAGE_TRUSTED_PROXIES`/forward-auth, `MOORAGE_AGENT_LISTEN`, `MOORAGE_STATUS_LISTEN`, `MOORAGE_WATCHDOG_LISTEN`, `MOORAGE_SOCKET`) jen varují do logu, `nav-summary` (`startWarnings`) a Diagnostics (Settings → General) + Home → Needs attention. `store.Open` přidává cestu DB a odkaz na obnovu zálohy. `lint.Lint` vlastního stacku kontroluje `MOORAGE_*` přes `config.Check` před Apply & restart.
 - **Odkazy na služby:** `network_mode: host` čte `ExposedPorts` z inspectu kontejneru/image i compose `expose:`/`ports:` a páruje s naslouchajícími porty hostu (`nativeListening`); `tsserve.Status` čte Web (HTTPS/HTTP) i TCP forward položky ze socketu `tailscaled.sock` i bez zapnutého `MOORAGE_TAILSCALE_SERVE`; odkazy na `127.0.0.1` se doplní a Fix se skryje pro porty držené Tailscale Serve.
 - **UI (Shell + Stack Overview):** horní lišta se 6 hlavními stránkami (pod 900 px jen ikony), sklopný levý panel host + stacky (`localStorage`), nový `StackOverview.svelte` jako výchozí první záložka stacku se 2 sloupci, režimem Customize (drag-and-drop, klávesnice/dotyk, řádek Hidden, Reset to default, uložení do `UserPreferences.StackOverview`, v demu jen v prohlížeči), Logbook samostatně, záložka Containers zrušena.
+
+## M23 – Terminál hosta, CLI/TUI, grafy, pilulky hostů, animace, složky stacků, nápověda s AI, skeletony, completion (implementováno 2026-11-29, necommitnuto)
+
+Mockup: `design/m23/index.html` (A pilulky, B body v grafu, C animace 1–11).
+
+### 1. `MOORAGE_HOST_TERMINAL=true` a pořád zamčeno
+- Kód čte proměnnou správně; zámek znamená, že ji proces Moorage nevidí. Nejpravděpodobněji: uživatelův `compose.yaml` předává každou proměnnou zvlášť (`MOORAGE_X: ${MOORAGE_X}`) a `MOORAGE_HOST_TERMINAL` v `environment:` chybí, takže hodnota z `.env` do kontejneru nedojde; nebo je jméno malými písmeny (`moorage_host_terminal`), proměnné rozlišují velikost. Ověřit u uživatele: `docker inspect moorage-moorage-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -i terminal`.
+- **Ověřeno 2026-11-29:** na Pi je v kontejneru `MOORAGE_HOST_TERMINAL=true`. Aktuální build (M22) s touto proměnnou v Dockeru vrací `locks.hostTerminal: true`, tlačítko na Home je odemčené a shell hosta se otevře. Příčina na Pi zatím neznámá (verze image, stará stránka, nebo jiné místo v UI) – čeká na verzi a text tooltipu od uživatele.
+- `[A]` **Nalezeno při testu:** když Moorage skončí s otevřeným terminálem hosta (restart, pád, `docker rm -f`), pomocný kontejner `moorage.role=host-shell` (pid:host, root shell) zůstane běžet. Oprava: při startu Moorage smaže osiřelé `host-shell` kontejnery; test.
+- `[A]` **`moorage hosts info`** vypíše i zámky hostu (dnes je `--json` zahodí), aby šel stav ověřit z příkazové řádky.
+- `[A]` **Lint vlastního stacku:** `MOORAGE_*` v `.env`, které compose do kontejneru nepředává (není v `environment:`, není `env_file`), je varování s opravou (řádek `MOORAGE_X: ${MOORAGE_X}` přes diff a potvrzení) – v Apply & restart i v Needs attention.
+- `[A]` **Start:** proměnná `moorage_*`/jiná velikost písmen → varování ve `StartWarnings` („names are case-sensitive, did you mean MOORAGE_HOST_TERMINAL?“).
+- `[A]` **Tooltip zámku** říká, co Moorage vidí: „not set in Moorage's environment“ vs. „set to false“ vs. „off because MOORAGE_READ_ONLY“. Platí pro všechny zámky (terminál, exec, external).
+
+### 2. `moorage cli` – rozbité vykreslení a pomalá odezva (příčiny v kódu)
+- **Rozbitý rámeček a „…“ na konci řádků:** `padRight` (`internal/cli/tui/style.go`) měří šířku přes `runewidth.StringWidth` i s ANSI barvami, takže barevné řádky považuje za delší, ořízne je uprostřed escape sekvence a přidá „…“; svislé čáry rámečku pak nesedí. Oprava: měřit a ořezávat bez ANSI sekvencí (vlastní funkce viditelné šířky), test na barevný řádek.
+- **CPU a MEM vždy „–“:** klient čeká `name`/`cpuPercent`/`memUsage`, API `/stats` posílá `id`/`cpu`/`memUsed` (`client.ContainerStat` vs. `engine.Stat`). Oprava: klient podle API, párování podle ID.
+- **Odezva:** každý pohyb kurzoru dělá v hlavní smyčce 4 požadavky za sebou (detail, `stats` ~1 s, 100 řádků logů, historie) a každých 5 s další obnovu; klávesy mezitím čekají. Oprava: načítání na pozadí (goroutina, výsledky kanálem, vykreslí se hned), výběr s odstupem 150 ms, nahrává se jen aktivní tab (logy jen v Logs, historie jen v History), `stats` paralelně, zastaralé odpovědi (jiný stack) se zahodí.
+- Drobnosti: stav `running(none)` → health „none“ se nevypisuje; levý sloupec ukazuje celé jméno (ořez až podle skutečné šířky).
+- Test: render s barvami má každý řádek přesně šířku terminálu; dekódování `stats`.
+
+### 3. Body v grafech (MetricChart)
+- **[U]** Bod u každého měření, když jsou body aspoň 6 px od sebe; jinak jen zvýrazněný bod pod myší (svislá čára + bublina). Platí pro graf Resources v Overview, na Home i v detailu.
+- **[U]** Žádné počty měření: bublina i popisky ukazují čas měření a odstup („14:35 · před 2 h 10 min“); u roku datum a hodinu.
+- `[A]` Klávesnice: šipky ←/→ na zaměřeném grafu posouvají vybraný bod (přístupnost), `aria-live` čte hodnotu.
+- **[U] Měření každou minutu** (dnes 5 min, graf 1 h má 12 bodů), u týdne stačí průměr za 15 min. Varianty (odhad ~90 B na surový řádek, ~110 B na souhrn, vč. indexu; řada = host nebo stack):
+
+  | Varianta | Ukládá se | Na řadu | 1 host, 10 stacků | 3 hosty, 45 stacků |
+  |---|---|---|---|---|
+  | dnes | 5 min 7 d + hodinově 1 r | 1,15 MB | 13 MB | 55 MB |
+  | A | 1 min 7 d + hodinově 1 r | 1,87 MB | 21 MB | 90 MB |
+  | B | 1 min 48 h + 15 min 30 d + hodinově 1 r | 1,54 MB | 17 MB | 74 MB |
+  | C | 1 min 24 h + 15 min 7 d + hodinově 1 r | 1,17 MB | 13 MB | 56 MB |
+  | D | 1 min 24 h + 15 min 7 d + hodinově 90 d + denně 1 r | 0,48 MB | 5 MB | 23 MB |
+  | **E** | 1 min 2 h + 15 min 24 h + hodinově 7 d + denně 1 r | ~80 kB | 0,9 MB | 3,8 MB |
+
+  **[U] Zvolena varianta E** (2026-11-29). Zobrazení: 1 h po minutě (60 bodů), 24 h po 15 min (96), 7 d po hodině (168), 30 d po dni (30), 1 r po dni (365, body jen pod myší). Každý souhrn drží průměr i špičku (max). Detail se zpětně nedá zjistit: po 24 h jen hodinově, po 7 d jen denně; 30 d má jen 30 bodů (možné rozšíření: hodinové souhrny 30 d, ~2 MB pro 1 host a 10 stacků).
+  - `[A]` Data: místo `metric_samples` (5 min) + `metric_hourly` tabulky po úrovních (1 min, 15 min, hodina, den) se stejnými sloupci průměr/max; souhrn vyšší úrovně se počítá z nižší, když se interval uzavře; mazání podle tabulky výše. Migrace převede stávající hodinová data na hodinová (7 d) a denní (1 r), 5min vzorky do 15min souhrnů za posledních 24 h.
+- `[A]` Zátěž: jednou za minutu paměť a disk hostu a `docker stats` běžících kontejnerů souběžně (dnes po 5 min); agenti posílají totéž. Na Pi s ~10 kontejnery krátká špička jednou za minutu.
+
+### 4. Hosty na Home jako pilulky
+- **[U]** Pilulka = tečka online/offline, jméno, `hub`/`agent`, `RO` (jen když je), funkční/celkem stacků (zelená vše běží, žlutá část); offline host místo počtu „offline · 2 h“. Celá pilulka vybírá host.
+- `[A]` Počty: Home při načtení a každých 30 s načte seznam stacků všech připojených hostů souběžně (`shortcut: N požadavků na hosty, při desítkách hostů přesunout do souhrnu v /api/hosts`); funkční = stav up (degraded se nepočítá). Během načítání „–“.
+- `[A]` Pilulky se ukazují jako dnes jen při 2+ hostech.
+
+### 5. Animace
+- Návrh 11 animací v mockupu (C1–C11): pulz u stacku, který je dole, a kroužek u běžící operace; bliknutí řádku při změně stavu; postupné naskočení seznamu při prvním načtení; plynulé pruhy a čísla; klouzavé podtržení tabů; průběh a fajfka po operaci; toasty a panely; vykreslení čáry grafu; odezva tlačítek a dlaždic; plynulé přeskládání sekcí Overview; plynulé sklopení levého panelu.
+- `[A]` Pravidla: 120–250 ms, `prefers-reduced-motion` vypne vše; běžné obnovení dat nic neanimuje (jen změna stavu); žádná animace v seznamech nad 12 položek kromě bliknutí změny.
+- **[U]** C1–C11 schválené („animace jsou fajn“). Další návrhy C12–C19 (mockup): skeleton se prolne do obsahu; odznak v liště se „ťukne“ při růstu; kopírování potvrdí fajfka; nové řádky živého logu zesvětlí a „↓ N new lines“; host přejde online/offline plynule; přechod mezi stránkami (120 ms); lint/diff v editoru; připojování terminálu. **[U] C12–C19 schválené** (2026-11-29) – implementují se všechny animace C1–C19.
+
+_Body 6–10 přidány 2026-11-29 (druhé kolo, [U] patří do M23, ne do nového milníku)._
+
+### 6. Složky stacků a Tailscale bez zdvojených proměnných
+Dnes se cesta píše dvakrát: `MOORAGE_STACKS_DIR` + volume, `MOORAGE_EXTRA_STACKS_DIRS` + každý mount, `MOORAGE_TAILSCALE_SERVE`/`_SOCKET` + mount soketu. Když uživatel připojí jen `/srv/stacks:/srv/stacks` bez `MOORAGE_STACKS_DIR`, Moorage dál bere `/opt/stacks` a hlásí chybějící volume.
+- **[U] Složky z mountů:** při startu v Dockeru Moorage prohlédne vlastní kontejner (`DetectSelfStack`/`findSelfContainer`). Každý bind mount se stejnou cestou uvnitř i venku je složka stacků, kromě `/data` (DataDir), soketů (docker, tailscaled) a systémových cest (`/`, `/etc`, `/proc`, `/sys`, `/dev`, `/run`, `/var/run`).
+- **[U] Hlavní složka:** `/opt/stacks`, když je připojená. Jinak výchozí složka z UI, jinak jediná nalezená. `MOORAGE_STACKS_DIR` a `MOORAGE_EXTRA_STACKS_DIRS` dál přebíjí detekci.
+- `[A]` Nalezené složky jsou spravované stejně jako `/opt/stacks`, bez `MOORAGE_MANAGE_EXTERNAL`. Důvod: připojení se stejnou cestou je výslovný souhlas uživatele, a ten složku do kontejneru přidal právě jako složku stacků. `MOORAGE_MANAGE_EXTERNAL` dál zamyká jen cizí compose projekty a kontejnery mimo tyto složky, `MOORAGE_READ_ONLY` blokuje vše. Totéž platí pro `MOORAGE_EXTRA_STACKS_DIRS`: dnešní podmínka `ManageExternal()` v `engine/stacks.go` a `external.go` odpadá jen pro výslovné složky. _Uživatel na otázku přímo neodpověděl, potvrdit při schválení._
+- **[U] Výchozí složka:** v UI pro každý host (Settings → General u hubu, Hosts → host u agenta), uloženo na hubu. Dialog New stack, šablony, import a convert ukážou výběr složky jen při 2+ složkách a výchozí předvyplní.
+- `[A]` Jméno stacku musí být jedinečné napříč složkami (Docker pojmenuje projekt podle složky). Kolize = chyba při vytvoření. Stejné jméno ve dvou složkách už teď: Diagnostics varování, platí první.
+- `[A]` Bez Dockeru při startu (odolný start M22): použije se proměnná nebo `/opt/stacks` a detekce se zopakuje, až bude Docker dostupný. Agent detekuje totéž u sebe a posílá seznam složek v `HostLocks`.
+- `[A]` Settings → General: seznam složek se zdrojem (`mount`, `MOORAGE_STACKS_DIR`, `MOORAGE_EXTRA_STACKS_DIRS`). Chyba „wrong volume“ vypíše nalezené mounty a doporučí řádek pro compose.
+- **[U] Tailscale:** připojený tailscaled soket stačí k zapnutí Serve. Cesta se vezme z mountu, `MOORAGE_TAILSCALE_SERVE=false` ho i tak vypne. Dál platí jen z compose, nikdy z webu, a nikdy Funnel.
+- **[U] Zeštíhlit `compose.yaml` a `compose.agent.yaml`:** aktivní zůstane jen to, co se musí vyplnit nebo se často mění (zámky hosta, `PUBLIC_URL`, OIDC jako příklad). Výchozí hodnoty, které už nastavuje Dockerfile nebo kód, budou zakomentované s popisem. `MOORAGE_STACKS_DIR` a Tailscale proměnné zmizí. Existující instalace to neovlivní.
+- Testy: výběr složek z `InspectResponse.Mounts` (stejná/jiná cesta, vyloučené cesty, `/opt/stacks` vs. jediná jiná, přebití proměnnou), jedinečnost jména napříč složkami, Tailscale z mountu.
+
+### 7. Nápověda s AI (stránka Help + rychlé prompty)
+- **[U]** Nová stránka **Help** (ikona `?` v horní navigaci, `#/help`) s okruhy: stack nenastartuje nebo padá, porty a kolize, odkazy na služby a Tailscale, aktualizace a rollback, zálohy a obnova, SSO a přihlášení, agenti a párování, zámky (terminál, exec, read-only), složky stacků a volumes, upozornění a kontroly. Každý okruh má 2–3 řádky vysvětlení, odkaz na příslušnou stránku nebo nastavení a tlačítko **Ask AI** (předvyplní dotaz přes `ask()`, odešle ho uživatel).
+- **[U]** Prázdný chat asistenta nabídne 4–6 rychlých promptů podle stránky (stack, host, Settings), sestavených z `builtinCommands` a vlastních `/` příkazů uživatele, aby nevznikla druhá kopie stejného mechanismu.
+- `[A]` AI vypnutá nebo nenastavená: obsah Help zůstává, tlačítko u admina vede do nastavení asistenta, viewer ho nevidí. Platí stejné podmínky jako u `ProblemsCard` (`chat.info.enabled && configured`).
+- `[A]` Obsah Help je statický ve frontendu, anglicky jako zbytek UI. Bez nového API a zpracovatele. Prompt nikdy neobsahuje hodnoty proměnných, jen jejich jména. Asistent si detail načte vlastními nástroji, jako dnes.
+
+### 8. Diagnostics: vysvětlení od AI
+- `[A]` Každá položka v Settings → General → Diagnostics (i startovní varování) dostane tlačítko **Explain** stejně jako `ProblemsCard`/`ProblemsSummary`: „Explain "<title>" (<id>) in Moorage and give me the exact steps to fix it (compose.yaml lines or the Settings page).“ Je vidět jen se zapnutým asistentem.
+- `[A]` Do promptu jde titulek a ID, ne `detail`: detail může obsahovat cesty nebo URL a asistent si ho přečte sám přes nástroje. Opravu compose provede jen přes stávající Apply & restart s diffem a potvrzením. Systémový prompt asistenta dostane krátký popis ID diagnostik.
+- Mimo rozsah: automatické opravy bez potvrzení.
+
+### 9. Skeleton při načítání
+- `[A]` Místo 8 textů „Loading…“ a jednoho proužku `.skeleton` budou skeletony ve tvaru obsahu: řádky seznamu (stacky, kontroly, historie, audit), dlaždice Home, karty Overview, detail stacku a nastavení. Malé komponenty `SkeletonRows`/`SkeletonCards` v `web/src/lib/` nad stávající třídou `.skeleton`.
+- `[A]` Jen při prvním načtení, ne při obnovení dat (pravidlo z bodu 5). Do obsahu se prolne podle C12. Při `prefers-reduced-motion` bez shimmeru. `aria-busy` na kontejneru.
+
+### 10. Našeptávač příkazů v CLI
+- **[U]** Tab doplňování v shellu přes vestavěné cobra `completion` (bash, zsh, fish, PowerShell). Doplňuje podpříkazy, přepínače a dynamicky z API jména stacků, hostů, ID kontrol a hashe verzí (`ValidArgsFunction`, s krátkým timeoutem, chyba = nic nenabídnout).
+- `[A]` `scripts/install-cli.sh` nainstaluje completion pro nalezený shell. Wrapper přes `docker exec` předává `__complete` bez `-t` (už dnes větev `-i`). Návod v `docs/cli.md`. Položka „Shell completions“ v `ROADMAP.md` se přesouvá sem, multi-profil zůstává v roadmapě.
+- Test: `__complete stacks get ""` vrátí jména stacků z testovacího klienta.
+- `[A]` Odchylka: CLI nemá příkaz `stacks get` (používá `stacks status` a `compose get`), proto test `TestDynamicCompletions` ověřuje `__complete stacks status ""` a `__complete compose get ""`.
+
+### 11. Opravy po nasazení na Pi (2026-11-29)
+- `[A]` Pilulky na Home: Pi servíruje nový bundle (`no-cache`), screenshot ukazoval starou pilulku z 0.1.12 (`hub`/`online`), tj. stránku otevřenou před restartem. Bez změny kódu.
+- `[A]` Datum v CLI historii `0001-01-01`: klient četl `at`, server posílá `time` (verze) a `deletedAt` (smazané stacky). Oprava JSON tagů v `internal/cli/client/types.go` + test dekódování.
+- **[U]** Diff v TUI: Enter v záložce History otevře diff zvýrazněné revize (PgUp/PgDn, Esc zpět), `R` z diffu nabídne rollback s potvrzením. Dřív Enter rovnou nabízel rollback bez náhledu. `[A]` Odchylka: `R` jinde v TUI znamená obnovit, proto jen v zobrazení diffu znamená rollback (obnovení tam zůstává na Ctrl+R).
+- **[U]** `moorage history diff <stack> A [B]` a `history show`: API vracelo jen změny revize, ne obsah, a CLI četlo neexistující `compose`, takže výstup byl prázdný. `VersionDetail` dostane `content` (textové soubory stacku v té revizi). Bez B CLI vypíše změny revize A, s B porovná A s B, `live` porovná s aktuálními soubory. `[A]` Bez nového endpointu ani změny rozhraní hostů: agent pole posílá sám, starší agent ho nemá a CLI pak řekne „agent too old“. Viewer tím nevidí nic nového (`.env` už dostává v detailu stacku).
+- **[U]** Záložka Checks v TUI ukazuje jen kontroly navázané na vybraný stack a host, s hlavičkou a prázdným stavem s vysvětlením (dřív všechny kontroly všech hostů bez kontextu).
+
+### Mimo rozsah
+- Úprava compose uživatele bez potvrzení; souhrn stacků všech hostů na serveru (viz shortcut výše).
+- Automatické opravy diagnostik bez potvrzení; příkazový řádek s našeptávačem uvnitř `moorage cli` (TUI).

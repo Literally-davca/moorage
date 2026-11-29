@@ -21,7 +21,20 @@
   let pToken = $state('');
   let pInsecure = $state(false);
   let pHost = $state('');
+  let pDir = $state('');
   let pLoading = $state(false);
+
+  const pHostEntry = $derived(writableHosts.find((h) => h.id === pHost));
+  const pStacksDirs = $derived(pHostEntry?.stacksDirs ?? []);
+  $effect(() => {
+    if (pStacksDirs.length >= 2) {
+      if (!pStacksDirs.some((d) => d.path === pDir)) {
+        pDir = pHostEntry?.defaultStacksDir ?? pHostEntry?.stacksDir ?? pStacksDirs[0].path;
+      }
+    } else {
+      pDir = '';
+    }
+  });
   let pApplying = $state(false);
   let pErr = $state('');
   let pStacks = $state<PortainerStackPreview[] | null>(null);
@@ -68,7 +81,7 @@
     pErr = '';
     pApplying = true;
     try {
-      const r = await api.portainerApply(conn(), [...pSel.entries()].map(([id, name]) => ({ id, name: name.trim() })));
+      const r = await api.portainerApply(conn(), [...pSel.entries()].map(([id, name]) => ({ id, name: name.trim() })), pStacksDirs.length >= 2 ? pDir : undefined);
       pResults = r.results;
       if (r.error) pErr = r.error;
       if (r.created > 0) {
@@ -189,12 +202,23 @@
           onchange={(v) => (pHost = v)}
         />
       </div>
+      {#if pStacksDirs.length >= 2}
+        <div class="field-wrap">
+          <span>Stacks folder</span>
+          <Select
+            label="Stacks folder"
+            value={pDir}
+            items={pStacksDirs.map((d) => ({ value: d.path, label: d.path }))}
+            onchange={(v) => (pDir = v)}
+          />
+        </div>
+      {/if}
       <label class="check-row">
         <input type="checkbox" bind:checked={pInsecure} />
         <span>Accept a self-signed certificate (Portainer's default on port 9443)</span>
       </label>
       <div class="actions">
-        <button type="submit" class="btn" disabled={pLoading || !pHost}><Icon name="search" /> {pLoading ? 'Loading…' : 'Load stacks'}</button>
+        <button type="submit" class="btn" disabled={pLoading || !pHost}><Icon name="search" /> {pLoading ? 'Fetching…' : 'Load stacks'}</button>
         <span class="hint">Create the token in Portainer under My account → Access tokens. An admin's token sees every stack.</span>
       </div>
     </form>

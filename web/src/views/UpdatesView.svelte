@@ -12,6 +12,7 @@
   } from '../lib/api';
   import { isAdmin, stackLabel } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Select from '../lib/Select.svelte';
   import MultiSelect from '../lib/MultiSelect.svelte';
 
@@ -290,7 +291,7 @@
   {/if}
 
   {#if stacks === null}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:50%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={5} /></section>
   {:else if stacks.length === 0}
     <section class="card card-pad">
       <p class="section-title">No stacks found</p>

@@ -507,13 +507,18 @@ func (e *Engine) SyncAllHistory() {
 	if e.hist == nil {
 		return
 	}
-	entries, err := os.ReadDir(e.cfg.StacksDir)
-	if err != nil {
-		return
-	}
-	for _, ent := range entries {
-		if ent.IsDir() && nameRe.MatchString(ent.Name()) && composeFile(filepath.Join(e.cfg.StacksDir, ent.Name())) != "" {
-			e.syncExternal(ent.Name())
+	seen := map[string]bool{}
+	for _, root := range e.ManagedStacksDirs() {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, ent := range entries {
+			n := ent.Name()
+			if ent.IsDir() && nameRe.MatchString(n) && !seen[n] && composeFile(filepath.Join(root, n)) != "" {
+				seen[n] = true
+				e.syncExternal(n)
+			}
 		}
 	}
 }
@@ -569,6 +574,8 @@ type DiffLine struct {
 type VersionDetail struct {
 	Version
 	Diff []FileDiff `json:"diff"`
+	// Content holds the stack's text files at this version, so the CLI can compare any two versions.
+	Content map[string]string `json:"content,omitempty"`
 }
 
 // StackVersion returns one version of a stack with its diff.
@@ -583,7 +590,12 @@ func (e *Engine) StackVersion(name, hash string) (VersionDetail, error) {
 	if err != nil {
 		return VersionDetail{}, err
 	}
-	d := VersionDetail{Version: v, Diff: []FileDiff{}}
+	d := VersionDetail{Version: v, Diff: []FileDiff{}, Content: map[string]string{}}
+	for f, b := range after {
+		if bytes.IndexByte(b, 0) < 0 {
+			d.Content[f] = string(b)
+		}
+	}
 	for _, f := range v.Files {
 		a, inA := before[f]
 		b, inB := after[f]
@@ -757,6 +769,25 @@ func UnifiedDiff(a, b string, ctx int) string {
 		fmt.Fprintf(&out, "@@ line %d @@\n", max(h.NewStart, 1))
 		for _, l := range h.Lines {
 			out.WriteString(l.Op + " " + l.Text + "\n")
+		}
+	}
+	return out.String()
+}
+
+// FormatFileDiffs renders a version's diff as unified text, one "--- name (status)" block per file.
+func FormatFileDiffs(diffs []FileDiff) string {
+	var out strings.Builder
+	for _, d := range diffs {
+		fmt.Fprintf(&out, "--- %s (%s)\n", d.Name, d.Status)
+		if d.Binary {
+			out.WriteString("  (binary file)\n")
+			continue
+		}
+		for _, h := range d.Hunks {
+			fmt.Fprintf(&out, "@@ line %d @@\n", max(h.NewStart, 1))
+			for _, l := range h.Lines {
+				out.WriteString(l.Op + " " + l.Text + "\n")
+			}
 		}
 	}
 	return out.String()

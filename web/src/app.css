@@ -320,6 +320,18 @@ select.field {
 }
 .dot.down {
   background: var(--adrift);
+  animation: down-pulse 1.8s ease-out infinite;
+}
+@keyframes down-pulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(242, 85, 90, 0.5);
+  }
+  70% {
+    box-shadow: 0 0 0 5px rgba(242, 85, 90, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(242, 85, 90, 0);
+  }
 }
 .dot.maintenance {
   background: var(--signal);
@@ -399,9 +411,29 @@ select.field {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+.inline-skel {
+  display: inline-block;
+  height: 12px;
+  vertical-align: middle;
+}
 .skeleton {
+  position: relative;
+  overflow: hidden;
   background: var(--rope-strong);
   border-radius: var(--r-sm);
+}
+.skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent 0%, var(--rope-stronger) 50%, transparent 100%);
+  animation: skel-shimmer 1.4s ease-in-out infinite;
+}
+@keyframes skel-shimmer {
+  100% {
+    transform: translateX(100%);
+  }
 }
 
 dialog {
@@ -417,12 +449,87 @@ dialog::backdrop {
   background: rgba(5, 10, 12, 0.6);
 }
 dialog[open] {
-  animation: pop 200ms var(--ease-out);
+  animation: pop 180ms var(--ease-out);
 }
 @keyframes pop {
   from {
     opacity: 0;
     transform: scale(0.96);
+  }
+}
+
+/* M23 (item 5, C2/C3/C7/C12/C13/C14/C17): 120-250 ms micro-animations */
+.fade-content,
+.route-enter {
+  animation: m23-fade 120ms var(--ease-out);
+}
+@keyframes m23-fade {
+  from {
+    opacity: 0;
+  }
+}
+.stagger-item {
+  animation: m23-stagger 200ms var(--ease-out) backwards;
+  animation-delay: var(--stagger-d, 0ms);
+}
+@keyframes m23-stagger {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.row-flash {
+  animation: m23-flash 240ms var(--ease-out);
+}
+@keyframes m23-flash {
+  from {
+    background-color: var(--buoy-wash);
+  }
+}
+.toast-enter {
+  animation: m23-toast 180ms var(--ease-out);
+}
+@keyframes m23-toast {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+}
+.panel-enter {
+  animation: m23-panel 180ms var(--ease-out);
+}
+@keyframes m23-panel {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+.badge-bump {
+  animation: m23-bump 220ms var(--ease-out);
+}
+@keyframes m23-bump {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.copy-pop .icon {
+  animation: m23-copy 180ms var(--ease-out);
+}
+@keyframes m23-copy {
+  0% {
+    transform: scale(0.75);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
   }
 }
 

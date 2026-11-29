@@ -56,9 +56,10 @@ func newChecksCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "get <id>",
-			Short: "Show details of one check",
-			Args:  cobra.ExactArgs(1),
+			Use:               "get <id>",
+			Short:             "Show details of one check",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeChecks(opts),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				c, _, err := opts.connect(ctx)
@@ -81,9 +82,10 @@ func newChecksCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "test <id>",
-			Short: "Run a saved check on demand",
-			Args:  cobra.ExactArgs(1),
+			Use:               "test <id>",
+			Short:             "Run a saved check on demand",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeChecks(opts),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				c, _, err := opts.connect(ctx)
@@ -107,10 +109,11 @@ func newChecksCmd(opts *rootOpts) *cobra.Command {
 		newCheckToggleCmd(opts, "pause", false),
 		newCheckToggleCmd(opts, "resume", true),
 		&cobra.Command{
-			Use:     "delete <id>",
-			Aliases: []string{"rm"},
-			Short:   "Delete a check",
-			Args:    cobra.ExactArgs(1),
+			Use:               "delete <id>",
+			Aliases:           []string{"rm"},
+			Short:             "Delete a check",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeChecks(opts),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				id, err := strconv.ParseInt(args[0], 10, 64)
 				if err != nil || id <= 0 {
@@ -139,9 +142,10 @@ func newChecksCmd(opts *rootOpts) *cobra.Command {
 
 func newCheckToggleCmd(opts *rootOpts, verb string, enable bool) *cobra.Command {
 	return &cobra.Command{
-		Use:   verb + " <id>",
-		Short: fmt.Sprintf("%s a monitoring check", verb),
-		Args:  cobra.ExactArgs(1),
+		Use:               verb + " <id>",
+		Short:             fmt.Sprintf("%s a monitoring check", verb),
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeChecks(opts),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := strconv.ParseInt(args[0], 10, 64)
 			if err != nil || id <= 0 {
@@ -202,10 +206,11 @@ func newMaintenanceCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:     "delete <id>",
-			Aliases: []string{"rm"},
-			Short:   "Delete a maintenance window",
-			Args:    cobra.ExactArgs(1),
+			Use:               "delete <id>",
+			Aliases:           []string{"rm"},
+			Short:             "Delete a maintenance window",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeMaintenance(opts),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				c, _, err := opts.connect(ctx)
@@ -271,6 +276,7 @@ func newMaintenanceCmd(opts *rootOpts) *cobra.Command {
 	createCmd.Flags().StringVar(&durStr, "duration", "1h", "window duration (e.g. 30m, 2h)")
 	createCmd.Flags().BoolVar(&all, "all", false, "cover everything")
 	createCmd.Flags().StringArrayVar(&stacks, "stack", nil, "stack name to cover (repeatable)")
+	_ = createCmd.RegisterFlagCompletionFunc("stack", completeStacksFlag(opts))
 	root.AddCommand(createCmd)
 
 	return root

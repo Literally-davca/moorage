@@ -84,15 +84,15 @@ func displayName(stack string) string {
 	return stack
 }
 
-// SeedMetrics fills 7 days of resource history (M21I) so the charts aren't empty; only
-// when there is none yet.
+// SeedMetrics fills 30 days of tiered resource history (M23 Variant E) so charts aren't
+// empty in any range; only when there is none yet.
 func SeedMetrics(ctx context.Context, st *store.Store, hostID string) error {
-	if m, _, _ := st.StackMemoryMax(ctx, hostID, stacks[0].name, time.Now().Add(-8*24*time.Hour)); m > 0 {
+	if m, _, _ := st.StackMemoryMax(ctx, hostID, stacks[0].name, time.Now().Add(-31*24*time.Hour)); m > 0 {
 		return nil
 	}
-	now := time.Now().Truncate(5 * time.Minute)
+	now := time.Now().UTC().Truncate(time.Minute)
 	var out []store.MetricSample
-	for t := now.Add(-7 * 24 * time.Hour); !t.After(now); t = t.Add(5 * time.Minute) {
+	appendAt := func(t time.Time) {
 		day := math.Sin(float64(t.Hour()) / 24 * 2 * math.Pi) // busier in the afternoon
 		out = append(out, store.MetricSample{HostID: hostID, TS: t, MemPct: 52 + 8*day, DiskPct: 71})
 		for i, s := range stacks {
@@ -106,5 +106,20 @@ func SeedMetrics(ctx context.Context, st *store.Store, hostID string) error {
 			out = append(out, store.MetricSample{HostID: hostID, Stack: s.name, TS: t, CPU: cpu * wave, Mem: int64(float64(mem) * wave)})
 		}
 	}
-	return st.SaveMetricSamples(ctx, out)
+	for t := now.Add(-30 * 24 * time.Hour); t.Before(now.Add(-7 * 24 * time.Hour)); t = t.Add(24 * time.Hour) {
+		appendAt(t)
+	}
+	for t := now.Add(-7 * 24 * time.Hour); t.Before(now.Add(-24 * time.Hour)); t = t.Add(time.Hour) {
+		appendAt(t)
+	}
+	for t := now.Add(-24 * time.Hour); t.Before(now.Add(-2 * time.Hour)); t = t.Add(15 * time.Minute) {
+		appendAt(t)
+	}
+	for t := now.Add(-2 * time.Hour); !t.After(now); t = t.Add(time.Minute) {
+		appendAt(t)
+	}
+	if err := st.SaveMetricSamples(ctx, out); err != nil {
+		return err
+	}
+	return st.RollupMetrics(ctx, now)
 }

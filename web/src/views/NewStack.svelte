@@ -1,7 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api, type DeletedStack, type ImageLookup, type ImageCandidate, type LintIssue, type LintResult } from '../lib/api';
-  import { app, link, userPrefs } from '../lib/state.svelte';
+  import { app, currentHost, link, userPrefs } from '../lib/state.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import ComposeEditor from '../lib/ComposeEditor.svelte';
   import EnvEditor from '../lib/EnvEditor.svelte';
@@ -18,10 +18,23 @@
 `;
 
   let name = $state('');
+  let stackDir = $state('');
   let compose = $state(starter);
   let env = $state('');
   let error = $state('');
   let busy = $state(false);
+
+  const curHost = $derived(currentHost());
+  const stacksDirs = $derived(curHost?.stacksDirs ?? []);
+  $effect(() => {
+    if (stacksDirs.length >= 2) {
+      if (!stacksDirs.some((d) => d.path === stackDir)) {
+        stackDir = curHost?.defaultStacksDir ?? curHost?.stacksDir ?? stacksDirs[0].path;
+      }
+    } else {
+      stackDir = '';
+    }
+  });
   let validation = $state('');
   let issues = $state<LintIssue[]>([]);
   let envConflicts = $state<LintResult | null>(null);
@@ -133,7 +146,7 @@
         return;
       }
       envConflicts = null;
-      const created = await api.create(name, compose, env, undefined, trying ? { hours: trialHours } : undefined);
+      const created = await api.create(name, compose, env, undefined, trying ? { hours: trialHours } : undefined, stacksDirs.length >= 2 ? stackDir : undefined);
       app.generatedNote = [created?.generatedNote, created?.trialError ? `The trial stack couldn't start: ${created.trialError}` : '']
         .filter(Boolean)
         .join(' ');
@@ -281,6 +294,18 @@
       Folder and compose project name: lowercase letters, digits, dash or underscore.
     </p>
   </div>
+
+  {#if stacksDirs.length >= 2}
+    <div class="name">
+      <span class="label">Stacks folder</span>
+      <Select
+        label="Stacks folder"
+        value={stackDir}
+        items={stacksDirs.map((d) => ({ value: d.path, label: d.path }))}
+        onchange={(v) => (stackDir = v)}
+      />
+    </div>
+  {/if}
 
   <div>
     <ComposeEditor bind:value={compose} bind:env name={nameOk ? name : ''} {issues} title="compose.yaml" />

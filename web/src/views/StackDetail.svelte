@@ -18,7 +18,9 @@
     type Stat,
   } from '../lib/api';
   import { app, canEdit, currentHost, go, isAdmin, userPrefs } from '../lib/state.svelte';
+  import { lockTooltip } from '../lib/locks';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import AltUrls from '../lib/AltUrls.svelte';
   import ComposeEditor from '../lib/ComposeEditor.svelte';
   import EnvEditor from '../lib/EnvEditor.svelte';
@@ -47,6 +49,23 @@
   let stack = $state<Stack | null>(null);
   let loadError = $state('');
   let autoRollbacks = $state<AutoRollback[]>([]);
+  // C5: sliding active tab underline
+  let tablistEl = $state<HTMLDivElement | null>(null);
+  let tabBar = $state<{ left: number; top: number; width: number; show: boolean }>({ left: 0, top: 0, width: 0, show: false });
+  function syncTabBar() {
+    if (!tablistEl) return;
+    const el = tablistEl.querySelector<HTMLElement>('.tab[aria-selected="true"]');
+    if (!el) {
+      tabBar = { left: 0, top: 0, width: 0, show: false };
+      return;
+    }
+    tabBar = { left: el.offsetLeft, top: el.offsetTop + el.offsetHeight - 2, width: el.offsetWidth, show: true };
+  }
+  $effect(() => {
+    void tab;
+    void stack?.name;
+    queueMicrotask(syncTabBar);
+  });
 
   $effect(() => {
     const h = app.host;
@@ -180,9 +199,13 @@
   const editable = $derived(!!stack?.managed && canEdit());
   const canTerminal = $derived(isAdmin() && !!currentHost()?.terminal && !currentHost()?.readOnly);
   const terminalHint = $derived(
-    currentHost()?.readOnly
-      ? 'Host is read-only (MOORAGE_READ_ONLY=true)'
-      : 'Set MOORAGE_TERMINAL=true on this host to enable container terminal',
+    lockTooltip(
+      'terminal',
+      'MOORAGE_TERMINAL',
+      !!currentHost()?.terminal && !currentHost()?.readOnly,
+      currentHost()?.locks?.reasons,
+      currentHost()?.readOnly,
+    ),
   );
   const exitInfo = $derived.by(() => {
     const failed = stack?.containers.find((c) => c.exitCode !== undefined && c.exitCode !== 0);
@@ -587,12 +610,29 @@
     <p class="error-text" style="margin-top:8px">{loadError}</p>
   </section>
 {:else if !stack}
-  <section class="card card-pad" aria-busy="true">
-    <div class="skeleton" style="height:22px;width:220px"></div>
-    <div class="skeleton" style="height:12px;width:140px;margin-top:12px"></div>
-  </section>
+  <div class="stackview" aria-busy="true" aria-label="Loading stack">
+    <section class="card card-pad" style="display:grid;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <div style="display:grid;gap:8px;flex:1">
+          <span class="skeleton" style="height:22px;width:210px"></span>
+          <span class="skeleton" style="height:12px;width:140px"></span>
+        </div>
+        <div style="display:flex;gap:8px">
+          <span class="skeleton" style="height:30px;width:76px;border-radius:var(--r-md)"></span>
+          <span class="skeleton" style="height:30px;width:76px;border-radius:var(--r-md)"></span>
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;border-top:1px solid var(--rope);padding-top:10px">
+        <span class="skeleton" style="height:26px;width:82px;border-radius:var(--r-md)"></span>
+        <span class="skeleton" style="height:26px;width:82px;border-radius:var(--r-md)"></span>
+        <span class="skeleton" style="height:26px;width:64px;border-radius:var(--r-md)"></span>
+        <span class="skeleton" style="height:26px;width:84px;border-radius:var(--r-md)"></span>
+      </div>
+    </section>
+    <section class="card card-pad"><SkeletonRows rows={4} /></section>
+  </div>
 {:else}
-  <div class="stackview">
+  <div class="stackview fade-content">
     {#if autoRollbacks.length > 0}
       <section class="card card-pad" style="box-shadow:inset 3px 0 0 var(--signal)" role="alert">
         {#each autoRollbacks as rb (rb.id)}
@@ -866,7 +906,10 @@
         </div>
       {/if}
 
-      <div class="tabs" role="tablist">
+      <div class="tabs" role="tablist" bind:this={tablistEl}>
+        {#if tabBar.show}
+          <span class="tab-underline" aria-hidden="true" style="transform:translate({tabBar.left}px,{tabBar.top}px);width:{tabBar.width}px"></span>
+        {/if}
         <button class="tab" role="tab" aria-selected={tab === 'overview'} onclick={() => (tab = 'overview')}>Overview</button>
         {#if stack.managed || isCoolify}
           <button class="tab" role="tab" aria-selected={tab === 'history'} onclick={() => { editingOverview = false; tab = 'history'; }}>Logbook</button>
@@ -1240,12 +1283,23 @@
     max-width: 70ch;
   }
   .tabs {
+    position: relative;
     margin-top: 18px;
     margin-left: -4px;
     display: flex;
     align-items: center;
     flex-wrap: wrap;
     gap: 2px;
+  }
+  .tab-underline {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 2px;
+    border-radius: 2px;
+    background: var(--buoy);
+    pointer-events: none;
+    transition: transform 180ms var(--ease-out), width 180ms var(--ease-out);
   }
   .tab-right {
     margin-left: auto;

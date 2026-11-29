@@ -63,9 +63,10 @@ func newStacksCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "status <name>",
-			Short: "Show stack containers, ports, URLs, and Coolify metadata",
-			Args:  cobra.ExactArgs(1),
+			Use:               "status <name>",
+			Short:             "Show stack containers, ports, URLs, and Coolify metadata",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeStacks(opts, 1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				c, hostID, err := opts.connect(ctx)
@@ -117,10 +118,11 @@ func newStacksCmd(opts *rootOpts) *cobra.Command {
 
 	// Delete stack
 	root.AddCommand(&cobra.Command{
-		Use:     "delete <name>",
-		Aliases: []string{"rm"},
-		Short:   "Delete a managed stack from host",
-		Args:    cobra.ExactArgs(1),
+		Use:               "delete <name>",
+		Aliases:           []string{"rm"},
+		Short:             "Delete a managed stack from host",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ok, err := opts.confirm(cmd, fmt.Sprintf("Delete stack %q?", args[0]))
 			if err != nil || !ok {
@@ -146,9 +148,10 @@ func newStacksCmd(opts *rootOpts) *cobra.Command {
 	var follow bool
 	var since, container string
 	logsCmd := &cobra.Command{
-		Use:   "logs [stack]",
-		Short: "Print or follow container logs for a stack or entire host",
-		Args:  cobra.MaximumNArgs(1),
+		Use:               "logs [stack]",
+		Short:             "Print or follow container logs for a stack or entire host",
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			stackName := ""
 			if len(args) > 0 {
@@ -220,9 +223,10 @@ func newStacksCmd(opts *rootOpts) *cobra.Command {
 
 	// Stats
 	root.AddCommand(&cobra.Command{
-		Use:   "stats <stack>",
-		Short: "Show container CPU, memory, network and block I/O stats",
-		Args:  cobra.ExactArgs(1),
+		Use:               "stats <stack>",
+		Short:             "Show container CPU and memory stats",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, hostID, err := opts.connect(ctx)
@@ -236,15 +240,39 @@ func newStacksCmd(opts *rootOpts) *cobra.Command {
 			if opts.jsonOut {
 				return printJSON(cmd.OutOrStdout(), stats)
 			}
-			tw := newTab(cmd.OutOrStdout())
-			fmt.Fprintln(tw, "CONTAINER\tCPU %\tMEM\tMEM %\tNET RX/TX")
-			for _, st := range stats {
-				name := st.Service
-				if name == "" {
-					name = st.Name
+			names := map[string]string{}
+			var det client.Stack
+			if err := c.Get(ctx, "/api/hosts/"+url.PathEscape(hostID)+"/stacks/"+url.PathEscape(args[0]), &det); err == nil {
+				for _, ct := range det.Containers {
+					lbl := ct.Service
+					if lbl == "" {
+						lbl = ct.Name
+					}
+					names[ct.ID] = lbl
 				}
-				fmt.Fprintf(tw, "%s\t%.1f%%\t%.1f MiB\t%.1f%%\t%d / %d B\n",
-					name, st.CPUPercent, float64(st.MemUsage)/(1024*1024), st.MemPercent, st.NetRx, st.NetTx)
+			}
+			tw := newTab(cmd.OutOrStdout())
+			fmt.Fprintln(tw, "CONTAINER\tCPU %\tMEM\tMEM %")
+			for _, st := range stats {
+				name := names[st.ID]
+				if name == "" {
+					name = st.ID
+					if len(name) > 12 {
+						name = name[:12]
+					}
+				}
+				cpuStr := fmt.Sprintf("%.1f%%", st.CPU)
+				if st.CPUNote != "" {
+					cpuStr = "–"
+				}
+				memStr := fmt.Sprintf("%.1f MiB", float64(st.MemUsed)/(1024*1024))
+				memPct := "–"
+				if st.MemNote != "" {
+					memStr = "–"
+				} else if st.MemLimit > 0 {
+					memPct = fmt.Sprintf("%.1f%%", float64(st.MemUsed)*100/float64(st.MemLimit))
+				}
+				fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", name, cpuStr, memStr, memPct)
 			}
 			return tw.Flush()
 		},
@@ -257,9 +285,10 @@ func newStackActionCmd(opts *rootOpts, action, short string, hasStrategy bool, c
 	var noWait bool
 	var strategy string
 	cmd := &cobra.Command{
-		Use:   action + " <name>",
-		Short: short,
-		Args:  cobra.ExactArgs(1),
+		Use:               action + " <name>",
+		Short:             short,
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			for _, ca := range confirmActions {
 				if ca == action {
@@ -299,6 +328,9 @@ func newStackActionCmd(opts *rootOpts, action, short string, hasStrategy bool, c
 	}
 	if hasStrategy {
 		cmd.Flags().StringVar(&strategy, "strategy", "", "deploy strategy: standard or rolling")
+		_ = cmd.RegisterFlagCompletionFunc("strategy", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+			return []string{"standard\treplace containers", "rolling\tstart replacement before stopping old"}, cobra.ShellCompDirectiveNoFileComp
+		})
 	}
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "do not wait for operation stream to finish")
 	return cmd

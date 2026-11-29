@@ -3,6 +3,9 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
+
+	"moorage/internal/engine"
 )
 
 // Render draws the full Moorage TUI frame for the given terminal dimensions.
@@ -78,7 +81,7 @@ func renderHeader(m *Model, width int) string {
 		left += "  [working…]"
 	}
 	right := m.Transport + " "
-	gap := width - len([]rune(left)) - len([]rune(right))
+	gap := width - visibleWidth(left) - visibleWidth(right)
 	if gap < 1 {
 		gap = 1
 	}
@@ -115,9 +118,9 @@ func boxFrame(title string, active bool, inner []string, width, height int) []st
 		innerW = 4
 	}
 	t := " " + title + " "
-	fillLen := innerW - len([]rune(t)) - 1
+	fillLen := innerW - visibleWidth(t) - 1
 	if fillLen < 0 {
-		t = padRight(t, innerW)
+		t = padRight(t, max(1, innerW-1))
 		fillLen = 0
 	}
 	lines := make([]string, 0, height)
@@ -150,14 +153,21 @@ func renderStacksBox(m *Model, width, height int) []string {
 	for i := start; i < len(list) && len(rows) < maxRows; i++ {
 		st := list[i]
 		selected := i == m.Selected
-		glyph := statusColor(st.Status) + statusGlyph(st.Status) + ansiReset
+		glyphChar := statusGlyph(st.Status)
 		name := m.StackLabel(st)
 		cnt := fmt.Sprintf("%d/%d", st.Running, st.Total)
-		lineText := fmt.Sprintf("%s %-*s %s", glyph, max(8, innerW-len(cnt)-5), padRight(name, max(8, innerW-len(cnt)-5)), fgMist+cnt+ansiReset)
+		// Layout: 2-char prefix ("▸ " or "  ") + glyph (1) + " " (1) + nameW + " " (1) + cnt
+		nameW := innerW - visibleWidth(cnt) - 5
+		if nameW < 1 {
+			nameW = 1
+		}
 		if selected {
-			rows = append(rows, bgSel+fgFoam+ansiBold+"▸ "+padRight(name, max(8, innerW-len(cnt)-5))+" "+cnt+ansiReset)
+			glyph := statusColor(st.Status) + glyphChar + fgFoam + ansiBold
+			line := fmt.Sprintf("%s▸ %s%s %s %s%s", bgSel+fgFoam+ansiBold, glyph, "", padRight(name, nameW), cnt, ansiReset)
+			rows = append(rows, bgSel+padRight(line, innerW)+ansiReset)
 		} else {
-			rows = append(rows, "  "+lineText)
+			glyph := statusColor(st.Status) + glyphChar + ansiReset
+			rows = append(rows, fmt.Sprintf("  %s %s %s%s%s", glyph, padRight(name, nameW), fgMist, cnt, ansiReset))
 		}
 	}
 	if len(rows) == 0 {
@@ -250,16 +260,24 @@ func renderContainersTab(m *Model) []string {
 			svc = c.Name
 		}
 		cpuStr, memStr := "-", "-"
-		if st, ok := m.Stats[c.Name]; ok {
-			cpuStr = fmt.Sprintf("%.1f%%", st.CPUPercent)
-			memStr = fmt.Sprintf("%.0f MiB", float64(st.MemUsage)/(1024*1024))
+		if st, ok := m.Stats[c.ID]; ok {
+			if st.CPUNote != "" {
+				cpuStr = "-"
+			} else {
+				cpuStr = fmt.Sprintf("%.1f%%", st.CPU)
+			}
+			if st.MemNote != "" {
+				memStr = "-"
+			} else {
+				memStr = fmt.Sprintf("%.0f MiB", float64(st.MemUsed)/(1024*1024))
+			}
 		}
 		stateTxt := c.State
-		if c.Health != "" {
+		if c.Health != "" && c.Health != "none" {
 			stateTxt += "(" + c.Health + ")"
 		}
-		out = append(out, fmt.Sprintf("%s%-18s %-12s%s %-10s %-10s %s",
-			statusColor(c.State), padRight(svc, 18), padRight(stateTxt, 12), ansiReset, cpuStr, memStr, fgMist+c.Image+ansiReset))
+		out = append(out, fmt.Sprintf("%s%s %s%s %s %s %s",
+			statusColor(c.State), padRight(svc, 18), padRight(stateTxt, 12), ansiReset, padRight(cpuStr, 10), padRight(memStr, 10), fgMist+c.Image+ansiReset))
 	}
 	if len(m.Detail.URLs) > 0 {
 		out = append(out, "", fgBuoy+"URLs: "+strings.Join(m.Detail.URLs, ", ")+ansiReset)
@@ -296,13 +314,16 @@ func renderHistoryTab(m *Model) []string {
 	if len(m.Versions) == 0 {
 		return []string{fgHaze + "No recorded versions yet." + ansiReset}
 	}
-	out := []string{fgMist + "Press Enter to rollback & deploy the highlighted revision:" + ansiReset}
+	if m.HistDiffOpen {
+		return renderVersionDiff(m)
+	}
+	out := []string{fgMist + "Enter: show what the highlighted revision changed" + ansiReset}
 	for i, v := range m.Versions {
 		short := v.Short
 		if short == "" && len(v.Hash) >= 7 {
 			short = v.Hash[:7]
 		}
-		line := fmt.Sprintf("%-8s %-19s %-12s %s", short, v.At.Local().Format("2006-01-02 15:04"), padRight(v.Author, 12), v.Message)
+		line := fmt.Sprintf("%s %s %s %s", padRight(short, 8), padRight(v.At.Local().Format("2006-01-02 15:04"), 19), padRight(v.Author, 12), v.Message)
 		if i == m.HistSel {
 			out = append(out, bgSel+fgFoam+ansiBold+"▸ "+line+ansiReset)
 		} else {
@@ -313,20 +334,70 @@ func renderHistoryTab(m *Model) []string {
 }
 
 func renderChecksTab(m *Model) []string {
-	if len(m.Checks) == 0 {
-		return []string{fgHaze + "No monitoring checks configured." + ansiReset}
+	checks := m.StackChecks()
+	if len(checks) == 0 {
+		return []string{
+			fgHaze + "No checks watch this stack." + ansiReset,
+			"",
+			fgMist + "A check tests a URL, port or container every few seconds and alerts you" + ansiReset,
+			fgMist + "when it fails. Add one in the web UI: Checks → New check, pick this stack." + ansiReset,
+		}
 	}
-	out := []string{fgMist + "Press Space to pause/resume the highlighted check:" + ansiReset}
-	for i, c := range m.Checks {
+	out := []string{
+		fgMist + "Checks of this stack · Space: pause/resume the highlighted one" + ansiReset,
+		fgHaze + "  " + padRight("STATUS", 10) + " " + padRight("NAME", 24) + " " + padRight("LAST", 18) + " TARGET" + ansiReset,
+	}
+	for i, c := range checks {
 		st := c.State.Status
 		if !c.Enabled {
 			st = "paused"
 		}
-		line := fmt.Sprintf("%s%-10s%s %-24s %s", statusColor(st), padRight(st, 10), ansiReset, padRight(c.Name, 24), fgMist+c.Target+ansiReset)
+		last := "–"
+		if l := c.State.Last; l != nil {
+			last = fmt.Sprintf("%d ms", l.LatencyMs)
+			if t, err := time.Parse(time.RFC3339, l.At); err == nil {
+				last = t.Local().Format("15:04:05") + " · " + last
+			}
+		}
+		line := fmt.Sprintf("%s%s%s %s %s %s", statusColor(st), padRight(st, 10), ansiReset, padRight(c.Name, 24), padRight(last, 18), fgMist+c.Target+ansiReset)
 		if i == m.CheckSel {
 			out = append(out, bgSel+fgFoam+ansiBold+"▸ "+line+ansiReset)
 		} else {
 			out = append(out, "  "+line)
+		}
+	}
+	return out
+}
+
+// renderVersionDiff shows what the highlighted revision changed, coloured like git.
+func renderVersionDiff(m *Model) []string {
+	v := m.Versions[min(m.HistSel, len(m.Versions)-1)]
+	short := v.Short
+	if short == "" && len(v.Hash) >= 7 {
+		short = v.Hash[:7]
+	}
+	out := []string{
+		fgFoam + ansiBold + short + ansiReset + " " + v.At.Local().Format("2006-01-02 15:04") + " · " + v.Author + " · " + v.Message,
+		fgMist + "Esc: back · R: rollback & deploy this revision · PgUp/PgDn: scroll" + ansiReset,
+		"",
+	}
+	if m.HistDiff == nil {
+		return append(out, fgHaze+"Loading diff…"+ansiReset)
+	}
+	text := strings.TrimRight(engine.FormatFileDiffs(m.HistDiff.Diff), "\n")
+	if text == "" {
+		return append(out, fgHaze+"This revision changed no files."+ansiReset)
+	}
+	for _, l := range strings.Split(text, "\n") {
+		switch {
+		case strings.HasPrefix(l, "--- "), strings.HasPrefix(l, "@@"):
+			out = append(out, fgBuoy+l+ansiReset)
+		case strings.HasPrefix(l, "+"):
+			out = append(out, fgGreen+l+ansiReset)
+		case strings.HasPrefix(l, "-"):
+			out = append(out, fgRed+l+ansiReset)
+		default:
+			out = append(out, l)
 		}
 	}
 	return out
@@ -345,8 +416,10 @@ func renderHelpOverlay(width, height int) []string {
 		fgFoam + ansiBold + "Actions" + ansiReset,
 		"  u / d / r / s    Deploy (up) / Down / Restart / Stop stack (with confirmation)",
 		"  p / U            Pull images / Update images & recreate",
-		"  Enter (History)  Rollback stack to selected revision",
-		"  Space (Checks)   Pause or resume selected monitoring check",
+		"  Enter (History)  Show what the selected revision changed",
+		"  R (in the diff)  Rollback & deploy that revision (asks first)",
+		"  Esc              Close the diff",
+		"  Space (Checks)   Pause or resume the selected check of this stack",
 		"  R / Ctrl+R       Refresh now",
 		"  q / Esc          Close overlay or quit Moorage CLI",
 	}

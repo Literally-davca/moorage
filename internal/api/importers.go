@@ -30,6 +30,7 @@ type portainerReq struct {
 	Token    string `json:"token"`
 	Insecure bool   `json:"insecure"`
 	HostID   string `json:"hostId"`
+	Dir      string `json:"dir"`
 	Stacks   []struct {
 		ID   int    `json:"id"`
 		Name string `json:"name"`
@@ -230,7 +231,10 @@ func (s *Server) portainerApply(w http.ResponseWriter, r *http.Request) {
 		if ep := endpoints[st.EndpointID]; ep != "" {
 			note += " (" + ep + ")"
 		}
-		if nc, isNoted := h.(host.NotedCreator); isNoted {
+		targetDir := s.resolveCreateDir(ctx, req.HostID, req.Dir)
+		if dc, isDir := h.(host.DirCreator); isDir && targetDir != "" {
+			err = dc.CreateInDir(ctx, name, targetDir, file, env, user, note)
+		} else if nc, isNoted := h.(host.NotedCreator); isNoted {
 			err = nc.CreateNoted(ctx, name, file, env, user, note)
 		} else {
 			err = h.Save(ctx, name, file, env, user, true)

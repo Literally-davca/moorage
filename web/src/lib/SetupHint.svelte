@@ -44,7 +44,7 @@
   {#if snippet}
     <div class="hint-code">
       <pre>{snippet}</pre>
-      <button type="button" class="btn btn-ghost" onclick={copySnippet} aria-label="Copy command or env snippet">
+      <button type="button" class="btn btn-ghost" class:copy-pop={copied} onclick={copySnippet} aria-label="Copy command or env snippet">
         <Icon name={copied ? 'check' : 'copy'} />
         {copied ? 'Copied' : 'Copy'}
       </button>

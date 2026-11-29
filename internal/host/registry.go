@@ -27,9 +27,11 @@ type Entry struct {
 	Engine        string    `json:"engine,omitempty"` // docker | podman; empty from older agents
 	EngineVersion string    `json:"engineVersion,omitempty"`
 	Rootless      bool      `json:"rootless,omitempty"`
-	Hostname      string    `json:"hostname,omitempty"`
-	StacksDir     string    `json:"stacksDir,omitempty"`
-	Watchdog      bool      `json:"watchdog,omitempty"`
+	Hostname         string                  `json:"hostname,omitempty"`
+	StacksDir        string                  `json:"stacksDir,omitempty"`
+	StacksDirs       []engine.StacksDirEntry `json:"stacksDirs,omitempty"`
+	DefaultStacksDir string                  `json:"defaultStacksDir,omitempty"`
+	Watchdog         bool                    `json:"watchdog,omitempty"`
 	WatchdogAddr  string    `json:"watchdogAddr,omitempty"`
 	Probes        bool      `json:"probes,omitempty"` // the agent runs checks for the hub (multi-location checks)
 	// Locks are the host's own security switches (from its env; older agents send none).
@@ -109,7 +111,7 @@ func (r *Registry) entryOf(id string, c *conn) Entry {
 		ReadOnly: c.info.ReadOnly, Terminal: c.info.Terminal && !c.info.ReadOnly,
 		Version: c.info.Version, DockerVersion: c.info.DockerVersion,
 		Engine: c.info.Engine, EngineVersion: c.info.EngineVersion, Rootless: c.info.Rootless,
-		Hostname: c.info.Name, StacksDir: c.info.StacksDir,
+		Hostname: c.info.Name, StacksDir: c.info.StacksDir, StacksDirs: c.info.StacksDirs,
 		Watchdog: c.info.Watchdog, WatchdogAddr: c.info.WatchdogAddr,
 		Probes: c.info.Probes,
 		Locks:  agentLocks(c.info), HostIP: c.info.HostIP, BaseDomain: c.info.BaseDomain,
@@ -134,6 +136,12 @@ func (r *Registry) localEntry() Entry {
 	}
 	if hn, ok := r.local.(interface{ Network() (string, string) }); ok {
 		e.HostIP, e.BaseDomain = hn.Network()
+	}
+	if sd, ok := r.local.(interface{ PrimaryStacksDir() string }); ok {
+		e.StacksDir = sd.PrimaryStacksDir()
+	}
+	if sds, ok := r.local.(interface{ StacksDirsInfo() []engine.StacksDirEntry }); ok {
+		e.StacksDirs = sds.StacksDirsInfo()
 	}
 	if hn, ok := r.local.(interface {
 		HostNet() (string, []engine.HostAddress, string)

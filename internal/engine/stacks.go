@@ -74,45 +74,40 @@ func (e *Engine) ListStacks(ctx context.Context) ([]StackSummary, error) {
 	}
 	rememberWorkingDirs(dirs)
 
-	entries, err := os.ReadDir(e.cfg.StacksDir)
-	if err != nil {
-		return nil, err
-	}
+	managedDirs := e.ManagedStacksDirs()
+	primary := e.PrimaryStacksDir()
 	var out []StackSummary
 	seen := map[string]bool{}
-	for _, ent := range entries {
-		if !ent.IsDir() || !nameRe.MatchString(ent.Name()) {
+	var firstErr error
+	for idx, root := range managedDirs {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			if idx == 0 && len(managedDirs) == 1 {
+				return nil, err
+			}
+			if idx == 0 {
+				firstErr = err
+			}
 			continue
 		}
-		if composeFile(filepath.Join(e.cfg.StacksDir, ent.Name())) == "" {
-			continue
-		}
-		cs := byProject[ent.Name()]
-		st, running := stackStatus(cs)
-		urls, proxyURLs := collectStackURLs(cs)
-		out = append(out, StackSummary{Name: ent.Name(), Managed: true, Status: st, Running: running, Total: len(cs), Busy: e.isBusy(ent.Name()), Self: e.IsSelf(ent.Name()), URLs: urls, ProxyURLs: proxyURLs})
-		seen[ent.Name()] = true
-	}
-	// MOORAGE_EXTRA_STACKS_DIRS: more folders of fully managed stacks.
-	if e.ManageExternal() {
-		for _, root := range e.cfg.ExtraStacksDirs {
-			ents, err := os.ReadDir(root)
-			if err != nil {
+		for _, ent := range entries {
+			n := ent.Name()
+			if !ent.IsDir() || !nameRe.MatchString(n) || seen[n] || composeFile(filepath.Join(root, n)) == "" {
 				continue
 			}
-			for _, ent := range ents {
-				n := ent.Name()
-				if !ent.IsDir() || !nameRe.MatchString(n) || seen[n] || composeFile(filepath.Join(root, n)) == "" {
-					continue
-				}
-				cs := byProject[n]
-				st, running := stackStatus(cs)
-				urls, proxyURLs := collectStackURLs(cs)
-				out = append(out, StackSummary{Name: n, Managed: true, Status: st, Running: running, Total: len(cs), Busy: e.isBusy(n),
-					Self: e.IsSelf(n), URLs: urls, ProxyURLs: proxyURLs, Location: filepath.Join(root, n)})
-				seen[n] = true
+			cs := byProject[n]
+			st, running := stackStatus(cs)
+			urls, proxyURLs := collectStackURLs(cs)
+			sum := StackSummary{Name: n, Managed: true, Status: st, Running: running, Total: len(cs), Busy: e.isBusy(n), Self: e.IsSelf(n), URLs: urls, ProxyURLs: proxyURLs}
+			if filepath.Clean(root) != filepath.Clean(primary) {
+				sum.Location = filepath.Join(root, n)
 			}
+			out = append(out, sum)
+			seen[n] = true
 		}
+	}
+	if firstErr != nil && len(out) == 0 {
+		return nil, firstErr
 	}
 	for p, cs := range byProject {
 		if seen[p] || p == "" {
@@ -135,6 +130,36 @@ func (e *Engine) ListStacks(ctx context.Context) ([]StackSummary, error) {
 		return out, fmt.Errorf("docker: %w", dockerErr)
 	}
 	return out, nil
+}
+
+// DuplicateStacks reports stack names that exist in more than one managed stacks folder.
+// When a collision exists, the first folder in ManagedStacksDirs() wins.
+func (e *Engine) DuplicateStacks() []DuplicateStack {
+	dirs := e.ManagedStacksDirs()
+	if len(dirs) < 2 {
+		return nil
+	}
+	found := map[string][]string{}
+	for _, root := range dirs {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, ent := range entries {
+			n := ent.Name()
+			if ent.IsDir() && nameRe.MatchString(n) && composeFile(filepath.Join(root, n)) != "" {
+				found[n] = append(found[n], root)
+			}
+		}
+	}
+	var out []DuplicateStack
+	for name, list := range found {
+		if len(list) > 1 {
+			out = append(out, DuplicateStack{Name: name, Dirs: list})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 // GetStack loads a stack with its files and containers.
@@ -170,6 +195,9 @@ func (e *Engine) GetStack(ctx context.Context, name string) (Stack, error) {
 		if f := composeFile(dir); f != "" {
 			s.Managed = true
 			s.ComposeFile = filepath.Base(f)
+			if filepath.Clean(filepath.Dir(dir)) != filepath.Clean(e.PrimaryStacksDir()) {
+				s.Location = dir
+			}
 			b, err := os.ReadFile(f)
 			if err != nil {
 				return s, err
@@ -241,13 +269,19 @@ func friendlyComposeError(msg string) string {
 // SaveStack writes compose and .env after validation and records the result as
 // a version by author. create=true refuses to overwrite.
 func (e *Engine) SaveStack(ctx context.Context, name, compose, env, author string, create bool) error {
-	return e.saveStack(ctx, name, compose, env, author, create, "")
+	return e.saveStack(ctx, name, "", compose, env, author, create, "")
 }
 
 // CreateStackNoted creates a stack like SaveStack(create=true) and uses note as the
 // message of its first version (e.g. "Created from template postgres (bundled)").
 func (e *Engine) CreateStackNoted(ctx context.Context, name, compose, env, author, note string) error {
-	return e.saveStack(ctx, name, compose, env, author, true, CleanNote(note))
+	return e.saveStack(ctx, name, "", compose, env, author, true, CleanNote(note))
+}
+
+// SaveStackInDir creates or updates a stack inside a specific managed stacks folder
+// (empty targetDir picks the primary stacks folder).
+func (e *Engine) SaveStackInDir(ctx context.Context, name, targetDir, compose, env, author string, create bool, note string) error {
+	return e.saveStack(ctx, name, targetDir, compose, env, author, create, CleanNote(note))
 }
 
 // CleanNote makes a version note safe for a commit message: one line, no control
@@ -273,10 +307,45 @@ func CleanNote(note string) string {
 	return strings.TrimSpace(b.String())
 }
 
-func (e *Engine) saveStack(ctx context.Context, name, compose, env, author string, create bool, note string) error {
-	dir, err := e.stackDir(name)
-	if err != nil {
-		return err
+func (e *Engine) saveStack(ctx context.Context, name, targetDir, compose, env, author string, create bool, note string) error {
+	var dir string
+	var err error
+	if create {
+		if !nameRe.MatchString(name) {
+			return ErrInvalidName
+		}
+		managed := e.ManagedStacksDirs()
+		targetRoot := e.PrimaryStacksDir()
+		if targetDir = strings.TrimSpace(targetDir); targetDir != "" {
+			clean := filepath.Clean(targetDir)
+			allowed := false
+			for _, root := range managed {
+				if clean == root {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return ValidationError{fmt.Sprintf("Stacks folder %q is not configured on this host.", targetDir)}
+			}
+			targetRoot = clean
+		}
+		// Stack names must be unique across all managed stacks folders because Docker names
+		// compose projects by folder basename.
+		for _, root := range managed {
+			if composeFile(filepath.Join(root, name)) != "" {
+				if filepath.Clean(root) == filepath.Clean(targetRoot) {
+					return ErrExists
+				}
+				return fmt.Errorf("%w (already exists in %s)", ErrExists, root)
+			}
+		}
+		dir = filepath.Join(targetRoot, name)
+	} else {
+		dir, err = e.stackDir(name)
+		if err != nil {
+			return err
+		}
 	}
 	if err := e.ValidateCompose(ctx, name, compose, env); err != nil {
 		return err

@@ -3,6 +3,7 @@
   import { api, type MaintenanceWindow } from '../lib/api';
   import { isAdmin } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import { scheduleText, stateClass, stateText } from '../lib/maintenance';
 
   let windows = $state<MaintenanceWindow[] | null>(null);
@@ -34,7 +35,7 @@
       <p class="meta">
         {#if windows}
           {active ? `${active} active · ` : ''}{upcoming} upcoming · planned work sends no alerts and shows as Maintenance on status pages
-        {:else}Loading…{/if}
+        {:else}<span class="skeleton inline-skel" style="width:140px"></span>{/if}
       </p>
     </div>
     {#if isAdmin()}
@@ -73,7 +74,7 @@
       {/each}
     </section>
   {:else}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:50%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={4} /></section>
   {/if}
 </div>
 

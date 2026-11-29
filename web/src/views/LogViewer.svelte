@@ -53,6 +53,8 @@
   let noMoreOlder = $state(false);
   let expandedKeys = $state<Record<number, boolean>>({});
   let copiedKey = $state('');
+  let freshKeys = $state<Record<number, boolean>>({});
+  let unreadCount = $state(0);
   let box: HTMLDivElement;
   let seq = 0;
 
@@ -194,8 +196,14 @@
     if (!shouldFollow) params.set('follow', '0');
 
     follow = shouldFollow;
+    unreadCount = 0;
+    freshKeys = {};
+    let seeded = false;
     const ws = new WebSocket(wsURL(hostPath('/ws/logs?' + params.toString())));
-    ws.onopen = () => (connected = true);
+    ws.onopen = () => {
+      connected = true;
+      setTimeout(() => (seeded = true), 350);
+    };
     ws.onclose = (ev) => {
       connected = false;
       if (ev.code === CLOSE_SESSION_ENDED) ended = 'Session ended, sign in again.';
@@ -206,6 +214,20 @@
         const add = msg.lines.map(toLine);
         const next = lines.concat(add);
         lines = next.length > MAX ? next.slice(next.length - MAX) : next;
+        if (seeded) {
+          const addedKeys = add.map((x) => x.k);
+          const up = { ...freshKeys };
+          for (const k of addedKeys) up[k] = true;
+          freshKeys = up;
+          setTimeout(() => {
+            const clr = { ...freshKeys };
+            for (const k of addedKeys) delete clr[k];
+            freshKeys = clr;
+          }, 260);
+          if (!follow && timeBounds.follow) {
+            unreadCount += add.length;
+          }
+        }
       }
       if (msg.end) ended = msg.end;
     };
@@ -220,11 +242,13 @@
   function onScroll() {
     if (!box) return;
     const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 24;
+    if (atBottom) unreadCount = 0;
     if (timeBounds.follow && follow !== atBottom) follow = atBottom;
   }
 
   function jump() {
     follow = true;
+    unreadCount = 0;
     if (box) box.scrollTop = box.scrollHeight;
   }
 
@@ -427,6 +451,7 @@
       <div class="ln-group">
         <div
           class="ln"
+          class:fresh={!!freshKeys[l.k]}
           class:err={l.s === 'stderr' || l.parsed.level === 'error'}
           class:warn={l.parsed.level === 'warn'}
           class:json-ln={l.parsed.isJson}
@@ -497,7 +522,9 @@
       <span class="meta">{ended}</span>
     {/if}
     {#if !follow && timeBounds.follow && lines.length > 0}
-      <button type="button" class="btn btn-sm jump" onclick={jump}><Icon name="arrowDown" /> Jump to latest</button>
+      <button type="button" class="btn btn-sm jump" onclick={jump}>
+        <Icon name="arrowDown" /> {unreadCount > 0 ? `${unreadCount} new ${unreadCount === 1 ? 'line' : 'lines'}` : 'Jump to latest'}
+      </button>
     {/if}
   </div>
 </div>
@@ -686,6 +713,9 @@
   }
   .ln:hover {
     background: var(--rope);
+  }
+  .ln.fresh {
+    animation: m23-flash 240ms var(--ease-out);
   }
   .ts {
     color: var(--murk);

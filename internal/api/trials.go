@@ -117,7 +117,7 @@ func (s *Server) listTrials(w http.ResponseWriter, r *http.Request) {
 	for _, t := range all {
 		d := trialDTO{Trial: t, HostName: names[t.HostID]}
 		d.MemMax, d.CPUMax, _ = s.store.StackMemoryMax(ctx, t.HostID, t.Stack, t.StartedAt)
-		if pts, err := s.store.MetricSeries(ctx, t.HostID, t.Stack, time.Now().Add(-15*time.Minute), 5*time.Minute); err == nil && len(pts) > 0 {
+		if pts, err := s.store.MetricSeries(ctx, t.HostID, t.Stack, time.Now().Add(-15*time.Minute), time.Minute); err == nil && len(pts) > 0 {
 			d.MemNow = pts[len(pts)-1].Mem
 		}
 		out = append(out, d)

@@ -2,9 +2,14 @@ package tui
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/mattn/go-runewidth"
 )
+
+func decodeRuneInString(s string) (rune, int) {
+	return utf8.DecodeRuneInString(s)
+}
 
 // Moorage "calm harbor" ANSI 24-bit palette.
 const (
@@ -24,18 +29,74 @@ const (
 	bgBar   = "\x1b[48;2;15;23;42m"
 )
 
+// csiLen returns the byte length of an ANSI CSI escape sequence starting at s[0],
+// or 0 if s does not start with a CSI sequence.
+func csiLen(s string) int {
+	if len(s) < 2 || s[0] != '\x1b' || s[1] != '[' {
+		return 0
+	}
+	for i := 2; i < len(s); i++ {
+		if s[i] >= 0x40 && s[i] <= 0x7e {
+			return i + 1
+		}
+	}
+	return len(s)
+}
+
+// visibleWidth measures the display column width of s, ignoring ANSI CSI escape sequences.
+func visibleWidth(s string) int {
+	w := 0
+	for i := 0; i < len(s); {
+		if n := csiLen(s[i:]); n > 0 {
+			i += n
+			continue
+		}
+		r, size := decodeRuneInString(s[i:])
+		w += runewidth.RuneWidth(r)
+		i += size
+	}
+	return w
+}
+
 func padRight(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	sw := runewidth.StringWidth(s)
-	if sw > w {
-		return runewidth.Truncate(s, w, "…")
+	sw := visibleWidth(s)
+	if sw <= w {
+		return s + strings.Repeat(" ", w-sw)
 	}
-	if sw == w {
-		return s
+	// Truncate to w-1 visible columns + "…", preserving ANSI escape sequences and
+	// resetting formatting at the end if any ANSI escape was present.
+	var b strings.Builder
+	cur := 0
+	hasANSI := false
+	limit := w - 1
+	for i := 0; i < len(s); {
+		if n := csiLen(s[i:]); n > 0 {
+			b.WriteString(s[i : i+n])
+			hasANSI = true
+			i += n
+			continue
+		}
+		r, size := decodeRuneInString(s[i:])
+		rw := runewidth.RuneWidth(r)
+		if cur+rw > limit {
+			break
+		}
+		b.WriteRune(r)
+		cur += rw
+		i += size
 	}
-	return s + strings.Repeat(" ", w-sw)
+	b.WriteString("…")
+	cur++
+	if cur < w {
+		b.WriteString(strings.Repeat(" ", w-cur))
+	}
+	if hasANSI {
+		b.WriteString(ansiReset)
+	}
+	return b.String()
 }
 
 func statusColor(status string) string {

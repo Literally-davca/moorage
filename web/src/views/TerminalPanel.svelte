@@ -374,6 +374,20 @@
     padding: 3px 10px;
     border-radius: 999px;
     background: var(--well);
+    transition: background-color 180ms var(--ease-out), color 180ms var(--ease-out);
+  }
+  .status-pill.connecting .dot {
+    animation: term-pulse 1.1s ease-in-out infinite;
+  }
+  @keyframes term-pulse {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.4;
+      transform: scale(0.8);
+    }
   }
   .status-pill.ended {
     color: var(--signal-text);

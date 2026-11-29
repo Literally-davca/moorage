@@ -4,6 +4,7 @@
   import { app, canEdit, currentHost, link } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
   import CodeEditor from '../lib/CodeEditor.svelte';
+  import Select from '../lib/Select.svelte';
   import OpPanel from './OpPanel.svelte';
 
   let { source, id, onCreated }: { source: string; id: string; onCreated: () => void } = $props();
@@ -33,6 +34,17 @@
 
   const nameOk = $derived(/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name));
   const host = $derived(currentHost());
+  const stacksDirs = $derived(host?.stacksDirs ?? []);
+  let stackDir = $state('');
+  $effect(() => {
+    if (stacksDirs.length >= 2) {
+      if (!stacksDirs.some((d) => d.path === stackDir)) {
+        stackDir = host?.defaultStacksDir ?? host?.stacksDir ?? stacksDirs[0].path;
+      }
+    } else {
+      stackDir = '';
+    }
+  });
   const editable = $derived(canEdit() && !!host?.connected);
 
   async function load() {
@@ -110,7 +122,7 @@
     createError = '';
     try {
       // M21J: a trial starts on the hub's side, with limits and an end time
-      const created = await api.create(name, rendered.compose, rendered.env, { source, id }, trial ? {} : undefined);
+      const created = await api.create(name, rendered.compose, rendered.env, { source, id }, trial ? {} : undefined, stacksDirs.length >= 2 ? stackDir : undefined);
       app.generatedNote = created?.generatedNote ?? '';
       if (created?.op) op = created.op;
       if (created?.trialError) deployError = created.trialError;
@@ -185,6 +197,18 @@
             Created on {host?.name ?? 'this host'}. Lowercase letters, digits, dash or underscore.
           </p>
         </div>
+
+        {#if stacksDirs.length >= 2}
+          <div class="field-wrap">
+            <span class="label">Stacks folder</span>
+            <Select
+              label="Stacks folder"
+              value={stackDir}
+              items={stacksDirs.map((d) => ({ value: d.path, label: d.path }))}
+              onchange={(v) => (stackDir = v)}
+            />
+          </div>
+        {/if}
 
         {#each detail.variables as v (v.name)}
           <div class="field-wrap">

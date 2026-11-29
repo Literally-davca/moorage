@@ -4,6 +4,7 @@
   import { app, stackLabel } from '../lib/state.svelte';
   import { auditGroups } from '../lib/audit';
   import AuditList from '../lib/AuditList.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import MultiSelect from '../lib/MultiSelect.svelte';
 
   const pageSize = 100;
@@ -116,7 +117,7 @@
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
   {#if entries === null}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:50%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={6} /></section>
   {:else if entries.length === 0}
     <section class="card card-pad">
       <p class="meta">{filtered ? 'No entries match these filters.' : 'Nothing recorded yet.'}</p>

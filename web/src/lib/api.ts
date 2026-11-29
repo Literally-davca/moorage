@@ -262,6 +262,10 @@ async function rawError(res: Response): Promise<string> {
   }
 }
 
+export interface StacksDirEntry {
+  path: string;
+  source: string;
+}
 export interface HostLockRow {
   id: string;
   name: string;
@@ -273,6 +277,7 @@ export interface HostLockRow {
   hostTerminal: boolean;
   exec: boolean;
   selfUpdate: boolean;
+  reasons?: Record<string, string>;
 }
 export interface SettingsConfig {
   publicUrl: string;
@@ -303,6 +308,8 @@ export interface SettingsConfig {
     selfUpdate?: boolean;
   };
   hostLocks?: HostLockRow[];
+  stacksDirs?: StacksDirEntry[];
+  defaultStacksDir?: string;
   diagnostics: DiagnosticItem[];
 }
 export interface SharedVar {
@@ -604,6 +611,7 @@ export interface HostInfo extends EngineFields {
   resources?: { disks: { label: string; path: string; total: number; free: number; usedPct: number }[]; memTotal?: number; memAvailable?: number; memUsedPct?: number };
   dockerVersion: string;
   stacksDir: string;
+  stacksDirs?: StacksDirEntry[];
   reachable: boolean;
   error?: string;
   locks?: HostLocks;
@@ -632,6 +640,8 @@ export interface HostEntry {
   rootless?: boolean;
   hostname?: string;
   stacksDir?: string;
+  stacksDirs?: StacksDirEntry[];
+  defaultStacksDir?: string;
   watchdog?: boolean;
   watchdogAddr?: string;
   /** The agent runs checks for the hub (multi-location checks). Older agents don't say. */
@@ -785,6 +795,8 @@ export interface HostLocks {
   hostTerminal: boolean;
   exec: boolean;
   selfUpdate: boolean;
+  tailscaleServe?: boolean;
+  reasons?: Record<string, string>;
 }
 /** One container of a host, compose or standalone (GET /api/hosts/{host}/containers). */
 export interface ContainerInfo extends Container {
@@ -2008,7 +2020,7 @@ export const api = {
   joinTokens: () => request<{ tokens: JoinToken[]; agentPort: string; agentPortOff: boolean }>('GET', '/api/agents/join-tokens'),
   cancelJoinToken: (id: number) => request<void>('DELETE', `/api/agents/join-tokens/${id}`),
   renameHost: (id: string, name: string) => request<void>('PATCH', `/api/hosts/${enc(id)}`, { name }),
-  updateHost: (id: string, patch: { name?: string; hostIp?: string; baseDomain?: string }) =>
+  updateHost: (id: string, patch: { name?: string; hostIp?: string; baseDomain?: string; defaultStacksDir?: string }) =>
     request<void>('PATCH', `/api/hosts/${enc(id)}`, patch),
   removeHost: (id: string) => request<void>('DELETE', `/api/hosts/${enc(id)}`),
   host: () => request<HostInfo>('GET', `${H()}/info`),
@@ -2099,13 +2111,14 @@ export const api = {
   containerAction: (id: string, action: string, host?: string) =>
     request<Op>('POST', `/api/hosts/${enc(host ?? app.host)}/containers/${enc(id)}/actions/${enc(action)}`),
   externalAction: (name: string, action: string) => request<Op>('POST', `${H()}/external/${enc(name)}/actions/${enc(action)}`),
-  create: (name: string, compose: string, env: string, template?: TemplateRef, trial?: TrialRequest) =>
+  create: (name: string, compose: string, env: string, template?: TemplateRef, trial?: TrialRequest, dir?: string) =>
     request<{ name: string; generated?: GeneratedValue[]; generatedNote?: string; op?: Op; trialError?: string }>('POST', `${H()}/stacks`, {
       name,
       compose,
       env,
       template,
       trial,
+      ...(dir ? { dir } : {}),
     }),
   /** M21E/M21F: the host's reverse proxy and tunnel, and the domains in use. */
   proxy: () => request<ProxyInfo>('GET', `${H()}/proxy`),
@@ -2392,6 +2405,7 @@ export const api = {
       cleanupEnabled: boolean;
       cleanupSchedule: string;
       cleanupVolumes: boolean;
+      defaultStacksDir: string;
     }>,
   ) => request<SettingsConfig>('PUT', '/api/settings/config', patch),
   generateMetricsToken: () => request<{ token: string }>('POST', '/api/settings/metrics-token'),
@@ -2449,8 +2463,8 @@ export const api = {
   pushTest: () => request<{ sent: number }>('POST', '/api/push/test'),
   portainerPreview: (c: PortainerConn) =>
     request<{ stacks: PortainerStackPreview[] }>('POST', '/api/import/portainer/preview', c),
-  portainerApply: (c: PortainerConn, stacks: { id: number; name: string }[]) =>
-    importRequest<{ results: ImportResult[]; created: number }>('/api/import/portainer/apply', { ...c, stacks }),
+  portainerApply: (c: PortainerConn, stacks: { id: number; name: string }[], dir?: string) =>
+    importRequest<{ results: ImportResult[]; created: number }>('/api/import/portainer/apply', { ...c, stacks, ...(dir ? { dir } : {}) }),
   monitorImportPreview: (source: MonitorImportSource, content: string) =>
     request<MonitorImportPreview>('POST', '/api/import/monitors/preview', { source, content }),
   monitorImportApply: (source: MonitorImportSource, content: string, selected: string[], pause: boolean) =>

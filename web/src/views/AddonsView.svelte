@@ -8,6 +8,7 @@
   } from '../lib/api';
   import { app } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Confirm from '../lib/Confirm.svelte';
   import MultiSelect from '../lib/MultiSelect.svelte';
   import Select from '../lib/Select.svelte';
@@ -655,7 +656,7 @@
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
   {#if addons === null && !error}
-    <section class="card card-pad" aria-busy="true"><div class="skeleton" style="height:14px;width:45%"></div></section>
+    <section class="card card-pad" aria-busy="true"><SkeletonRows rows={4} /></section>
   {:else if addons}
     {#if filteredInstalled.length > 0}
       <div class="list">

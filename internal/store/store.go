@@ -686,6 +686,91 @@ var migrations = []string{
 		preview_of TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (host_id, stack)
 	);`,
+	// M23: tiered resource metrics (Variant E: 1m 2h, 15m 24h, 1h 7d, 1d 365d).
+	`CREATE TABLE metric_1m (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL DEFAULT '',
+		ts INTEGER NOT NULL,
+		cpu_avg REAL NOT NULL DEFAULT 0,
+		cpu_max REAL NOT NULL DEFAULT 0,
+		mem_avg INTEGER NOT NULL DEFAULT 0,
+		mem_max INTEGER NOT NULL DEFAULT 0,
+		mem_pct_avg REAL NOT NULL DEFAULT 0,
+		mem_pct_max REAL NOT NULL DEFAULT 0,
+		disk_pct_max REAL NOT NULL DEFAULT 0,
+		PRIMARY KEY (host_id, stack, ts)
+	);
+	CREATE TABLE metric_15m (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL DEFAULT '',
+		ts INTEGER NOT NULL,
+		cpu_avg REAL NOT NULL DEFAULT 0,
+		cpu_max REAL NOT NULL DEFAULT 0,
+		mem_avg INTEGER NOT NULL DEFAULT 0,
+		mem_max INTEGER NOT NULL DEFAULT 0,
+		mem_pct_avg REAL NOT NULL DEFAULT 0,
+		mem_pct_max REAL NOT NULL DEFAULT 0,
+		disk_pct_max REAL NOT NULL DEFAULT 0,
+		PRIMARY KEY (host_id, stack, ts)
+	);
+	CREATE TABLE metric_1h (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL DEFAULT '',
+		ts INTEGER NOT NULL,
+		cpu_avg REAL NOT NULL DEFAULT 0,
+		cpu_max REAL NOT NULL DEFAULT 0,
+		mem_avg INTEGER NOT NULL DEFAULT 0,
+		mem_max INTEGER NOT NULL DEFAULT 0,
+		mem_pct_avg REAL NOT NULL DEFAULT 0,
+		mem_pct_max REAL NOT NULL DEFAULT 0,
+		disk_pct_max REAL NOT NULL DEFAULT 0,
+		PRIMARY KEY (host_id, stack, ts)
+	);
+	CREATE TABLE metric_1d (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL DEFAULT '',
+		ts INTEGER NOT NULL,
+		cpu_avg REAL NOT NULL DEFAULT 0,
+		cpu_max REAL NOT NULL DEFAULT 0,
+		mem_avg INTEGER NOT NULL DEFAULT 0,
+		mem_max INTEGER NOT NULL DEFAULT 0,
+		mem_pct_avg REAL NOT NULL DEFAULT 0,
+		mem_pct_max REAL NOT NULL DEFAULT 0,
+		disk_pct_max REAL NOT NULL DEFAULT 0,
+		PRIMARY KEY (host_id, stack, ts)
+	);
+	INSERT OR REPLACE INTO metric_1m (host_id, stack, ts, cpu_avg, cpu_max, mem_avg, mem_max, mem_pct_avg, mem_pct_max, disk_pct_max)
+	SELECT host_id, stack, (ts / 60) * 60, AVG(cpu), MAX(cpu), CAST(AVG(mem) AS INTEGER), MAX(mem), AVG(mem_pct), MAX(mem_pct), MAX(disk_pct)
+	FROM metric_samples
+	WHERE ts >= CAST(strftime('%s', 'now') AS INTEGER) - 7200
+	GROUP BY host_id, stack, (ts / 60) * 60;
+	INSERT OR REPLACE INTO metric_15m (host_id, stack, ts, cpu_avg, cpu_max, mem_avg, mem_max, mem_pct_avg, mem_pct_max, disk_pct_max)
+	SELECT host_id, stack, (ts / 900) * 900, AVG(cpu), MAX(cpu), CAST(AVG(mem) AS INTEGER), MAX(mem), AVG(mem_pct), MAX(mem_pct), MAX(disk_pct)
+	FROM metric_samples
+	WHERE ts >= CAST(strftime('%s', 'now') AS INTEGER) - 86400
+	GROUP BY host_id, stack, (ts / 900) * 900;
+	INSERT OR REPLACE INTO metric_1h (host_id, stack, ts, cpu_avg, cpu_max, mem_avg, mem_max, mem_pct_avg, mem_pct_max, disk_pct_max)
+	SELECT host_id, stack, b, AVG(cpu_avg), MAX(cpu_max), CAST(AVG(mem_avg) AS INTEGER), MAX(mem_max), AVG(mem_pct_avg), MAX(mem_pct_max), MAX(disk_pct_max)
+	FROM (
+		SELECT host_id, stack, hour * 3600 AS b, cpu_avg, cpu_max, mem_avg, mem_max, mem_pct_avg, mem_pct_max, disk_pct_max
+		FROM metric_hourly WHERE hour * 3600 >= CAST(strftime('%s', 'now') AS INTEGER) - 7 * 86400
+		UNION ALL
+		SELECT host_id, stack, (ts / 3600) * 3600 AS b, cpu, cpu, mem, mem, mem_pct, mem_pct, disk_pct
+		FROM metric_samples WHERE ts >= CAST(strftime('%s', 'now') AS INTEGER) - 7 * 86400
+	)
+	GROUP BY host_id, stack, b;
+	INSERT OR REPLACE INTO metric_1d (host_id, stack, ts, cpu_avg, cpu_max, mem_avg, mem_max, mem_pct_avg, mem_pct_max, disk_pct_max)
+	SELECT host_id, stack, b, AVG(cpu_avg), MAX(cpu_max), CAST(AVG(mem_avg) AS INTEGER), MAX(mem_max), AVG(mem_pct_avg), MAX(mem_pct_max), MAX(disk_pct_max)
+	FROM (
+		SELECT host_id, stack, (hour / 24) * 86400 AS b, cpu_avg, cpu_max, mem_avg, mem_max, mem_pct_avg, mem_pct_max, disk_pct_max
+		FROM metric_hourly WHERE hour * 3600 >= CAST(strftime('%s', 'now') AS INTEGER) - 365 * 86400
+		UNION ALL
+		SELECT host_id, stack, (ts / 86400) * 86400 AS b, cpu, cpu, mem, mem, mem_pct, mem_pct, disk_pct
+		FROM metric_samples WHERE ts >= CAST(strftime('%s', 'now') AS INTEGER) - 365 * 86400
+	)
+	GROUP BY host_id, stack, b;
+	DROP TABLE metric_samples;
+	DROP TABLE metric_hourly;`,
 }
 
 // Open opens (and migrates) moorage.db in dataDir.

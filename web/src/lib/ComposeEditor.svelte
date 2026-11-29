@@ -324,6 +324,13 @@
     border-radius: var(--r-md);
     background: var(--well);
     box-shadow: inset 0 0 0 1px var(--rope);
+    animation: lint-in 160ms var(--ease-out);
+  }
+  @keyframes lint-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
   }
   .lint-head {
     display: flex;

@@ -1020,6 +1020,7 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 		if def != "" {
 			list[i].HostIP = def
 		}
+		list[i].DefaultStacksDir = s.resolveDefaultStacksDir(ctx, list[i].ID, list[i])
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"hosts": list, "agentPort": s.agentPort(), "agentPublicAddr": s.effectiveAgentPublicAddr(ctx),
@@ -1120,9 +1121,10 @@ func (s *Server) cancelJoinToken(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renameHost(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name       *string `json:"name"`
-		HostIP     *string `json:"hostIp"`
-		BaseDomain *string `json:"baseDomain"`
+		Name             *string `json:"name"`
+		HostIP           *string `json:"hostIp"`
+		BaseDomain       *string `json:"baseDomain"`
+		DefaultStacksDir *string `json:"defaultStacksDir"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -1171,6 +1173,17 @@ func (s *Server) renameHost(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := s.store.SetSetting(ctx, store.BaseDomainKey(hostID), v); err != nil {
+			s.engErr(w, err)
+			return
+		}
+	}
+	if req.DefaultStacksDir != nil {
+		v := strings.TrimSpace(*req.DefaultStacksDir)
+		if !validHostStacksDir(entry, v) {
+			writeErr(w, http.StatusBadRequest, "Default stacks folder must be one of this host's configured stacks folders.")
+			return
+		}
+		if err := s.store.SetSetting(ctx, store.DefaultStacksDirKey(hostID), v); err != nil {
 			s.engErr(w, err)
 			return
 		}
@@ -1468,6 +1481,7 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		stackFiles
+		Dir string `json:"dir"`
 		// Template is set when the files were rendered from a template. It only changes
 		// the first version message; the files are the admin's reviewed ones.
 		Template *templateRef `json:"template"`
@@ -1498,7 +1512,10 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Compose, req.Env = gres.Compose, gres.Env
-	if nc, isNoted := h.(host.NotedCreator); isNoted && note != "" {
+	targetDir := s.resolveCreateDir(r.Context(), r.PathValue("host"), req.Dir)
+	if dc, isDir := h.(host.DirCreator); isDir && targetDir != "" {
+		err = dc.CreateInDir(r.Context(), name, targetDir, req.Compose, req.Env, user, note)
+	} else if nc, isNoted := h.(host.NotedCreator); isNoted && note != "" {
 		err = nc.CreateNoted(r.Context(), name, req.Compose, req.Env, user, note)
 	} else {
 		err = h.Save(r.Context(), name, req.Compose, req.Env, user, true)
@@ -1858,7 +1875,7 @@ func (s *Server) trustedProxy(peer string) bool {
 		return false
 	}
 	a = a.Unmap()
-	if s.cfg.TailscaleServe && a.IsLoopback() {
+	if s.localTailscaleServe() && a.IsLoopback() {
 		return true
 	}
 	for _, p := range s.cfg.Proxy.Trusted {
@@ -1867,6 +1884,66 @@ func (s *Server) trustedProxy(peer string) bool {
 		}
 	}
 	return false
+}
+
+func (s *Server) localTailscaleServe() bool {
+	if s.cfg.TailscaleServe {
+		return true
+	}
+	if s.reg != nil {
+		if h, _, err := s.reg.Get(context.Background(), host.LocalID); err == nil {
+			if ts, ok := h.(interface{ TailscaleServeEnabled() bool }); ok {
+				return ts.TailscaleServeEnabled()
+			}
+		}
+	}
+	return false
+}
+
+func validHostStacksDir(e host.Entry, dir string) bool {
+	if dir == "" {
+		return true
+	}
+	for _, d := range e.StacksDirs {
+		if d.Path == dir {
+			return true
+		}
+	}
+	return e.StacksDir != "" && e.StacksDir == dir
+}
+
+func (s *Server) resolveDefaultStacksDir(ctx context.Context, hostID string, e host.Entry) string {
+	if s.store != nil {
+		if v, err := s.store.GetSetting(ctx, store.DefaultStacksDirKey(hostID)); err == nil && v != "" && validHostStacksDir(e, v) {
+			return v
+		}
+	}
+	if e.StacksDir != "" {
+		return e.StacksDir
+	}
+	if len(e.StacksDirs) > 0 {
+		return e.StacksDirs[0].Path
+	}
+	return ""
+}
+
+func (s *Server) resolveCreateDir(ctx context.Context, hostID, reqDir string) string {
+	reqDir = strings.TrimSpace(reqDir)
+	if reqDir != "" {
+		return reqDir
+	}
+	if s.reg == nil {
+		return ""
+	}
+	_, entry, err := s.reg.Get(ctx, hostID)
+	if err != nil {
+		return ""
+	}
+	def := s.resolveDefaultStacksDir(ctx, hostID, entry)
+	if def != "" && def != entry.StacksDir {
+		return def
+	}
+	return ""
 }
 
 // spa serves the embedded UI and falls back to index.html for client routes.

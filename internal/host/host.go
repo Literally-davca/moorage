@@ -60,6 +60,12 @@ type NotedCreator interface {
 	CreateNoted(ctx context.Context, name, compose, env, author, note string) error
 }
 
+// DirCreator is implemented by hosts that can create a stack inside a specific managed
+// stacks folder (empty dir uses the host's primary folder).
+type DirCreator interface {
+	CreateInDir(ctx context.Context, name, dir, compose, env, author, note string) error
+}
+
 // SelfApplier is implemented by hosts that can apply changes to the stack Moorage itself
 // runs from (Local and Remote): save, then a helper container runs compose up and rolls
 // back if Moorage doesn't come back. An older agent answers 404 (IsUnsupported).

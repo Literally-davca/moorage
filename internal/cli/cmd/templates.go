@@ -50,9 +50,10 @@ func newTemplatesCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "inspect <source>/<id>",
-			Short: "Show template variables and compose preview",
-			Args:  cobra.ExactArgs(1),
+			Use:               "inspect <source>/<id>",
+			Short:             "Show template variables and compose preview",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeTemplates(opts),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				src, id, ok := strings.Cut(args[0], "/")
 				if !ok {
@@ -91,9 +92,10 @@ func newTemplatesCmd(opts *rootOpts) *cobra.Command {
 	var vars []string
 	var deployUp bool
 	deployCmd := &cobra.Command{
-		Use:   "deploy <source>/<id>",
-		Short: "Render a template and create a stack on the target host",
-		Args:  cobra.ExactArgs(1),
+		Use:               "deploy <source>/<id>",
+		Short:             "Render a template and create a stack on the target host",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTemplates(opts),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			src, id, ok := strings.Cut(args[0], "/")
 			if !ok {

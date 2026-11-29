@@ -14,6 +14,30 @@ import (
 	"moorage/internal/cli/client"
 )
 
+func formatLockState(on bool, reason string) string {
+	state := "off"
+	if on {
+		state = "on"
+	}
+	switch reason {
+	case "unset":
+		return state + " (not set in environment)"
+	case "false":
+		return state + " (set to false)"
+	case "read_only":
+		return state + " (MOORAGE_READ_ONLY)"
+	case "demo":
+		return state + " (MOORAGE_DEMO)"
+	case "via_terminal":
+		return state + " (via MOORAGE_TERMINAL)"
+	case "default":
+		return state + " (default)"
+	case "enabled":
+		return state + " (enabled)"
+	}
+	return state
+}
+
 func newUpdatesCmd(opts *rootOpts) *cobra.Command {
 	root := &cobra.Command{
 		Use:     "updates",
@@ -57,9 +81,10 @@ func newUpdatesCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "check [stack]",
-			Short: "Check image updates for all stacks or one stack",
-			Args:  cobra.MaximumNArgs(1),
+			Use:               "check [stack]",
+			Short:             "Check image updates for all stacks or one stack",
+			Args:              cobra.MaximumNArgs(1),
+			ValidArgsFunction: completeStacks(opts, 1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				c, hostID, err := opts.connect(ctx)
@@ -84,9 +109,10 @@ func newUpdatesCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "apply <stack>",
-			Short: "Pull updated images and recreate a stack",
-			Args:  cobra.ExactArgs(1),
+			Use:               "apply <stack>",
+			Short:             "Pull updated images and recreate a stack",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeStacks(opts, 1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				c, hostID, err := opts.connect(ctx)
@@ -104,9 +130,10 @@ func newUpdatesCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:   "rollback <stack>",
-			Short: "Roll back last image update on a stack",
-			Args:  cobra.ExactArgs(1),
+			Use:               "rollback <stack>",
+			Short:             "Roll back last image update on a stack",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeStacks(opts, 1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ctx := cmd.Context()
 				c, hostID, err := opts.connect(ctx)
@@ -197,6 +224,21 @@ func newDepsCmd(opts *rootOpts) *cobra.Command {
 		Use:   "add <from-stack> <to-stack>",
 		Short: "Add a manual dependency edge (<from-stack> depends on <to-stack>)",
 		Args:  cobra.ExactArgs(2),
+		ValidArgsFunction: func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
+			if len(args) >= 2 {
+				return nil, cobra.ShellCompDirectiveNoFileComp
+			}
+			if len(args) == 1 && toHost != "" {
+				ctx, cancel := completionCtx(cmd)
+				defer cancel()
+				c, err := opts.client()
+				if err != nil {
+					return nil, cobra.ShellCompDirectiveNoFileComp
+				}
+				return fetchStackCompletions(ctx, c, toHost, toComplete), cobra.ShellCompDirectiveNoFileComp
+			}
+			return completeStacks(opts, 2)(cmd, args, toComplete)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, hostID, err := opts.connect(ctx)
@@ -221,13 +263,15 @@ func newDepsCmd(opts *rootOpts) *cobra.Command {
 		},
 	}
 	addCmd.Flags().StringVar(&toHost, "to-host", "", "target host ID if upstream stack lives on another host")
+	_ = addCmd.RegisterFlagCompletionFunc("to-host", completeHosts(opts, 0))
 	root.AddCommand(addCmd)
 
 	root.AddCommand(&cobra.Command{
-		Use:     "remove <from-stack> <dep-id>",
-		Aliases: []string{"rm"},
-		Short:   "Delete a manual dependency edge",
-		Args:    cobra.ExactArgs(2),
+		Use:               "remove <from-stack> <dep-id>",
+		Aliases:           []string{"rm"},
+		Short:             "Delete a manual dependency edge",
+		Args:              cobra.ExactArgs(2),
+		ValidArgsFunction: completeStacks(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, hostID, err := opts.connect(ctx)
@@ -295,8 +339,26 @@ func newHostsCmd(opts *rootOpts) *cobra.Command {
 				if opts.jsonOut {
 					return printJSON(cmd.OutOrStdout(), info)
 				}
-				fmt.Fprintf(cmd.OutOrStdout(), "Host: %s (%s/%s)\nEngine: %s %s\nCPUs: %d · Mem: %d MiB\nStacks dir: %s\n",
-					info.Name, info.OS, info.Arch, info.Engine, info.EngineVersion, info.CPUs, info.MemBytes/(1024*1024), info.StacksDir)
+				out := cmd.OutOrStdout()
+				fmt.Fprintf(out, "Host: %s\nEngine: %s %s (reachable: %v, rootless: %v)\nStacks dir: %s\n",
+					info.Name, info.Engine, info.EngineVersion, info.Reachable, info.Rootless, info.StacksDir)
+				if len(info.StacksDirs) > 0 {
+					fmt.Fprintln(out, "Stacks folders:")
+					for _, d := range info.StacksDirs {
+						fmt.Fprintf(out, "  - %s (%s)\n", d.Path, d.Source)
+					}
+				}
+				fmt.Fprintln(out, "Locks:")
+				fmt.Fprintf(out, "  read-only:       %s\n", formatLockState(info.Locks.ReadOnly, info.Locks.Reasons["readOnly"]))
+				fmt.Fprintf(out, "  terminal:        %s\n", formatLockState(info.Locks.Terminal, info.Locks.Reasons["terminal"]))
+				fmt.Fprintf(out, "  host-terminal:   %s\n", formatLockState(info.Locks.HostTerminal, info.Locks.Reasons["hostTerminal"]))
+				fmt.Fprintf(out, "  exec:            %s\n", formatLockState(info.Locks.Exec, info.Locks.Reasons["exec"]))
+				fmt.Fprintf(out, "  manage-external: %s\n", formatLockState(info.Locks.ManageExternal, info.Locks.Reasons["manageExternal"]))
+				fmt.Fprintf(out, "  self-update:     %s\n", formatLockState(info.Locks.SelfUpdate, info.Locks.Reasons["selfUpdate"]))
+				fmt.Fprintf(out, "  tailscale-serve: %v\n", info.Locks.TailscaleServe)
+				if len(info.Locks.ExtraStacksDirs) > 0 {
+					fmt.Fprintf(out, "  extra-stacks:    %s\n", strings.Join(info.Locks.ExtraStacksDirs, ", "))
+				}
 				return nil
 			},
 		},
@@ -323,10 +385,11 @@ func newHostsCmd(opts *rootOpts) *cobra.Command {
 			},
 		},
 		&cobra.Command{
-			Use:     "remove <host-id>",
-			Aliases: []string{"rm"},
-			Short:   "Remove a paired agent from the hub",
-			Args:    cobra.ExactArgs(1),
+			Use:               "remove <host-id>",
+			Aliases:           []string{"rm"},
+			Short:             "Remove a paired agent from the hub",
+			Args:              cobra.ExactArgs(1),
+			ValidArgsFunction: completeHosts(opts, 1),
 			RunE: func(cmd *cobra.Command, args []string) error {
 				ok, err := opts.confirm(cmd, fmt.Sprintf("Remove agent host %q?", args[0]))
 				if err != nil || !ok {
@@ -597,12 +660,14 @@ func newSystemCmd(opts *rootOpts) *cobra.Command {
 	}
 	updCmd.Flags().BoolVar(&apply, "apply", false, "apply available Moorage updates")
 	updCmd.Flags().StringSliceVar(&targets, "targets", nil, "node IDs to update (empty = all)")
+	_ = updCmd.RegisterFlagCompletionFunc("targets", completeHosts(opts, 0))
 	root.AddCommand(updCmd)
 
 	root.AddCommand(&cobra.Command{
-		Use:   "rollback <node>",
-		Short: "Roll back a Moorage node (hub or agent ID) to its previous version",
-		Args:  cobra.ExactArgs(1),
+		Use:               "rollback <node>",
+		Short:             "Roll back a Moorage node (hub or agent ID) to its previous version",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeHosts(opts, 1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ok, err := opts.confirm(cmd, fmt.Sprintf("Roll back Moorage node %q?", args[0]))
 			if err != nil || !ok {
@@ -698,13 +763,20 @@ func newTokenCmd(opts *rootOpts) *cobra.Command {
 	createCmd.Flags().StringVar(&role, "role", "admin", "token role: admin or viewer")
 	createCmd.Flags().StringSliceVar(&scopes, "scope", nil, "scopes: read, deploy, admin")
 	createCmd.Flags().IntVar(&expiresDays, "expires", 0, "expiry in days (0 = never)")
+	_ = createCmd.RegisterFlagCompletionFunc("role", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return []string{"admin", "viewer"}, cobra.ShellCompDirectiveNoFileComp
+	})
+	_ = createCmd.RegisterFlagCompletionFunc("scope", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+		return []string{"read", "deploy", "admin"}, cobra.ShellCompDirectiveNoFileComp
+	})
 	root.AddCommand(createCmd)
 
 	root.AddCommand(&cobra.Command{
-		Use:     "delete <id>",
-		Aliases: []string{"rm", "revoke"},
-		Short:   "Revoke an API token",
-		Args:    cobra.ExactArgs(1),
+		Use:               "delete <id>",
+		Aliases:           []string{"rm", "revoke"},
+		Short:             "Revoke an API token",
+		Args:              cobra.ExactArgs(1),
+		ValidArgsFunction: completeTokens(opts),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			c, err := opts.client()
@@ -771,6 +843,7 @@ func newAuditCmd(opts *rootOpts) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&stack, "stack", "", "filter by stack name")
+	_ = cmd.RegisterFlagCompletionFunc("stack", completeStacksFlag(opts))
 	cmd.Flags().StringVar(&actor, "actor", "", "filter by actor username")
 	cmd.Flags().StringVar(&action, "action", "", "filter by action prefix")
 	cmd.Flags().IntVar(&limit, "limit", 50, "maximum entries to show")

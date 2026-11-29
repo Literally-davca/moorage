@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import { api, type LinkResult, type Role, type UserInfo, type UsersPage } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Confirm from '../lib/Confirm.svelte';
   import Select from '../lib/Select.svelte';
 
@@ -180,7 +181,7 @@
   <section class="card card-pad grid1" aria-label="All users">
     <p class="section-title">All users</p>
     {#if page === null}
-      <span class="skeleton" style="height:12px;width:220px;display:block"></span>
+      <SkeletonRows rows={3} />
     {:else}
       <ul class="list">
         {#each page.users as u (u.id)}

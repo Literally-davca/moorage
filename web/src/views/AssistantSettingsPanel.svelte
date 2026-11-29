@@ -169,7 +169,10 @@
         {/if}
         <div class="models">
           {#if found[p.id]?.loading}
-            <span class="meta">Loading models…</span>
+            <div class="models-skel" aria-busy="true" aria-label="Loading models">
+              <span class="skeleton" style="height:12px;width:140px;display:inline-block"></span>
+              <span class="skeleton" style="height:12px;width:96px;display:inline-block"></span>
+            </div>
           {:else if found[p.id]?.error}
             <span class="meta warn">Couldn't load models: {found[p.id].error}</span>
           {/if}

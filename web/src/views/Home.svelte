@@ -2,8 +2,11 @@
   import { untrack } from 'svelte';
   import { api, engineLabel, formatBytes, statusLabel, type AutoRollback, type Check, type ContainerInfo, type HostInfo, type Op, type StackSummary, type Trial } from '../lib/api';
   import { app, canEdit, currentHost, isAdmin, link, setHost, userPrefs } from '../lib/state.svelte';
+  import { lockTooltip } from '../lib/locks';
   import { checkStatusLabel } from '../lib/checks';
   import Icon from '../lib/Icon.svelte';
+  import { animateNumber } from '../lib/motion';
+  import SkeletonCards from '../lib/SkeletonCards.svelte';
   import ServiceLinksCard from './ServiceLinksCard.svelte';
   import MetricChart from '../lib/MetricChart.svelte';
   import Confirm from '../lib/Confirm.svelte';
@@ -132,6 +135,37 @@
     return vals.map((v, i) => `${((i / (vals.length - 1)) * 100).toFixed(1)},${(28 - (v / top) * 26).toFixed(1)}`).join(' ');
   }
 
+  // M23 (item 4): concurrent stack counts across connected hosts every 30 s
+  let hostCounts = $state<Record<string, { up: number; total: number }>>({});
+  async function loadHostCounts() {
+    if (app.hosts.length <= 1) return;
+    const connected = app.hosts.filter((h) => h.connected);
+    if (connected.length === 0) return;
+    const res = await Promise.allSettled(connected.map((h) => api.stacks(h.id)));
+    const next: Record<string, { up: number; total: number }> = { ...hostCounts };
+    connected.forEach((h, i) => {
+      const r = res[i];
+      if (r.status === 'fulfilled' && !r.value.error) {
+        const list = r.value.stacks ?? [];
+        next[h.id] = { up: list.filter((s) => s.status === 'up').length, total: list.length };
+      }
+    });
+    hostCounts = next;
+  }
+
+  $effect(() => {
+    const key = app.hosts.map((h) => `${h.id}:${h.connected ? 1 : 0}`).join(',');
+    if (app.hosts.length <= 1) return;
+    void key;
+    untrack(() => {
+      void loadHostCounts();
+    });
+    const t = setInterval(() => {
+      if (!document.hidden) void loadHostCounts();
+    }, 30000);
+    return () => clearInterval(t);
+  });
+
   $effect(() => {
     void app.host;
     untrack(() => {
@@ -152,6 +186,52 @@
   const startWarnings = $derived(isAdmin() ? (app.nav?.startWarnings ?? []) : []);
   const attentionCount = $derived(attentionStacks.length + attentionChecks.length + startWarnings.length);
   const runningCount = $derived((stacks ?? []).filter((s) => s.status === 'up').length);
+  // M23 (C2/C3/C4): first-load stagger (<=12), status-change flash only when status changes, smooth count tween
+  let firstLoad = $state(true);
+  let flashed = $state<Record<string, boolean>>({});
+  let prevHostKey = '';
+  let prevStackStatus = new Map<string, string>();
+  let shownRunning = $state(0);
+
+  $effect(() => {
+    const target = runningCount;
+    const cur = untrack(() => shownRunning);
+    return animateNumber(cur, target, 200, (v) => (shownRunning = v));
+  });
+
+  $effect(() => {
+    const h = app.host;
+    const list = stacks;
+    if (h !== prevHostKey) {
+      prevHostKey = h;
+      prevStackStatus = new Map();
+      firstLoad = true;
+    }
+    if (!list) return;
+    const nextFlash: string[] = [];
+    const nextMap = new Map<string, string>();
+    for (const s of list) {
+      nextMap.set(s.name, s.status);
+      const old = prevStackStatus.get(s.name);
+      if (old !== undefined && old !== s.status) nextFlash.push(s.name);
+    }
+    prevStackStatus = nextMap;
+    if (firstLoad) {
+      setTimeout(() => (firstLoad = false), 320);
+    }
+    if (nextFlash.length > 0) {
+      untrack(() => {
+        const up = { ...flashed };
+        for (const n of nextFlash) up[n] = true;
+        flashed = up;
+        setTimeout(() => {
+          const cleared = { ...flashed };
+          for (const n of nextFlash) delete cleared[n];
+          flashed = cleared;
+        }, 260);
+      });
+    }
+  });
 
   // M21D (Home mix): the stacks as tiles or a list (remembered per user), with filter chips
   let updatesByStack = $state<Record<string, number>>({});
@@ -196,14 +276,40 @@
   }
 
 
-  function seen(iso?: string): string {
-    if (!iso) return 'never connected';
-    const s = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (s < 3600) return `seen ${Math.max(1, Math.round(s / 60))} min ago`;
-    if (s < 86400) return `seen ${Math.round(s / 3600)} h ago`;
-    return `seen ${Math.round(s / 86400)} d ago`;
+  function offlineAge(iso?: string): string {
+    if (!iso) return 'never';
+    const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+    if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min`;
+    if (s < 86400) return `${Math.round(s / 3600)} h`;
+    return `${Math.round(s / 86400)} d`;
   }
 </script>
+
+<!-- M21D / M23 (item 4): every host at the top, only with 2+ hosts; a click switches host -->
+{#if app.hosts.length > 1}
+  <nav class="hostrow" aria-label="Hosts">
+    {#each app.hosts as h (h.id)}
+      {@const counts = hostCounts[h.id]}
+      <button type="button" class="hostchip" class:on={h.id === app.host} aria-pressed={h.id === app.host} onclick={() => setHost(h.id)}>
+        <span class="dot {h.connected ? 'up' : 'offline'}"></span>
+        <strong>{h.name}</strong>
+        <span class="host-tag">{h.kind === 'local' ? 'hub' : 'agent'}</span>
+        {#if h.readOnly}<span class="host-tag ro" title="Read-only"><Icon name="lock" /> RO</span>{/if}
+        {#if h.connected}
+          {#if counts}
+            <span class="host-stat num" class:all={counts.total > 0 && counts.up === counts.total} class:partial={counts.total > 0 && counts.up < counts.total}>
+              {counts.up}/{counts.total} up
+            </span>
+          {:else}
+            <span class="host-stat num">–</span>
+          {/if}
+        {:else}
+          <span class="host-stat offline num">offline · {offlineAge(h.lastSeen)}</span>
+        {/if}
+      </button>
+    {/each}
+  </nav>
+{/if}
 
 {#if stacks !== null && stacks.length === 0}
   <section class="card empty">
@@ -217,20 +323,7 @@
     {#if canEdit()}<a class="btn btn-primary" href={link('new')}><Icon name="plus" /> Create stack</a>{/if}
   </section>
 {:else if stacks !== null}
-  <div class="home">
-    <!-- M21D: every host at the top, only with 2+ hosts; a click switches host -->
-    {#if app.hosts.length > 1}
-      <nav class="hostrow" aria-label="Hosts">
-        {#each app.hosts as h (h.id)}
-          <button type="button" class="hostchip" class:on={h.id === app.host} aria-pressed={h.id === app.host} onclick={() => setHost(h.id)}>
-            <span class="dot {h.connected ? 'up' : 'offline'}"></span>
-            <strong>{h.name}</strong>
-            {#if h.readOnly}<Icon name="lock" />{/if}
-            <span class="meta">{h.connected ? (h.kind === 'local' ? 'hub' : 'online') : seen(h.lastSeen)}</span>
-          </button>
-        {/each}
-      </nav>
-    {/if}
+  <div class="home fade-content">
 
     {#if rollbacks.length > 0}
       <section class="card card-pad rollback-banner" role="alert">
@@ -256,7 +349,7 @@
         <div>
           <h1 class="title">{host?.name ?? 'Host'}</h1>
           <p class="meta">
-            {[`${stacks.length} stacks (${runningCount} up)`, engineLabel(host), host?.hostIp, host?.stacksDir].filter(Boolean).join(' · ')}
+            {[`${stacks.length} stacks (${shownRunning} up)`, engineLabel(host), host?.hostIp, host?.stacksDir].filter(Boolean).join(' · ')}
           </p>
           {#if host?.resources}
             <p class="meta res">
@@ -284,9 +377,7 @@
               title={
                 canHostTerminal
                   ? 'Open interactive shell in the host OS'
-                  : host?.locks?.readOnly || curEntry?.readOnly
-                    ? 'Host is read-only (MOORAGE_READ_ONLY=true)'
-                    : 'Set MOORAGE_HOST_TERMINAL=true on this host to enable host terminal'
+                  : lockTooltip('hostTerminal', 'MOORAGE_HOST_TERMINAL', false, host?.locks?.reasons ?? curEntry?.locks?.reasons, !!(host?.locks?.readOnly || curEntry?.readOnly))
               }
               onclick={() => (openHostTerm = !openHostTerm)}
             >
@@ -398,8 +489,14 @@
           <p class="meta">No stack matches this filter.</p>
         {:else if view === 'tiles'}
           <ul class="tiles">
-            {#each shownStacks as s (s.name)}
-              <li class="card tile" class:bad={isProblem(s)}>
+            {#each shownStacks as s, i (s.name)}
+              <li
+                class="card tile"
+                class:bad={isProblem(s)}
+                class:row-flash={!!flashed[s.name]}
+                class:stagger-item={firstLoad && i < 12}
+                style={firstLoad && i < 12 ? `--stagger-d:${i * 18}ms` : undefined}
+              >
                 <a class="tile-name" href={stackHref(s)}>
                   <span class="dot {s.status}"></span>
                   <strong>{s.displayName || s.name}</strong>
@@ -423,8 +520,12 @@
           </ul>
         {:else}
           <ul class="card rows list">
-            {#each shownStacks as s (s.name)}
-              <li>
+            {#each shownStacks as s, i (s.name)}
+              <li
+                class:row-flash={!!flashed[s.name]}
+                class:stagger-item={firstLoad && i < 12}
+                style={firstLoad && i < 12 ? `--stagger-d:${i * 18}ms` : undefined}
+              >
                 <a class="row-link" href={stackHref(s)}>
                   <span class="dot {s.status}"></span>
                   <span class="n">{s.displayName || s.name}</span>
@@ -527,6 +628,17 @@
     {/if}
 
   </div>
+{:else}
+  <div class="home" aria-busy="true" aria-label="Loading host">
+    <section class="card card-pad" style="display:grid;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <span class="skeleton" style="height:18px;width:160px"></span>
+        <span class="skeleton" style="height:24px;width:96px;border-radius:var(--r-md)"></span>
+      </div>
+      <span class="skeleton" style="height:12px;width:55%"></span>
+    </section>
+    <SkeletonCards count={6} />
+  </div>
 {/if}
 
 <Confirm bind:open={removeOpen} title="Remove {confirmRemove?.stack}?" danger confirmLabel="Remove"
@@ -588,11 +700,12 @@
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+    margin-bottom: 14px;
   }
   .hostchip {
     display: inline-flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     padding: 8px 12px;
     border: 0;
     border-radius: var(--r-lg);
@@ -602,12 +715,50 @@
     font: inherit;
     font-size: 13px;
     cursor: pointer;
+    transition: transform 140ms var(--ease-out), box-shadow 150ms var(--ease-out);
   }
   .hostchip:hover {
     box-shadow: inset 0 0 0 1px var(--rope-stronger);
   }
+  .hostchip:active {
+    transform: scale(0.98);
+  }
+  .hostchip .dot {
+    transition: background-color 200ms var(--ease-out);
+  }
   .hostchip.on {
     box-shadow: inset 0 0 0 2px var(--buoy);
+  }
+  .host-tag {
+    padding: 1px 6px;
+    border-radius: var(--r-sm);
+    background: var(--well);
+    color: var(--haze);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .host-tag.ro {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    background: var(--signal-wash);
+    color: var(--signal-text);
+  }
+  .host-stat {
+    color: var(--haze);
+    font-size: 12px;
+    transition: color 200ms var(--ease-out), opacity 200ms var(--ease-out);
+  }
+  .host-stat.all {
+    color: var(--afloat-text);
+  }
+  .host-stat.partial {
+    color: var(--signal-text);
+  }
+  .host-stat.offline {
+    color: var(--haze);
   }
   .stacks {
     display: grid;
@@ -680,6 +831,10 @@
     gap: 6px;
     align-content: start;
     padding: 12px 14px;
+    transition: transform 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
+  }
+  .tile:hover {
+    box-shadow: inset 0 0 0 1px var(--rope-stronger);
   }
   .tile.bad {
     box-shadow: inset 0 0 0 1px var(--signal);
@@ -862,6 +1017,7 @@
     display: block;
     height: 100%;
     background: var(--afloat);
+    transition: width 220ms var(--ease-out);
   }
   .res-item.warn .bar span {
     background: var(--signal);

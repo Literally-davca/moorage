@@ -17,6 +17,7 @@
     answerChoice,
     reset,
     builtinCommands,
+    quickPrompts,
     lastAnswerChanged,
     userMessageCount,
     MAX_MESSAGES,
@@ -138,13 +139,11 @@
     }
   }
 
-  // ---- empty state ----
+  // ---- empty state (M23: derived from builtinCommands + user slash commands) ----
   const suggestions = $derived.by(() => {
-    const r = app.route as { page: string; name?: string; tab?: string };
-    if (r.page === 'stack' && r.name) return [`Why is ${r.name} failing?`, `Explain the stack ${r.name}`, `Where does ${r.name} run?`];
-    if (r.page === 'settings') return ['Where do I set up alerts?', 'How do I add a host?'];
-    if (r.page === 'monitoring' || r.page === 'check') return ['Which checks are down and why?', 'How do I add a check?'];
-    return ['Which stacks need attention?', 'Where does my media server run?', 'How do I add a new service?'];
+    void app.route;
+    void chat.commands;
+    return quickPrompts();
   });
 
   // ---- memory (M20E) ----
@@ -270,8 +269,8 @@
       <div class="empty">
         <p class="meta">Ask about your stacks, why something fails, or where a setting is.</p>
         <div class="sugg">
-          {#each suggestions as s (s)}
-            <button type="button" class="btn btn-sm" onclick={() => { chat.input = s; chat.focusTick++; }}>{s}</button>
+          {#each suggestions as s (s.text)}
+            <button type="button" class="btn btn-sm" onclick={() => { chat.input = s.text; chat.focusTick++; }}>{s.label}</button>
           {/each}
         </div>
         <p class="meta small">
@@ -356,7 +355,7 @@
           {#if !it.streaming}
             <div class="answer-acts">
               {#if it.text}
-                <button type="button" class="btn btn-ghost btn-sm" onclick={() => copyAnswer(it.text, i)} title={it.tokens ? `${it.tokens.toLocaleString()} tokens · ${it.model ?? ''}` : it.model}>
+                <button type="button" class="btn btn-ghost btn-sm" class:copy-pop={copiedIdx === i} onclick={() => copyAnswer(it.text, i)} title={it.tokens ? `${it.tokens.toLocaleString()} tokens · ${it.model ?? ''}` : it.model}>
                   <Icon name={copiedIdx === i ? 'check' : 'copy'} /> {copiedIdx === i ? 'Copied' : 'Copy'}
                 </button>
               {/if}

@@ -2,7 +2,9 @@
   import { untrack } from 'svelte';
   import { api, engineLabel, formatBytes, type Channel, type HostEntry, type JoinToken, type PrunePreview, type WatchdogAgent } from '../lib/api';
   import { app, isAdmin, setHost } from '../lib/state.svelte';
+  import { lockTooltip } from '../lib/locks';
   import Icon from '../lib/Icon.svelte';
+  import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Confirm from '../lib/Confirm.svelte';
   import SystemUpdates from '../lib/SystemUpdates.svelte';
   import MultiSelect from '../lib/MultiSelect.svelte';
@@ -66,6 +68,7 @@
   let editName = $state('');
   let editIp = $state('');
   let editDomain = $state('');
+  let editDefaultDir = $state('');
   let removing = $state<HostEntry | null>(null);
   let confirmRemove = $state(false);
   let beszelUrl = $state('');
@@ -219,14 +222,16 @@
     editName = h.name;
     editIp = h.hostIp ?? '';
     editDomain = h.baseDomain ?? '';
+    editDefaultDir = h.defaultStacksDir ?? h.stacksDir ?? h.stacksDirs?.[0]?.path ?? '';
   }
 
   async function saveHostEdit(h: HostEntry) {
     try {
-      const patch: { name?: string; hostIp?: string; baseDomain?: string } = {};
+      const patch: { name?: string; hostIp?: string; baseDomain?: string; defaultStacksDir?: string } = {};
       if (h.kind === 'agent') patch.name = editName.trim();
       if (!h.hostIpFromEnv) patch.hostIp = editIp.trim();
       if (!h.baseDomainFromEnv) patch.baseDomain = editDomain.trim();
+      if ((h.stacksDirs?.length ?? 0) >= 2 && editDefaultDir) patch.defaultStacksDir = editDefaultDir;
       await api.updateHost(h.id, patch);
       editing = null;
       await load();
@@ -457,7 +462,7 @@
 
   <section class="card list" aria-label="Hosts">
     {#if !hosts}
-      <div class="row"><span class="skeleton" style="height:14px;width:40%"></span></div>
+      <div class="row"><SkeletonRows rows={3} /></div>
     {:else if hosts.length === 0}
       <p class="meta row">No hosts yet. Add the first one below.</p>
     {:else}
@@ -486,6 +491,14 @@
                   disabled={h.baseDomainFromEnv}
                   title={h.baseDomainFromEnv ? 'Set via MOORAGE_BASE_DOMAIN environment variable' : 'Prefills template domains on this host'}
                 />
+                {#if (h.stacksDirs?.length ?? 0) >= 2}
+                  <Select
+                    label="Default stacks folder"
+                    value={editDefaultDir}
+                    items={(h.stacksDirs ?? []).map((d) => ({ value: d.path, label: d.path }))}
+                    onchange={(v) => (editDefaultDir = v)}
+                  />
+                {/if}
                 <button class="btn btn-primary" disabled={h.kind === 'agent' && !editName.trim()}>Save</button>
                 <button type="button" class="btn btn-ghost" onclick={() => (editing = null)}>Cancel</button>
               </form>
@@ -508,7 +521,11 @@
               {#if h.hostname && h.hostname !== h.name}<span>{h.hostname}</span>{/if}
               {#if engineLabel(h)}<span>{engineLabel(h)}</span>{/if}
               {#if h.version}<span>Agent {h.version}</span>{/if}
-              {#if h.stacksDir}<span class="mono">{h.stacksDir}</span>{/if}
+              {#if h.stacksDir}
+                <span class="mono" title={h.stacksDirs?.map((d) => `${d.path} (${d.source})`).join('\n') || h.stacksDir}>
+                  {h.defaultStacksDir && h.defaultStacksDir !== h.stacksDir ? h.defaultStacksDir : h.stacksDir}{(h.stacksDirs?.length ?? 0) > 1 ? ` (+${(h.stacksDirs?.length ?? 1) - 1})` : ''}
+                </span>
+              {/if}
             </div>
           </div>
           {#if isAdmin() && editing !== h.id}
@@ -522,9 +539,7 @@
                   title={
                     hostTermOk
                       ? 'Open interactive shell in this host OS'
-                      : h.readOnly
-                        ? 'Host is read-only (MOORAGE_READ_ONLY=true)'
-                        : 'Set MOORAGE_HOST_TERMINAL=true on this host to enable host terminal'
+                      : lockTooltip('hostTerminal', 'MOORAGE_HOST_TERMINAL', false, h.locks?.reasons, h.readOnly)
                   }
                   onclick={() => (hostTermTarget = h)}
                 >
@@ -578,7 +593,7 @@
         <button type="button" class="btn btn-ghost" onclick={() => (pruneHost = null)}><Icon name="x" /> Close</button>
       </div>
       {#if pruneLoading}
-        <div class="skeleton" style="height:14px;width:45%"></div>
+        <SkeletonRows rows={3} compact />
       {:else if pruneData}
         <div class="prune-grid">
           <label class="check">
