@@ -217,28 +217,40 @@
   });
 
   const graphNodes = $derived.by(() => {
-    const linkedKeys = new Set<string>();
+    const stackLinked = new Set<string>();
     for (const e of filteredEdges) {
-      linkedKeys.add(refKey(e.from));
-      linkedKeys.add(refKey(e.to));
+      if (e.source === 'implicit') continue;
+      stackLinked.add(refKey(e.from));
+      stackLinked.add(refKey(e.to));
     }
-    return (data?.nodes ?? []).filter((n) => {
+    const visibleHosts = new Set<string>();
+    const keptStacks = (data?.nodes ?? []).filter((n) => {
+      if (n.isHost || n.stack === '@host') return false;
       if (hideExternal && scope === 'current' && n.external) return false;
-      const isLinked = linkedKeys.has(refKey(n));
-      if (!isLinked && (!showStandalone || compact)) return false; // compact: a row of chips instead
-      if (onlyUnhealthy && !isLinked && !isNodeUnhealthy(n)) return false;
+      const isLinked = stackLinked.has(refKey(n));
+      if (!showStandalone && !isLinked) return false;
+      if (onlyUnhealthy && !isNodeUnhealthy(n) && !isLinked) return false;
+      visibleHosts.add(n.hostId);
       return true;
     });
+    const hostRoots = (data?.nodes ?? []).filter((n) => {
+      if (!n.isHost && n.stack !== '@host') return false;
+      if (hideExternal && scope === 'current' && n.external) return false;
+      if (onlyUnhealthy && !isNodeUnhealthy(n) && !visibleHosts.has(n.hostId)) return false;
+      return visibleHosts.has(n.hostId) || (!onlyUnhealthy && scope === 'all');
+    });
+    return [...hostRoots, ...keptStacks];
   });
 
   const alone = $derived.by(() => {
     const linkedAll = new Set<string>();
     for (const e of data?.edges ?? []) {
+      if (e.source === 'implicit') continue;
       if (hideIgnored && e.ignored) continue;
       linkedAll.add(refKey(e.from));
       linkedAll.add(refKey(e.to));
     }
-    return (data?.nodes ?? []).filter((n) => !n.external && !linkedAll.has(refKey(n)));
+    return (data?.nodes ?? []).filter((n) => !n.isHost && n.stack !== '@host' && !n.external && !linkedAll.has(refKey(n)));
   });
 
   // M19F: in compact view the stacks without dependencies are one row of chips; the
@@ -291,18 +303,30 @@
     return `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`;
   }
 
-  function href(n: { hostId: string; stack: string }): string {
+  function href(n: { hostId: string; stack: string; isHost?: boolean }): string {
+    if (n.isHost || n.stack === '@host') return `#/h/${encodeURIComponent(n.hostId)}`;
     return `#/h/${encodeURIComponent(n.hostId)}/stacks/${encodeURIComponent(n.stack)}`;
   }
 
+  function hostRole(hostId: string): string {
+    const h = (data?.hosts ?? []).find((x) => x.id === hostId);
+    if (!h) return 'Agent';
+    return h.kind === 'local' ? 'Hub' : h.connected ? 'Agent' : 'Agent · offline';
+  }
+
   function label(n: DepNode): string {
+    if (n.isHost || n.stack === '@host') return `${n.displayName || n.hostName || n.hostId} (${hostRole(n.hostId)})`;
     const disp = stackLabel(n.hostId, n.stack, n.displayName);
     return n.external || scope === 'all' ? `${disp} (${n.hostName || n.hostId})` : disp;
   }
 
   function refDisplay(r: { hostId: string; stack: string }): string {
     const n = nodeByKey.get(refKey(r));
-    if (n) return stackLabel(n.hostId, n.stack, n.displayName);
+    if (n) {
+      if (n.isHost || n.stack === '@host') return n.displayName || n.hostName || n.hostId;
+      return stackLabel(n.hostId, n.stack, n.displayName);
+    }
+    if (r.stack === '@host') return r.hostId;
     return stackLabel(r.hostId, r.stack);
   }
 
@@ -310,6 +334,7 @@
     const n = nodeByKey.get(k);
     if (n) return label(n);
     const [h, s] = k.split('/');
+    if (s === '@host') return h;
     const disp = stackLabel(h, s);
     return h === app.host && scope !== 'all' ? disp : `${disp} (${h})`;
   }
@@ -319,9 +344,9 @@
   }
 
   const sortedEdges = $derived(
-    [...filteredEdges].sort(
-      (a, b) => Number(a.ignored) - Number(b.ignored) || a.from.stack.localeCompare(b.from.stack) || a.to.stack.localeCompare(b.to.stack),
-    ),
+    [...filteredEdges]
+      .filter((e) => e.source !== 'implicit')
+      .sort((a, b) => Number(a.ignored) - Number(b.ignored) || a.from.stack.localeCompare(b.from.stack) || a.to.stack.localeCompare(b.to.stack)),
   );
 
   // Zoom & Pan controls
@@ -552,6 +577,7 @@
         <div class="legend meta">
           <span><svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" class="e manual" /></svg> manual</span>
           <span><svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" class="e detected" /></svg> detected</span>
+          <span><svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" class="e implicit" /></svg> host</span>
           {#if !hideIgnored}
             <span><svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" class="e ignored" /></svg> ignored</span>
           {/if}
@@ -609,11 +635,14 @@
             <g transform="translate({panX}, {panY}) scale({zoom})">
               {#each graph.boxes as b (b.host.id)}
                 {@const roleTag = b.host.kind === 'local' ? 'Hub' : b.host.connected ? 'Agent' : 'Agent · offline'}
+                {@const hasHostNode = graph.placed.some((p) => (p.node.isHost || p.node.stack === '@host') && p.node.hostId === b.host.id)}
                 <g class="host-box" class:offline={!b.host.connected}>
                   <rect x={b.x + PAD} y={b.y + PAD} width={b.width} height={b.height} rx="12" class="hbox" />
-                  <circle cx={b.x + PAD + 16} cy={b.y + PAD + 18} r="4" class="hst" class:up={b.host.connected} />
-                  <text x={b.x + PAD + 26} y={b.y + PAD + 22} class="hname">{clip(b.host.name || b.host.id, 22)}</text>
-                  <text x={b.x + PAD + b.width - 14} y={b.y + PAD + 22} text-anchor="end" class="hkind">{roleTag}</text>
+                  {#if !hasHostNode}
+                    <circle cx={b.x + PAD + 16} cy={b.y + PAD + 18} r="4" class="hst" class:up={b.host.connected} />
+                    <text x={b.x + PAD + 26} y={b.y + PAD + 22} class="hname">{clip(b.host.name || b.host.id, 22)}</text>
+                    <text x={b.x + PAD + b.width - 14} y={b.y + PAD + 22} text-anchor="end" class="hkind">{roleTag}</text>
+                  {/if}
                 </g>
               {/each}
 
@@ -654,6 +683,7 @@
 
               {#each graph.placed as p (refKey(p.node))}
                 {@const k = refKey(p.node)}
+                {@const isHost = !!(p.node.isHost || p.node.stack === '@host')}
                 {@const cls = nodeClass(p.node)}
                 {@const inSub = subtree ? subtree.nodes.has(k) : true}
                 {@const isPinned = selectedKey === k}
@@ -661,6 +691,7 @@
                 {@const isUp = subtree ? subtree.upstreamDirect.has(k) || subtree.upstreamTransitive.has(k) : false}
                 <g
                   class="node"
+                  class:host-node={isHost}
                   class:faded={!!subtree && !inSub}
                   class:pinned={isPinned}
                   class:blast={isBlast}
@@ -674,9 +705,19 @@
                   onclick={(ev) => selectNode(k, ev)}
                   onkeydown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') selectNode(k, ev); }}
                 >
-                  <rect x={p.x + PAD} y={p.y + PAD} width={W} height={H} rx="8" class="box {cls}" class:loop={p.node.inCycle} />
-                  <title>{stackLabel(p.node.hostId, p.node.stack, p.node.displayName)} – {nodeText(p.node)}</title>
-                  {#if compact}
+                  <rect x={p.x + PAD} y={p.y + PAD} width={W} height={H} rx="8" class="box {cls}" class:host-box-node={isHost} class:loop={p.node.inCycle} />
+                  <title>{isHost ? label(p.node) : stackLabel(p.node.hostId, p.node.stack, p.node.displayName)} – {nodeText(p.node)}</title>
+                  {#if isHost}
+                    {@const dispHost = p.node.displayName || p.node.hostName || p.node.hostId}
+                    {#if compact}
+                      <circle cx={p.x + PAD + 12} cy={p.y + PAD + 15} r="4" class="st {cls}" />
+                      <text x={p.x + PAD + 22} y={p.y + PAD + 19} class="nname">{clip(dispHost, 15)}</text>
+                    {:else}
+                      <circle cx={p.x + PAD + 14} cy={p.y + PAD + 16} r="4" class="st {cls}" />
+                      <text x={p.x + PAD + 24} y={p.y + PAD + 20} class="nname">{clip(dispHost)}</text>
+                      <text x={p.x + PAD + 24} y={p.y + PAD + 36} class="nstat">{hostRole(p.node.hostId)} · {nodeText(p.node)}</text>
+                    {/if}
+                  {:else if compact}
                     {@const allUp = !p.node.total || (p.node.running ?? 0) === p.node.total}
                     <circle cx={p.x + PAD + 12} cy={p.y + PAD + 15} r="4" class="st {cls}" />
                     <text x={p.x + PAD + 22} y={p.y + PAD + 19} class="nname">
@@ -744,8 +785,8 @@
               </div>
 
               <div class="fp-foot">
-                <a class="btn btn-sm btn-primary" href={href(selectedNode)}>Open stack →</a>
-                {#if isAdmin()}
+                <a class="btn btn-sm btn-primary" href={href(selectedNode)}>{selectedNode.isHost || selectedNode.stack === '@host' ? 'Open host →' : 'Open stack →'}</a>
+                {#if isAdmin() && !selectedNode.isHost && selectedNode.stack !== '@host'}
                   <button type="button" class="btn btn-sm" onclick={openAdd}><Icon name="plus" /> Add dep</button>
                 {/if}
               </div>
@@ -759,7 +800,9 @@
                 </div>
                 <button type="button" class="btn btn-sm btn-ghost btn-icon" onclick={() => (selectedEdgeId = null)} aria-label="Close"><Icon name="x" /></button>
               </div>
-              {#if isAdmin()}
+              {#if selectedEdge.source === 'implicit'}
+                <p class="meta">Implicit host dependency — every stack depends on its host and cannot be removed or ignored.</p>
+              {:else if isAdmin()}
                 {#if !selectedEdge.ignored}
                   <div class="fp-field">
                     <span class="meta">Auto-restart dependent stack</span>
@@ -1109,6 +1152,11 @@
     stroke: var(--haze);
     stroke-dasharray: 6 4;
   }
+  .e.implicit {
+    stroke: var(--rope-stronger);
+    stroke-width: 1;
+    stroke-dasharray: 2 4;
+  }
   .e.ignored {
     stroke: var(--murk);
     stroke-dasharray: 2 4;
@@ -1166,6 +1214,10 @@
   }
   .box.loop {
     stroke-dasharray: 4 3;
+  }
+  .box.host-box-node {
+    fill: var(--well);
+    stroke-width: 1.5;
   }
   .node:hover .box,
   .node:focus-visible .box,

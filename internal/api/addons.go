@@ -53,6 +53,7 @@ var builtinAddonIDs = map[string]bool{
 	addonMCPServer:         true,
 	addonStatusSnapshot:    true,
 	addonAssistant:         true,
+	addonHomeAssistant:     true,
 }
 
 // AddonInfo describes one built-in or installed add-on in Settings -> Add-ons.
@@ -127,6 +128,20 @@ func (s *Server) listAddons(w http.ResponseWriter, r *http.Request) {
 	mcpOn, _ := s.store.AddonEnabled(ctx, addonMCPServer)
 	snapOn, _ := s.store.AddonEnabled(ctx, addonStatusSnapshot)
 	assistantOn, _ := s.store.AddonEnabled(ctx, addonAssistant)
+	haOn, _ := s.store.AddonEnabled(ctx, addonHomeAssistant)
+	haCfg, _ := s.savedHomeAssistant(ctx)
+	haDetail := "Configure an MQTT broker to auto-discover Moorage hosts, stacks and checks as Home Assistant entities."
+	if haOn && haCfg.Configured() && s.ha != nil {
+		if l := s.ha.Last(); !l.At.IsZero() {
+			if l.OK && l.Status == "connected" {
+				haDetail = fmt.Sprintf("Publishing %d entities to %s.", l.Entities, l.Broker)
+			} else if l.Error != "" {
+				haDetail = "MQTT error: " + l.Error
+			}
+		} else {
+			haDetail = "Broker " + haCfg.Describe() + " configured."
+		}
+	}
 
 	officialOn := false
 	if s.tpl != nil {
@@ -297,6 +312,21 @@ func (s *Server) listAddons(w http.ResponseWriter, r *http.Request) {
 			Toggleable:  !s.cfg.Demo,
 			DocsSlug:    "assistant",
 			DocsURL:     "https://github.com/Literally-davca/moorage/blob/main/docs/assistant.md",
+		},
+		{
+			ID:          addonHomeAssistant,
+			Name:        "Home Assistant (MQTT discovery)",
+			Description: "Auto-discovers every host, stack (via_device) and monitor check in Home Assistant over MQTT discovery with LWT availability and retained cleanup on deletion (read-only).",
+			Category:    "Integrations",
+			Kind:        "builtin",
+			RAM:         "+2–4 MB",
+			CPU:         "< 1%",
+			Enabled:     haOn,
+			Installed:   true,
+			Toggleable:  !s.cfg.Demo,
+			Detail:      haDetail,
+			DocsSlug:    "home-assistant",
+			DocsURL:     "https://github.com/Literally-davca/moorage/blob/main/docs/home-assistant.md",
 		},
 	}
 
@@ -764,13 +794,14 @@ func (s *Server) uninstallAddon(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	s.haRemoveStack(ia.HostID, ia.StackName)
 	setAuditTarget(r, id+"@"+ia.HostID)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) toggleBuiltinAddon(ctx context.Context, id string, enabled bool) error {
 	switch id {
-	case addonProxyLabels, addonCoolify, addonStackScheduler, addonSocketProxyCheck, addonRegistryWebhooks, addonMCPServer, addonStatusSnapshot, addonAssistant:
+	case addonProxyLabels, addonCoolify, addonStackScheduler, addonSocketProxyCheck, addonRegistryWebhooks, addonMCPServer, addonStatusSnapshot, addonAssistant, addonHomeAssistant:
 		if err := s.store.SetAddon(ctx, id, enabled); err != nil {
 			return err
 		}
@@ -779,6 +810,9 @@ func (s *Server) toggleBuiltinAddon(ctx context.Context, id string, enabled bool
 		}
 		if id == addonStatusSnapshot && enabled {
 			s.snapshot.Kick("enabled")
+		}
+		if id == addonHomeAssistant {
+			s.KickHomeAssistant()
 		}
 		return nil
 	case addonOfficialTemplates:

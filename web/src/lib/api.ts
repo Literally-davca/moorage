@@ -846,6 +846,17 @@ export interface GitLink {
   previewOf?: string;
   webhookUrl?: string;
 }
+export interface GitInspectResult {
+  commit: string;
+  message: string;
+  hasCompose: boolean;
+  composePath?: string;
+  compose?: string;
+  hasDockerfile: boolean;
+  dockerfilePath?: string;
+  suggestedCompose?: string;
+  hostKey?: string;
+}
 export interface ProxyConfig {
   kind: 'caddy' | 'traefik' | 'external';
   style?: 'caddy' | 'traefik';
@@ -1317,6 +1328,85 @@ export interface StatusSnapshot extends StatusSnapshotInput {
   last?: StatusSnapshotLast;
   stale: boolean;
 }
+export interface HomeAssistantLast {
+  at?: string;
+  ok: boolean;
+  status?: string;
+  error?: string;
+  broker?: string;
+  entities?: number;
+}
+export interface HomeAssistantInput {
+  brokerUrl: string;
+  username: string;
+  password: string;
+  prefix: string;
+}
+export interface HomeAssistantConfig {
+  enabled: boolean;
+  running: boolean;
+  brokerUrl: string;
+  username: string;
+  passwordSet: boolean;
+  prefix: string;
+  broker?: string;
+  last?: HomeAssistantLast;
+}
+export interface IntegrationSummary {
+  generatedAt: string;
+  summary: {
+    hostsOnline: number;
+    hostsTotal: number;
+    stacksRunning: number;
+    stacksPartial: number;
+    stacksStopped: number;
+    stacksTotal: number;
+    updatesAvailable: number;
+    checksUp: number;
+    checksDown: number;
+    checksTotal: number;
+  };
+  hosts: Array<{
+    id: string;
+    name: string;
+    online: boolean;
+    cpuPercent: number;
+    ramPercent: number;
+    diskPercent: number;
+    runningStacks: number;
+    updatesAvailable: number;
+  }>;
+  stacks: Array<{
+    hostId: string;
+    hostName: string;
+    name: string;
+    state: 'running' | 'partial' | 'stopped';
+    updateAvailable: boolean;
+    cpuPercent: number;
+    ramMb: number;
+  }>;
+  checks: Array<{
+    id: number;
+    name: string;
+    hostId?: string;
+    hostName?: string;
+    stack?: string;
+    status: 'up' | 'down';
+  }>;
+  updates: Array<{
+    hostId: string;
+    stack: string;
+    service: string;
+    ref: string;
+    newerTag?: string;
+    newerMajor?: string;
+  }>;
+  metrics: {
+    avgCpuPercent: number;
+    avgRamPercent: number;
+    maxDiskPercent: number;
+  };
+}
 
 export interface StatusPageInput {
   slug: string;
@@ -1580,8 +1670,8 @@ export interface StackDep {
   id: number;
   from: StackRef;
   to: StackRef;
-  source: 'detected' | 'manual';
-  reason?: 'network' | 'hostname';
+  source: 'detected' | 'manual' | 'implicit';
+  reason?: 'network' | 'hostname' | 'host';
   detail?: string;
   ignored: boolean;
   createdBy?: string;
@@ -1599,6 +1689,7 @@ export interface DepNode extends StackRef {
   checks?: CheckStatus | 'silenced';
   inCycle?: boolean;
   external?: boolean;
+  isHost?: boolean;
 }
 export interface DepDetection {
   at?: string;
@@ -1711,6 +1802,7 @@ export interface TemplateEntry {
   description: string;
   category: string;
   website?: string;
+  sidecarFor?: string[];
   error?: string;
 }
 export interface TemplateSourceInfo {
@@ -1760,6 +1852,14 @@ export interface RenderedTemplate {
 export interface TemplateRef {
   source: string;
   id: string;
+}
+export interface SetupCodeResult {
+  found: boolean;
+  label?: string;
+  code?: string;
+  service?: string;
+  imageKey?: string;
+  url?: string;
 }
 export interface AddonInfo {
   id: string;
@@ -2111,15 +2211,34 @@ export const api = {
   containerAction: (id: string, action: string, host?: string) =>
     request<Op>('POST', `/api/hosts/${enc(host ?? app.host)}/containers/${enc(id)}/actions/${enc(action)}`),
   externalAction: (name: string, action: string) => request<Op>('POST', `${H()}/external/${enc(name)}/actions/${enc(action)}`),
-  create: (name: string, compose: string, env: string, template?: TemplateRef, trial?: TrialRequest, dir?: string) =>
-    request<{ name: string; generated?: GeneratedValue[]; generatedNote?: string; op?: Op; trialError?: string }>('POST', `${H()}/stacks`, {
-      name,
-      compose,
-      env,
-      template,
-      trial,
-      ...(dir ? { dir } : {}),
-    }),
+  create: (
+    name: string,
+    compose: string,
+    env: string,
+    template?: TemplateRef,
+    trial?: TrialRequest,
+    dir?: string,
+    extra?: {
+      extraFiles?: Record<string, string>;
+      git?: { url: string; branch: string; path: string; auth: 'none' | 'token' | 'ssh'; secret: string; autoDeploy: boolean; previews: boolean };
+      attachStack?: string;
+    },
+  ) =>
+    request<{ name: string; generated?: GeneratedValue[]; generatedNote?: string; op?: Op; trialError?: string; webhookUrl?: string; gitError?: string }>(
+      'POST',
+      `${H()}/stacks`,
+      {
+        name,
+        compose,
+        env,
+        template,
+        trial,
+        ...(dir ? { dir } : {}),
+        ...(extra?.extraFiles ? { extraFiles: extra.extraFiles } : {}),
+        ...(extra?.git ? { git: extra.git } : {}),
+        ...(extra?.attachStack ? { attachStack: extra.attachStack } : {}),
+      },
+    ),
   /** M21E/M21F: the host's reverse proxy and tunnel, and the domains in use. */
   proxy: () => request<ProxyInfo>('GET', `${H()}/proxy`),
   setProxy: (c: ProxyConfig & { dnsToken?: string }) => request<{ config: ProxyConfig }>('PUT', `${H()}/proxy`, c),
@@ -2139,7 +2258,9 @@ export const api = {
   startMove: (name: string, target: string, acceptOutside: boolean) =>
     request<MoveStatus>('POST', `${H()}/stacks/${enc(name)}/move`, { target, confirm: true, acceptOutside }),
   moveState: (name: string) => request<MoveStatus | null>('GET', `${H()}/stacks/${enc(name)}/move`),
-  /** M21G: the stack's Git link. */
+  /** M21G / M23#13: the stack's Git link and branch inspection. */
+  gitInspect: (spec: { url: string; branch: string; path: string; auth: 'none' | 'token' | 'ssh'; secret?: string; stackName?: string }) =>
+    request<GitInspectResult>('POST', `${H()}/git/inspect`, spec),
   gitLink: (name: string) => request<GitLink>('GET', `${H()}/stacks/${enc(name)}/git`),
   setGitLink: (
     name: string,
@@ -2156,12 +2277,13 @@ export const api = {
   templates: () => request<TemplateCatalog>('GET', '/api/templates'),
   template: (source: string, id: string, host?: string) =>
     request<TemplateDetail>('GET', `/api/templates/${enc(source)}/${enc(id)}?host=${enc(host ?? app.host)}`),
-  renderTemplate: (source: string, id: string, values: Record<string, string>, hostId?: string) =>
+  renderTemplate: (source: string, id: string, values: Record<string, string>, hostId?: string, attachStack?: string) =>
     request<{ template: TemplateEntry; result: RenderedTemplate }>('POST', '/api/templates/render', {
       source,
       id,
       hostId: hostId ?? app.host,
       values,
+      ...(attachStack ? { attachStack } : {}),
     }),
   templateSources: () => request<{ sources: RemoteTemplateSource[]; dir: string }>('GET', '/api/templates/sources'),
   addTemplateSource: (url: string, allowLocal: boolean) =>
@@ -2175,6 +2297,9 @@ export const api = {
   selfApply: (name: string, compose: string, env: string) =>
     request<void>('POST', `${H()}/stacks/${enc(name)}/self-apply`, { compose, env }),
   remove: (name: string) => request<void>('DELETE', `${H()}/stacks/${enc(name)}`),
+  setupCode: (name: string) => request<SetupCodeResult>('GET', `${H()}/stacks/${enc(name)}/setup-code`),
+  setupCodeDone: (name: string, imageKey: string) =>
+    request<void>('POST', `${H()}/stacks/${enc(name)}/setup-code/done`, { imageKey }),
   action: (name: string, action: string, strategy?: DeployStrategy) =>
     request<Op>('POST', `${H()}/stacks/${enc(name)}/actions/${enc(action)}${strategy ? `?strategy=${strategy}` : ''}`),
   timeline: (name: string, q: TimelineQuery = {}) => {
@@ -2386,6 +2511,14 @@ export const api = {
   saveStatusSnapshot: (c: StatusSnapshotInput) => request<StatusSnapshot>('PUT', '/api/addons/status-snapshot/config', c),
   testStatusSnapshot: (c: StatusSnapshotInput) => request<{ ok: boolean; target: string }>('POST', '/api/addons/status-snapshot/test', c),
   publishStatusSnapshot: () => request<StatusSnapshotLast>('POST', '/api/addons/status-snapshot/publish'),
+  homeAssistant: () => request<HomeAssistantConfig>('GET', '/api/addons/home-assistant'),
+  saveHomeAssistant: (c: HomeAssistantInput) => request<HomeAssistantConfig>('PUT', '/api/addons/home-assistant', c),
+  testHomeAssistant: (c: HomeAssistantInput) => request<{ ok: boolean; broker: string }>('POST', '/api/addons/home-assistant/test', c),
+  publishHomeAssistant: () => request<HomeAssistantLast>('POST', '/api/addons/home-assistant/publish'),
+  widgetTokenStatus: () => request<{ configured: boolean }>('GET', '/api/settings/widget-token'),
+  generateWidgetToken: () => request<{ token: string; configured: boolean }>('POST', '/api/settings/widget-token'),
+  revokeWidgetToken: () => request<void>('DELETE', '/api/settings/widget-token'),
+  integrationSummary: () => request<IntegrationSummary>('GET', '/api/integrations/summary'),
   mcpTokens: () => request<{ tokens: MCPToken[]; endpoint: string }>('GET', '/api/addons/mcp/tokens'),
   createMCPToken: (body: { name: string; acl: MCPACLRule[]; requireApproval: boolean; expiresDays: number }) =>
     request<{ token: MCPToken; secret: string }>('POST', '/api/addons/mcp/tokens', body),

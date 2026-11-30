@@ -314,7 +314,7 @@ func NewAgentHandler(h Host, o AgentOptions) http.Handler {
 	})
 	mux.HandleFunc("GET /logs/tail", func(w http.ResponseWriter, r *http.Request) {
 		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
-		reply(w)(h.TailLogs(r.Context(), r.URL.Query().Get("stack"), min(max(n, 1), 200)))
+		reply(w)(h.TailLogs(r.Context(), r.URL.Query().Get("stack"), min(max(n, 1), 500)))
 	})
 	mux.HandleFunc("GET /logs", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()

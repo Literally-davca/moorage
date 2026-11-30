@@ -94,6 +94,7 @@
           { id: 'pg:users', group: 'Page' as const, title: 'Settings · Users', sub: 'Accounts and SSO', icon: 'users' as const, run: () => { location.hash = '#/settings/users'; } },
           { id: 'pg:tsrc', group: 'Page' as const, title: 'Settings · Template sources', sub: 'Remote template indexes', icon: 'template' as const, run: () => { location.hash = '#/settings/templates'; } },
           { id: 'pg:addons', group: 'Page' as const, title: 'Settings · Add-ons', sub: 'Optional integrations', icon: 'plug' as const, run: () => { location.hash = '#/settings/addons'; } },
+          { id: 'pg:integ', group: 'Page' as const, title: 'Settings · Integrations', sub: 'Widget token, Homepage & Home Assistant builders, SVG badge', icon: 'puzzle' as const, run: () => { location.hash = '#/settings/integrations'; } },
           { id: 'pg:import', group: 'Page' as const, title: 'Settings · Import', sub: 'Portainer, Dockge, Uptime Kuma, Gatus', icon: 'swap' as const, run: () => { location.hash = '#/settings/import'; } },
         ]
       : []),

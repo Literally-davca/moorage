@@ -1794,7 +1794,7 @@ Implementovány všechny tři části M22:
 - **Odkazy na služby:** `network_mode: host` čte `ExposedPorts` z inspectu kontejneru/image i compose `expose:`/`ports:` a páruje s naslouchajícími porty hostu (`nativeListening`); `tsserve.Status` čte Web (HTTPS/HTTP) i TCP forward položky ze socketu `tailscaled.sock` i bez zapnutého `MOORAGE_TAILSCALE_SERVE`; odkazy na `127.0.0.1` se doplní a Fix se skryje pro porty držené Tailscale Serve.
 - **UI (Shell + Stack Overview):** horní lišta se 6 hlavními stránkami (pod 900 px jen ikony), sklopný levý panel host + stacky (`localStorage`), nový `StackOverview.svelte` jako výchozí první záložka stacku se 2 sloupci, režimem Customize (drag-and-drop, klávesnice/dotyk, řádek Hidden, Reset to default, uložení do `UserPreferences.StackOverview`, v demu jen v prohlížeči), Logbook samostatně, záložka Containers zrušena.
 
-## M23 – Terminál hosta, CLI/TUI, grafy, pilulky hostů, animace, složky stacků, nápověda s AI, skeletony, completion (implementováno 2026-11-29, necommitnuto)
+## M23 – Terminál hosta, CLI/TUI, grafy, pilulky hostů, animace, složky stacků, nápověda s AI, skeletony, completion a integrace (implementováno 2026-11-30, necommitnuto)
 
 Mockup: `design/m23/index.html` (A pilulky, B body v grafu, C animace 1–11).
 
@@ -1885,6 +1885,51 @@ Dnes se cesta píše dvakrát: `MOORAGE_STACKS_DIR` + volume, `MOORAGE_EXTRA_STA
 - **[U]** Diff v TUI: Enter v záložce History otevře diff zvýrazněné revize (PgUp/PgDn, Esc zpět), `R` z diffu nabídne rollback s potvrzením. Dřív Enter rovnou nabízel rollback bez náhledu. `[A]` Odchylka: `R` jinde v TUI znamená obnovit, proto jen v zobrazení diffu znamená rollback (obnovení tam zůstává na Ctrl+R).
 - **[U]** `moorage history diff <stack> A [B]` a `history show`: API vracelo jen změny revize, ne obsah, a CLI četlo neexistující `compose`, takže výstup byl prázdný. `VersionDetail` dostane `content` (textové soubory stacku v té revizi). Bez B CLI vypíše změny revize A, s B porovná A s B, `live` porovná s aktuálními soubory. `[A]` Bez nového endpointu ani změny rozhraní hostů: agent pole posílá sám, starší agent ho nemá a CLI pak řekne „agent too old“. Viewer tím nevidí nic nového (`.env` už dostává v detailu stacku).
 - **[U]** Záložka Checks v TUI ukazuje jen kontroly navázané na vybraný stack a host, s hlavičkou a prázdným stavem s vysvětlením (dřív všechny kontroly všech hostů bez kontextu).
+
+### 12. Host jako kořen závislostí (implementováno 2026-11-30, necommitnuto)
+- **[U]** Graf + kaskáda: host je v grafu kořenový uzel a každý jeho stack na něm implicitně závisí. Hrana se neukládá do `stack_deps`, nejde smazat ani ignorovat a počítá se v `deps.Build` / blast radius.
+- `[A]` Výpadek hostu (agent offline) pošle jeden alert „Host X offline · zasaženo N stacků (seznam)“. Alerty stacků a kontrol `kind: stack` toho hostu se během výpadku potlačí a přiřadí k incidentu hostu (stejný mechanismus jako kořen v R5). Po návratu hostu stačí jedna zpráva o obnově. Stacky, které po návratu dál padají, alertují běžně (po 60 s, jako R5).
+- `[A]` Kompaktní i detailní graf: host je uzel nad svými stacky (u „All hosts“ místo dnešního popisku rámečku), implicitní hrany jsou tenké a čárkované, aby nepřehlušily ruční a detekované.
+
+### 13. Další způsoby přidání stacku (implementováno 2026-11-30, necommitnuto)
+- `[A]` Dlaždice **Git repository**, **Dockerfile** a **Empty** byly rozhodnuté už v M21D a měly se objevit s M21B a M21G. Obojí je hotové, dlaždice ale chybí (`NewStack.svelte`, komentář „until then hidden“). Doplnit je.
+  - **Git repository:** jméno stacku a formulář napojení z M21G (URL, větev, cesta, přístup). Vytvoří stack rovnou napojený na Git. Pokud v repozitáři není compose, ale je v něm `Dockerfile`, nabídne vygenerovaný compose s `build: <git-url>#<větev>:<cesta>` (vzdálený build context, umí ho compose sám).
+  - **Dockerfile:** vložený Dockerfile se uloží do složky stacku a compose s `build: .`, port z `EXPOSE`. Build proběhne přes helper z M21B, Podman dostane hlášku jako tam.
+  - **Empty:** prázdný compose v editoru (dnešní „Docker Compose“ bez předvyplnění).
+- Mimo rozsah: nahrání ZIP složky, buildpacky a Nixpacks (zamítnuto v M21).
+
+### 14. Kód z prvního spuštění v logu (implementováno 2026-11-30, necommitnuto)
+- Cíl: služba, která při prvním startu vypíše do logu kód nebo heslo (Moorage `setup_token`, Pi-hole 6 bez nastaveného hesla, qBittorrent dočasné heslo, Jenkins initial admin password…), ho u stacku ukáže na kartě **First-run setup** s odkazem na službu.
+- `[A]` Zdroj vzorů: (a) nové volitelné pole šablony `setup: [{service, pattern, label}]` (RE2 regex s jednou skupinou, stejná ochrana jako `pattern` proměnných), (b) vestavěný seznam pro známé image (`moorage`, `pihole/pihole`, `qbittorrent`, `jenkins/jenkins`). Seznam je rozšiřitelný bez změny API.
+- `[A]` Čte se živě posledních 500 řádků logu běžícího kontejneru, jen když se otevře detail stacku. Nic se neukládá. Kód vidí jen admin, je skrytý s tlačítky Show / Copy a vedle je odkaz na službu (odkazy služeb z M22).
+- `[A]` Karta zmizí po **Done** (uloží se pro stack a image, např. do `stack_prefs`) nebo když v logu kód už není (třeba po restartu). Pro viewera se karta neukazuje.
+- Okrajové stavy: kontejner neběží → karta se neukáže; víc shod → poslední; starý agent bez čtení logu → karta se neukáže, bez chyby.
+
+### 15. Šablony (moorage-templates, implementováno 2026-11-30, necommitnuto)
+- Už existují: `pihole`, `jellyfin`, `immich` (projít, jen drobné opravy). Přidat: `homeassistant` (`network_mode: host` je u HA kvůli discovery standard, pravidlo „neměnit výchozí compose na host“ se týká compose Moorage, ne šablon), `plex` (volitelný `PLEX_CLAIM`, poznámka, že platí 4 minuty), `nextcloud` (app + cron + MariaDB + Valkey podle `TEMPLATE-IDEAS.md`), `homepage` (s předvyplněným widgetem Moorage z bodu 17).
+- **[U]** Sidecary = samostatné šablony + závislost. Nové pole šablony `sidecarFor: [<id>]` a při nasazení výběr hlavního stacku. Sidecar se připojí k jeho síti (`<stack>_default` jako `external`) a automaticky se zapíše ruční závislost sidecar → hlavní stack.
+- `[A]` Navržené sidecary: k HA `mosquitto`, `zigbee2mqtt`, `esphome`, `node-red`; k Plexu `tautulli`; k Jellyfinu a Plexu `jellyseerr`, `sonarr`, `radarr`, `prowlarr`, `qbittorrent`. Navržené další hlavní šablony: `adguard-home`, `music-assistant`.
+- Pozn.: webové UI šablon je v katalogu převážně na `127.0.0.1:<port>` (za proxy). Na Pi bez proxy pak není z LAN dostupné. Konvenci teď neměnit, jen ji uvést v `notes`.
+
+### 16. Home Assistant přes MQTT discovery (implementováno 2026-11-30, necommitnuto)
+- **[U]** Hlavní požadavek: HA sám pozná nové stacky a senzory. `[A]` Proto MQTT discovery, ne REST + YAML (REST senzory by se musely ručně přidávat pro každý nový stack). Je to standard HA a do budoucna unese i příkazy.
+- Vestavěný add-on **Home Assistant (MQTT)**: broker URL, uživatel, heslo (uložené jako ostatní tajné hodnoty), prefix discovery (výchozí `homeassistant`), tlačítko Test. Publikuje hub, agenti nic nového nepotřebují. Nová závislost `github.com/eclipse/paho.mqtt.golang`.
+- Entity: za každý host jedno zařízení (online, CPU %, RAM %, disk %, počet běžících stacků, dostupné aktualizace), za každý stack jedno zařízení napojené přes `via_device` (stav running/partial/stopped, aktualizace image k dispozici, CPU, RAM) a kontroly (up/down). `availability` přes LWT hubu. Stav se publikuje při změně a každých 60 s.
+- `[A]` Smazaný stack, host nebo kontrola → prázdný retained config, entita z HA zmizí. Přejmenování = nové `unique_id` podle `host/stack`.
+- `[A]` V1 jen čtení. Tlačítka Restart/Update přes MQTT jdou na roadmapu: kdokoli s přístupem k brokeru by jinak mohl ovládat stacky.
+- Okrajové stavy: broker nedostupný → stav add-onu Error a opakování s backoffem, nic jiného se nezastaví; tisíce entit při mnoha stacích jsou v pořádku (HA běžně zvládá).
+
+### 17. Widgety (Homepage, HA, vlastní web) (implementováno 2026-11-30, necommitnuto)
+- **[U]** Bez iframe, CSP se nemění.
+- Endpoint `GET /api/integrations/summary` s JSON přehledem (hosty, stacky, kontroly, aktualizace, metriky). `[A]` Nový úzký typ tokenu **Widget token** (jako metrics token), který smí jen tento endpoint. Běžný read token by z konfigurace Homepage nebo HA dal přístup i k compose a `.env`.
+- **Widget builder** (Settings → Integrations): co ukázat (hosty / stacky / kontroly / aktualizace / metriky, výběr konkrétních stacků), rozložení (seznam, mřížka, kompaktní čísla) a pořadí, živý náhled. Výstup: YAML pro Homepage `customapi`, YAML karty HA (nad entitami z bodu 16) a URL JSON pro vlastní web.
+- `[A]` SVG odznak stavu jen pro veřejné status stránky (`/status/<slug>/badge.svg`), ne s tokenem v URL.
+
+### Mimo rozsah bodů 12–17
+- MQTT příkazy, vlastní HA integrace (HACS), iframe widgety, upload ZIP při vytváření stacku.
+
+### Otevřené otázky bodů 12–17
+- Pořadí implementace: navrhuji 12 → 13 → 15 → 14 → 16 → 17 (17 potřebuje entity z 16 pro kartu HA).
 
 ### Mimo rozsah
 - Úprava compose uživatele bez potvrzení; souhrn stacků všech hostů na serveru (viz shortcut výše).

@@ -35,3 +35,41 @@ func TestCopyDockerLog(t *testing.T) {
 		t.Fatalf("got %q, %v", out.String(), err)
 	}
 }
+
+func TestSuggestComposeFromDockerfile(t *testing.T) {
+	df := `
+# comment EXPOSE 9999
+FROM node:22-alpine
+EXPOSE 3000/tcp 8443/udp \
+       $PORT 3000
+`
+	got := SuggestComposeFromDockerfile("my-app", df)
+	for _, want := range []string{"build: .", `my-app:`, `"3000:3000"`, `"8443:8443"`} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected %q in compose:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "9999") {
+		t.Fatalf("commented port leaked:\n%s", got)
+	}
+	noExpose := SuggestComposeFromDockerfile("", "FROM scratch\nCOPY . .\n")
+	if strings.Contains(noExpose, "ports:") || !strings.Contains(noExpose, "app:") {
+		t.Fatalf("unexpected compose without EXPOSE:\n%s", noExpose)
+	}
+}
+
+func TestPodmanBuildWarningAndError(t *testing.T) {
+	p := &types.Project{
+		Services: types.Services{
+			"web": {Name: "web", Build: &types.BuildConfig{Context: "."}},
+		},
+	}
+	warns := podmanComposeWarnings(p, false)
+	if len(warns) != 1 || !strings.Contains(warns[0], "Podman") || !strings.Contains(warns[0], BuildHelperImage) {
+		t.Fatalf("unexpected podman warnings: %v", warns)
+	}
+	err := podmanBuildUnsupportedErr(buildServices(p))
+	if err == nil || !strings.Contains(err.Error(), "Podman") {
+		t.Fatalf("unexpected podman build error: %v", err)
+	}
+}

@@ -57,16 +57,30 @@ type Variable struct {
 	re *regexp.Regexp
 }
 
+// SetupRule extracts a first-run setup code/password from a running container's live logs.
+type SetupRule struct {
+	Service string `yaml:"service,omitempty" json:"service,omitempty"`
+	Pattern string `yaml:"pattern" json:"pattern"`
+	Label   string `yaml:"label,omitempty" json:"label,omitempty"`
+
+	re *regexp.Regexp
+}
+
+// Compiled returns the pre-compiled RE2 regexp with one capturing group.
+func (r SetupRule) Compiled() *regexp.Regexp { return r.re }
+
 // Meta is the parsed template.yaml.
 type Meta struct {
-	ID          string     `yaml:"id" json:"id"`
-	Name        string     `yaml:"name" json:"name"`
-	Version     string     `yaml:"version" json:"version,omitempty"`
-	Description string     `yaml:"description" json:"description"`
-	Category    string     `yaml:"category" json:"category"`
-	Website     string     `yaml:"website" json:"website,omitempty"`
-	Notes       string     `yaml:"notes" json:"notes,omitempty"`
-	Variables   []Variable `yaml:"variables" json:"variables"`
+	ID          string      `yaml:"id" json:"id"`
+	Name        string      `yaml:"name" json:"name"`
+	Version     string      `yaml:"version" json:"version,omitempty"`
+	Description string      `yaml:"description" json:"description"`
+	Category    string      `yaml:"category" json:"category"`
+	Website     string      `yaml:"website" json:"website,omitempty"`
+	Notes       string      `yaml:"notes" json:"notes,omitempty"`
+	SidecarFor  []string    `yaml:"sidecarFor,omitempty" json:"sidecarFor,omitempty"`
+	Setup       []SetupRule `yaml:"setup,omitempty" json:"setup,omitempty"`
+	Variables   []Variable  `yaml:"variables" json:"variables"`
 }
 
 // Template is a parsed template with its files.
@@ -135,9 +149,61 @@ func (m *Meta) validate() error {
 		}
 		seen[v.Name] = true
 	}
+	if len(m.SidecarFor) > 20 {
+		return errors.New("sidecarFor: at most 20 template ids")
+	}
+	if len(m.SidecarFor) > 0 {
+		seenSidecar := map[string]bool{}
+		cleanSidecar := make([]string, 0, len(m.SidecarFor))
+		for _, id := range m.SidecarFor {
+			id = strings.TrimSpace(id)
+			if !IDPattern.MatchString(id) {
+				return fmt.Errorf("sidecarFor %q: invalid template id", id)
+			}
+			if !seenSidecar[id] {
+				seenSidecar[id] = true
+				cleanSidecar = append(cleanSidecar, id)
+			}
+		}
+		m.SidecarFor = cleanSidecar
+	}
+	if len(m.Setup) > 20 {
+		return errors.New("setup: at most 20 rules")
+	}
+	for i := range m.Setup {
+		if err := m.Setup[i].validate(); err != nil {
+			return fmt.Errorf("setup rule #%d: %w", i+1, err)
+		}
+	}
 	if m.Variables == nil {
 		m.Variables = []Variable{}
 	}
+	return nil
+}
+
+func (r *SetupRule) validate() error {
+	r.Service = strings.TrimSpace(r.Service)
+	r.Label = strings.TrimSpace(r.Label)
+	if len(r.Service) > 64 || hasControl(r.Service) {
+		return errors.New("service must be at most 64 characters on one line")
+	}
+	if len(r.Label) > 80 || hasControl(r.Label) {
+		return errors.New("label must be at most 80 characters on one line")
+	}
+	if r.Pattern == "" {
+		return errors.New("pattern is required")
+	}
+	if len(r.Pattern) > maxPattern {
+		return fmt.Errorf("pattern is longer than %d characters", maxPattern)
+	}
+	re, err := regexp.Compile(r.Pattern)
+	if err != nil {
+		return fmt.Errorf("pattern doesn't compile: %w", err)
+	}
+	if re.NumSubexp() != 1 {
+		return errors.New("pattern must contain exactly 1 capturing group for the setup code")
+	}
+	r.re = re
 	return nil
 }
 

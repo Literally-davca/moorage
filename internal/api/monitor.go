@@ -473,6 +473,7 @@ func (s *Server) deleteCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mon.Reload(id)
 	s.status.Invalidate()
+	s.haRemoveCheck(id)
 	s.log.Info("check deleted", "check", id, "user", currentUser(r).Username)
 	w.WriteHeader(http.StatusNoContent)
 }

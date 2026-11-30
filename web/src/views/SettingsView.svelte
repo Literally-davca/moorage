@@ -12,6 +12,7 @@
   import UsersView from './UsersView.svelte';
   import TemplateSources from './TemplateSources.svelte';
   import AddonsView from './AddonsView.svelte';
+  import IntegrationsView from './IntegrationsView.svelte';
   import ImportView from './ImportView.svelte';
   import ProxyView from './ProxyView.svelte';
 
@@ -38,7 +39,7 @@
           { label: 'Basics', items: [item('general', 'General', 'settings'), item('hosts', 'Hosts', 'server'), item('users', 'Users & sign-in', 'users')] },
           { label: 'Alerts', items: [item('notifications', 'Notifications', 'bell')] },
           { label: 'Data', items: [item('backups', 'Backups', 'download'), item('import', 'Import', 'swap'), item('shared-vars', 'Shared variables', 'key')] },
-          { label: 'Extensions', items: [item('addons', 'Add-ons', 'plug'), item('proxy', 'Domains & tunnel', 'world'), item('connections', 'Connections', 'link'), item('templates', 'Template sources', 'template')] },
+          { label: 'Extensions', items: [item('addons', 'Add-ons', 'plug'), item('integrations', 'Integrations', 'puzzle'), item('proxy', 'Domains & tunnel', 'world'), item('connections', 'Connections', 'link'), item('templates', 'Template sources', 'template')] },
           { label: 'Security', items: [item('audit', 'Audit log', 'clipboardList')] },
         ]
       : [{ items: [item('hosts', 'Hosts', 'server')] }],
@@ -68,6 +69,8 @@
     <TemplateSources />
   {:else if activeTab === 'addons'}
     <AddonsView />
+  {:else if activeTab === 'integrations'}
+    <IntegrationsView />
   {:else if activeTab === 'import'}
     <ImportView />
   {:else if activeTab === 'proxy'}

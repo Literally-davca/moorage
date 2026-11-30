@@ -41,16 +41,20 @@ type Service struct {
 	ctx   context.Context
 	graph atomic.Pointer[Graph]
 
-	mu     sync.Mutex
-	runs   map[string]*run // hosts with a detection in progress
-	status map[string]Detection
+	mu         sync.Mutex
+	runs       map[string]*run // hosts with a detection in progress
+	status     map[string]Detection
+	hostStacks map[string][]string
 }
 
 type run struct{ again bool }
 
 // New creates the service; call Start to load the graph and run detection.
 func New(st *store.Store, reg *host.Registry, log *slog.Logger) *Service {
-	s := &Service{st: st, reg: reg, log: log, ctx: context.Background(), runs: map[string]*run{}, status: map[string]Detection{}}
+	s := &Service{
+		st: st, reg: reg, log: log, ctx: context.Background(),
+		runs: map[string]*run{}, status: map[string]Detection{}, hostStacks: map[string][]string{},
+	}
 	s.graph.Store(Build(nil))
 	return s
 }
@@ -66,14 +70,51 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
-// Reload rebuilds the graph snapshot from the store. Call it after any edge change.
+// Reload rebuilds the graph snapshot from the store and cached host stack lists. Call it
+// after any edge change.
 func (s *Service) Reload(ctx context.Context) error {
 	edges, err := s.st.StackDeps(ctx)
 	if err != nil {
 		return fmt.Errorf("load dependency graph: %w", err)
 	}
-	s.graph.Store(Build(edges))
+	s.refreshHostStacks(ctx)
+	s.mu.Lock()
+	hs := make(map[string][]string, len(s.hostStacks))
+	for k, v := range s.hostStacks {
+		hs[k] = append([]string(nil), v...)
+	}
+	s.mu.Unlock()
+	s.graph.Store(BuildWithStacks(edges, hs))
 	return nil
+}
+
+func (s *Service) refreshHostStacks(ctx context.Context) {
+	if s.reg == nil {
+		return
+	}
+	hosts, err := s.reg.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, e := range hosts {
+		h, _, err := s.reg.Get(ctx, e.ID)
+		if err != nil {
+			continue
+		}
+		lctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		list, err := h.ListStacks(lctx)
+		cancel()
+		if err != nil {
+			continue
+		}
+		names := make([]string, 0, len(list))
+		for _, st := range list {
+			names = append(names, st.Name)
+		}
+		s.mu.Lock()
+		s.hostStacks[e.ID] = names
+		s.mu.Unlock()
+	}
 }
 
 // Graph returns the current snapshot.
@@ -120,6 +161,7 @@ func (s *Service) HostRemoved(hostID string) {
 	}
 	s.mu.Lock()
 	delete(s.status, hostID)
+	delete(s.hostStacks, hostID)
 	s.mu.Unlock()
 	_ = s.Reload(s.ctx)
 }
@@ -216,14 +258,24 @@ func (s *Service) detect(ctx context.Context, hostID string) Detection {
 	if err != nil {
 		return Detection{Error: errText(err)}
 	}
+	names := make([]string, 0, len(facts.Stacks))
+	for _, sf := range facts.Stacks {
+		names = append(names, sf.Name)
+	}
+	s.mu.Lock()
+	prevLen := len(s.hostStacks[hostID])
+	s.hostStacks[hostID] = names
+	s.mu.Unlock()
 	found, broken := s.withBrokenKept(ctx, hostID, facts)
 	added, removed, err := s.st.ReplaceDetected(ctx, hostID, found)
 	if err != nil {
 		s.log.Warn("store detected edges", "host", hostID, "err", err)
 		return Detection{Error: "couldn't store the result"}
 	}
-	if added > 0 || removed > 0 {
-		s.log.Info("stack dependencies detected", "host", hostID, "added", added, "removed", removed)
+	if added > 0 || removed > 0 || len(names) != prevLen {
+		if added > 0 || removed > 0 {
+			s.log.Info("stack dependencies detected", "host", hostID, "added", added, "removed", removed)
+		}
 		if err := s.Reload(ctx); err != nil {
 			s.log.Warn("reload dependency graph", "err", err)
 		}

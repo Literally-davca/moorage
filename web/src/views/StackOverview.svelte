@@ -14,6 +14,7 @@
     type ImageUpdate,
     type NodeUpdateStatus,
     type ServiceLink,
+    type SetupCodeResult,
     type SnapshotManifest,
     type Stack,
     type StackImages,
@@ -204,6 +205,55 @@
   }
 
   const isVisible = (id: StackOverviewSectionId) => layout.left.includes(id) || layout.right.includes(id);
+
+  // First-run setup code (M23#14, admin-only, live last 500 log lines)
+  let setupCode = $state<SetupCodeResult | null>(null);
+  let revealSetupCode = $state(false);
+  let copiedSetupCode = $state(false);
+  let dismissingSetupCode = $state(false);
+  $effect(() => {
+    const n = stack.name;
+    const st = stack.status;
+    void app.host;
+    if (!isAdmin() || st === 'stopped') {
+      setupCode = null;
+      revealSetupCode = false;
+      return;
+    }
+    untrack(() => {
+      api
+        .setupCode(n)
+        .then((res) => {
+          setupCode = res.found ? res : null;
+          revealSetupCode = false;
+        })
+        .catch(() => {
+          setupCode = null;
+        });
+    });
+  });
+
+  async function copySetupCode() {
+    if (!setupCode?.code) return;
+    try {
+      await navigator.clipboard.writeText(setupCode.code);
+      copiedSetupCode = true;
+      setTimeout(() => (copiedSetupCode = false), 1500);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  async function markSetupCodeDone() {
+    if (!setupCode?.imageKey || dismissingSetupCode) return;
+    dismissingSetupCode = true;
+    try {
+      await api.setupCodeDone(stack.name, setupCode.imageKey);
+      setupCode = null;
+    } finally {
+      dismissingSetupCode = false;
+    }
+  }
 
   // Recent activity (5 items)
   let activity = $state<TimelineEntry[] | null>(null);
@@ -460,6 +510,42 @@
         {/each}
       {/if}
     </div>
+  {/if}
+
+  {#if isAdmin() && setupCode?.found && setupCode.code}
+    <section class="card card-pad first-setup" aria-label="First-run setup">
+      <div class="fs-head">
+        <div class="fs-title">
+          <Icon name="key" />
+          <strong>First-run setup</strong>
+          {#if setupCode.label}<span class="meta">· {setupCode.label}{setupCode.service ? ` (${setupCode.service})` : ''}</span>{/if}
+        </div>
+        <div class="fs-actions">
+          {#if setupCode.url}
+            <a class="btn btn-sm btn-primary" href={setupCode.url} target="_blank" rel="noopener noreferrer">
+              <Icon name="external" /> Open service
+            </a>
+          {/if}
+          <button type="button" class="btn btn-sm" onclick={markSetupCodeDone} disabled={dismissingSetupCode}>
+            <Icon name="check" /> Done
+          </button>
+        </div>
+      </div>
+      <div class="fs-code-row">
+        <code class="mono fs-code">{revealSetupCode ? setupCode.code : '••••••••••••'}</code>
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost"
+          onclick={() => (revealSetupCode = !revealSetupCode)}
+          aria-label={revealSetupCode ? 'Hide setup code' : 'Show setup code'}
+        >
+          <Icon name={revealSetupCode ? 'eyeOff' : 'eye'} /> {revealSetupCode ? 'Hide' : 'Show'}
+        </button>
+        <button type="button" class="btn btn-sm btn-ghost" onclick={copySetupCode}>
+          <Icon name="copy" /> {copiedSetupCode ? 'Copied' : 'Copy'}
+        </button>
+      </div>
+    </section>
   {/if}
 
   <div class="two">
@@ -1227,5 +1313,38 @@
     .two {
       grid-template-columns: minmax(0, 1fr);
     }
+  }
+  .first-setup {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 12px;
+    border-left: 3px solid var(--buoy);
+  }
+  .fs-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .fs-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .fs-actions,
+  .fs-code-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .fs-code {
+    padding: 4px 10px;
+    border-radius: var(--r-sm);
+    background: var(--well);
+    font-size: 13px;
+    user-select: all;
   }
 </style>

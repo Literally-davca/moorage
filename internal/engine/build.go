@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
+	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/moby/moby/api/types/container"
@@ -143,4 +145,100 @@ func copyDockerLog(w io.Writer, r io.Reader) (int64, error) {
 			return n, err
 		}
 	}
+}
+
+// SuggestComposeFromDockerfile generates a starter compose.yaml with `build: .`
+// and ports parsed from EXPOSE instructions in the Dockerfile.
+func SuggestComposeFromDockerfile(serviceName, dockerfileContent string) string {
+	return SuggestComposeFromDockerfileContext(serviceName, ".", dockerfileContent)
+}
+
+// SuggestComposeFromDockerfileContext generates a starter compose.yaml with the given
+// build context (e.g. `.` or `<git-url>#<branch>`) and ports from EXPOSE.
+func SuggestComposeFromDockerfileContext(serviceName, buildContext, dockerfileContent string) string {
+	svc := sanitizeComposeServiceName(serviceName)
+	ctx := strings.TrimSpace(buildContext)
+	if ctx == "" {
+		ctx = "."
+	}
+	ports := extractExposedPorts(dockerfileContent)
+	var b strings.Builder
+	b.WriteString("services:\n")
+	fmt.Fprintf(&b, "  %s:\n", svc)
+	fmt.Fprintf(&b, "    build: %s\n", ctx)
+	b.WriteString("    restart: unless-stopped\n")
+	if len(ports) > 0 {
+		b.WriteString("    ports:\n")
+		for _, p := range ports {
+			fmt.Fprintf(&b, "      - \"%d:%d\"\n", p, p)
+		}
+	}
+	return b.String()
+}
+
+func sanitizeComposeServiceName(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return "app"
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-_")
+	if out == "" {
+		return "app"
+	}
+	return out
+}
+
+// extractExposedPorts scans Dockerfile lines (handling trailing `\` continuations)
+// for numeric EXPOSE ports, returning unique valid ports in declaration order.
+func extractExposedPorts(dockerfile string) []int {
+	lines := strings.Split(strings.ReplaceAll(dockerfile, "\r\n", "\n"), "\n")
+	var merged []string
+	for i := 0; i < len(lines); i++ {
+		line := strings.TrimSpace(lines[i])
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		for strings.HasSuffix(line, `\`) && i+1 < len(lines) {
+			i++
+			next := strings.TrimSpace(lines[i])
+			if strings.HasPrefix(next, "#") {
+				continue
+			}
+			line = strings.TrimSpace(strings.TrimSuffix(line, `\`)) + " " + next
+		}
+		merged = append(merged, line)
+	}
+	seen := make(map[int]bool)
+	var ports []int
+	for _, line := range merged {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || !strings.EqualFold(fields[0], "EXPOSE") {
+			continue
+		}
+		for _, tok := range fields[1:] {
+			tok = strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(tok), "/tcp"), "/udp")
+			p, err := strconv.Atoi(tok)
+			if err != nil || p < 1 || p > 65535 || seen[p] {
+				continue
+			}
+			seen[p] = true
+			ports = append(ports, p)
+			if len(ports) >= 8 {
+				return ports
+			}
+		}
+	}
+	return ports
+}
+
+func podmanBuildUnsupportedErr(bs []string) error {
+	return ValidationError{fmt.Sprintf("compose build: (%s) requires Docker (uses the %s buildx helper) and is not supported on Podman. Build the image externally with `podman build` and reference it via image: instead.", strings.Join(bs, ", "), BuildHelperImage)}
 }

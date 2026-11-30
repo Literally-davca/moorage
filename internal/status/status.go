@@ -901,6 +901,8 @@ func (s *Service) serveDomainPage(w http.ResponseWriter, r *http.Request, p stor
 		s.serveHTML(w, r, p, true)
 	case "/feed.xml":
 		s.serveFeed(w, r, p, true)
+	case "/badge.svg":
+		s.serveBadge(w, r, p)
 	case "/favicon.ico", "/favicon.svg":
 		s.serveFavicon(w)
 	default:
@@ -908,7 +910,7 @@ func (s *Service) serveDomainPage(w http.ResponseWriter, r *http.Request, p stor
 	}
 }
 
-// ServeSlugRoute serves /status/<slug> and /status/<slug>/feed.xml.
+// ServeSlugRoute serves /status/<slug>, /status/<slug>/feed.xml and /status/<slug>/badge.svg.
 func (s *Service) ServeSlugRoute(w http.ResponseWriter, r *http.Request) {
 	if !checkMethod(w, r) {
 		return
@@ -919,7 +921,7 @@ func (s *Service) ServeSlugRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug, rest, hasRest := strings.Cut(p, "/")
-	if !ValidSlug(slug) || (hasRest && rest != "feed.xml") {
+	if !ValidSlug(slug) || (hasRest && rest != "feed.xml" && rest != "badge.svg") {
 		WriteNotFound(w)
 		return
 	}
@@ -934,10 +936,82 @@ func (s *Service) ServeSlugRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if hasRest {
+		if rest == "badge.svg" {
+			s.serveBadge(w, r, page)
+			return
+		}
 		s.serveFeed(w, r, page, false)
 		return
 	}
 	s.serveHTML(w, r, page, false)
+}
+
+func (s *Service) serveBadge(w http.ResponseWriter, r *http.Request, p store.StatusPage) {
+	data, err := s.Cached(r.Context(), p)
+	if err != nil {
+		WriteNotFound(w)
+		return
+	}
+	label := strings.TrimSpace(data.Title)
+	if label == "" {
+		label = "status"
+	}
+	statusText := strings.TrimSpace(data.BannerText)
+	if statusText == "" {
+		statusText = strings.TrimSpace(data.BannerStatus)
+	}
+	if statusText == "" {
+		statusText = "operational"
+	}
+	color := "#64748b"
+	switch strings.ToLower(strings.TrimSpace(data.BannerStatus)) {
+	case "up", "operational", "ok":
+		color = "#16a34a"
+	case "degraded", "partial", "maintenance", "warn":
+		color = "#d97706"
+	case "down", "outage", "major", "major_outage":
+		color = "#dc2626"
+	}
+	lw := max(48, len(label)*7+16)
+	rw := max(64, len(statusText)*7+16)
+	totalW := lw + rw
+	lx := lw / 2
+	rx := lw + rw/2
+
+	var svg bytes.Buffer
+	svg.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="`)
+	svg.WriteString(strconv.Itoa(totalW))
+	svg.WriteString(`" height="20" role="img" aria-label="`)
+	_ = xml.EscapeText(&svg, []byte(label+": "+statusText))
+	svg.WriteString(`"><title>`)
+	_ = xml.EscapeText(&svg, []byte(label+": "+statusText))
+	svg.WriteString(`</title><clipPath id="r"><rect width="`)
+	svg.WriteString(strconv.Itoa(totalW))
+	svg.WriteString(`" height="20" rx="4" fill="#fff"/></clipPath><g clip-path="url(#r)"><rect width="`)
+	svg.WriteString(strconv.Itoa(lw))
+	svg.WriteString(`" height="20" fill="#334155"/><rect x="`)
+	svg.WriteString(strconv.Itoa(lw))
+	svg.WriteString(`" width="`)
+	svg.WriteString(strconv.Itoa(rw))
+	svg.WriteString(`" height="20" fill="`)
+	svg.WriteString(color)
+	svg.WriteString(`"/></g><g fill="#fff" text-anchor="middle" font-family="Verdana,Geneva,DejaVu Sans,sans-serif" font-size="11"><text x="`)
+	svg.WriteString(strconv.Itoa(lx))
+	svg.WriteString(`" y="14">`)
+	_ = xml.EscapeText(&svg, []byte(label))
+	svg.WriteString(`</text><text x="`)
+	svg.WriteString(strconv.Itoa(rx))
+	svg.WriteString(`" y="14">`)
+	_ = xml.EscapeText(&svg, []byte(statusText))
+	svg.WriteString(`</text></g></svg>`)
+
+	setStatusHeaders(w)
+	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(svg.Bytes())
+	}
 }
 
 func (s *Service) pageLinks(r *http.Request, p store.StatusPage) (pageURL, feedURL string) {

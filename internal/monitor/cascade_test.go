@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"moorage/internal/deps"
+	"moorage/internal/host"
 	"moorage/internal/notify"
 	"moorage/internal/store"
 )
@@ -399,5 +400,114 @@ func TestStackCheckStatus(t *testing.T) {
 	got := m.StackCheckStatus()
 	if got["local/pg"] != StatusDown || got["local/app1"] != StatusUp {
 		t.Fatalf("got %v", got)
+	}
+}
+
+// Host outage with 3 stacks: one offline notification listing all 3 stacks, 3 separate
+// incidents linked to host (@host), delayed stack down alerts during outage suppressed,
+// and one recovery notification when the host comes back.
+func TestHostOfflineCascadeOneNotificationAndRecovery(t *testing.T) {
+	m, st, _ := newTestMonitor(t)
+	m.reg = host.NewRegistry(nil, "", false, st)
+	ctx := context.Background()
+	var mu sync.Mutex
+	sent := &[]sentMsg{}
+	m.send = func(_ context.Context, ch store.Channel, msg notify.Message) error {
+		mu.Lock()
+		*sent = append(*sent, sentMsg{channel: ch.ID, msg: msg})
+		mu.Unlock()
+		return nil
+	}
+
+	// Notification channel opted into both checks and agent events.
+	chID, err := st.SaveChannel(ctx, store.Channel{
+		Name:    "ops",
+		Kind:    "webhook",
+		Config:  `{"url":"https://ops.example/hook","events":["checks","agents"]}`,
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t0 := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	if err := st.CreateJoinToken(ctx, "hash-pi", "Pi", time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.RedeemJoinToken(ctx, "hash-pi", "ag_pi", "pi"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.TouchAgent(ctx, "ag_pi", "pi", t0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SaveWatchdog(ctx, store.WatchdogSettings{Enabled: true, ChannelID: chID, Grace: 120}, map[string]bool{"ag_pi": true}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Set dependency graph knowing 3 stacks on ag_pi.
+	m.SetDeps(graphOf{deps.BuildWithStacks(nil, map[string][]string{"ag_pi": {"app1", "app2", "app3"}})})
+
+	mkStackChk := func(name, stack string) store.Check {
+		id, err := st.SaveCheck(ctx, store.Check{
+			Name: name, Kind: KindStack, HostID: "ag_pi", Stack: stack, Target: stack,
+			Interval: 60, Timeout: 5, Retries: 1, Enabled: true, Channels: []int64{chID},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := st.CheckByID(ctx, id)
+		return c
+	}
+	c1 := mkStackChk("app1-chk", "app1")
+	c2 := mkStackChk("app2-chk", "app2")
+	c3 := mkStackChk("app3-chk", "app3")
+
+	// Agent goes offline -> 1 offline notification naming Pi and all 3 stacks.
+	tDown := t0.Add(3 * time.Minute)
+	m.CheckWatchdogAgents(ctx, tDown)
+	// Stack checks go down in the same outage: incidents recorded & linked, folded into host batch.
+	m.handle(c1, downOut, tDown.Add(time.Second))
+	m.handle(c2, downOut, tDown.Add(2*time.Second))
+	m.flush("hosts")
+
+	if len(*sent) != 1 {
+		t.Fatalf("want 1 offline notification, got %d: %q", len(*sent), titles(*sent))
+	}
+	offMsg := (*sent)[0].msg
+	if !strings.Contains(offMsg.Title, "Host Pi offline · 3 stacks affected (app1, app2, app3)") {
+		t.Fatalf("unexpected host offline title: %q", offMsg.Title)
+	}
+
+	// Third stack check fails later during the outage -> suppressed (no 2nd alert), incident linked.
+	m.handle(c3, downOut, tDown.Add(2*time.Minute))
+	m.flush("hosts")
+	if len(*sent) != 1 {
+		t.Fatalf("delayed alert during outage must be suppressed, got %d: %q", len(*sent), titles(*sent))
+	}
+	open, _ := st.OpenIncidents(ctx)
+	if len(open) != 3 {
+		t.Fatalf("want 3 separate open incidents recorded, got %d", len(open))
+	}
+	for _, cid := range []int64{c1.ID, c2.ID, c3.ID} {
+		if cause := causeOf(t, st, cid); cause != "ag_pi/@host" {
+			t.Fatalf("check %d CausedBy = %q, want ag_pi/@host", cid, cause)
+		}
+	}
+
+	// Agent reconnects + checks recover -> 1 recovery notification.
+	tUp := t0.Add(15 * time.Minute)
+	m.reg.Attach("ag_pi", &host.Remote{}, host.AgentInfo{}, func() error { return nil })
+	m.CheckWatchdogAgents(ctx, tUp)
+	m.handle(c1, upOut, tUp.Add(time.Second))
+	m.handle(c2, upOut, tUp.Add(2*time.Second))
+	m.handle(c3, upOut, tUp.Add(3*time.Second))
+	m.flush("hosts")
+
+	if len(*sent) != 2 {
+		t.Fatalf("want 1 recovery notification (total 2), got %d: %q", len(*sent), titles(*sent))
+	}
+	recMsg := (*sent)[1].msg
+	if !strings.Contains(recMsg.Title, "Host Pi is back") || !strings.Contains(recMsg.Title, "app1, app2, app3") {
+		t.Fatalf("unexpected recovery title: %q", recMsg.Title)
 	}
 }

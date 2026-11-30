@@ -262,6 +262,9 @@ func podmanStatsError(id string, err error) Stat {
 // operation times out (podman-run(1), --health-cmd: "uses systemd timers").
 func podmanComposeWarnings(p *types.Project, rootless bool) []string {
 	var out []string
+	if bs := buildServices(p); len(bs) > 0 {
+		out = append(out, podmanBuildUnsupportedErr(bs).Error())
+	}
 	for _, name := range p.ServiceNames() {
 		svc := p.Services[name]
 		for dep, d := range svc.DependsOn {

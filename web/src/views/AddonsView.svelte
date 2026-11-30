@@ -18,6 +18,7 @@
   import BuiltinAddonPanel from './BuiltinAddonPanel.svelte';
   import StatusSnapshotPanel from './StatusSnapshotPanel.svelte';
   import AssistantSettingsPanel from './AssistantSettingsPanel.svelte';
+  import HomeAssistantPanel from './HomeAssistantPanel.svelte';
 
   let addons = $state<AddonInfo[] | null>(null);
   let catalog = $state<AddonCatalogEntry[] | null>(null);
@@ -116,6 +117,14 @@
         'Enable MCP Server and click Configure to generate an ACL-scoped bearer token.',
         'Point Claude Desktop, Cursor, or another MCP client at the Streamable HTTP endpoint.',
         'Keep "Require human approval" on so AI deploy drafts wait for your approval in this panel.',
+      ],
+    },
+    'home-assistant-mqtt': {
+      title: 'Home Assistant (MQTT discovery) Guide',
+      steps: [
+        'Enable the add-on and click Configure.',
+        'Enter your MQTT broker URL (for example tcp://mosquitto:1883), optional username/password, and discovery prefix (default homeassistant).',
+        'Click Test to check connectivity, then Save. Home Assistant auto-discovers hosts, stacks (via_device) and checks without restarting HA.',
       ],
     },
   };
@@ -699,7 +708,7 @@
                   <button type="button" class="btn btn-sm" onclick={() => (openPanel = openPanel === a.id ? null : a.id)}>
                     <Icon name="code" /> {openPanel === a.id ? 'Hide generators' : 'Generators'}
                   </button>
-                {:else if (a.id === 'stack-scheduler' || a.id === 'socket-proxy-check' || a.id === 'registry-webhooks' || a.id === 'mcp-server' || a.id === 'status-snapshot' || a.id === 'assistant') && a.enabled}
+                {:else if (a.id === 'stack-scheduler' || a.id === 'socket-proxy-check' || a.id === 'registry-webhooks' || a.id === 'mcp-server' || a.id === 'status-snapshot' || a.id === 'assistant' || a.id === 'home-assistant-mqtt') && a.enabled}
                   <button type="button" class="btn btn-sm" onclick={() => (openPanel = openPanel === a.id ? null : a.id)}>
                     <Icon name="settings" /> {openPanel === a.id ? 'Hide' : 'Configure'}
                   </button>
@@ -761,6 +770,8 @@
               <AssistantSettingsPanel />
             {:else if openPanel === a.id && a.id === 'status-snapshot' && a.enabled}
               <StatusSnapshotPanel />
+            {:else if openPanel === a.id && a.id === 'home-assistant-mqtt' && a.enabled}
+              <HomeAssistantPanel />
             {:else if openPanel === a.id && (a.id === 'stack-scheduler' || a.id === 'socket-proxy-check' || a.id === 'registry-webhooks' || a.id === 'mcp-server') && a.enabled}
               <BuiltinAddonPanel addonId={a.id} />
             {/if}

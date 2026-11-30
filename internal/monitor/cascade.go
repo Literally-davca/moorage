@@ -11,14 +11,16 @@ import (
 	"moorage/internal/store"
 )
 
-// Cascade grouping. When a stack goes down while a stack it depends on (directly or up to
-// three hops away) is already down, its alert is folded into the message about that root
-// cause: one notification names the cause and lists the affected stacks. Every incident is
-// still recorded on its own; only notifications are grouped, never dropped.
+// Cascade grouping. When a stack (or host) goes down while an upstream dependency is
+// already down, its alert is folded into the root cause's message: one notification names
+// the cause and lists the affected stacks. Every incident is still recorded on its own;
+// only notifications are grouped, never dropped (except stack/check alerts during an
+// already-announced host outage, which stay recorded with caused_by).
 //
-// Batch keys: a cascaded alert uses the root's own key ("stack:<host>/<stack>"), so it joins
-// the root's pending batch. A root recovery waits RecoveryWait in a "recover:" batch so the
-// dependents that recover with it are listed in the same message.
+// Batch keys: a cascaded alert uses the root's own key ("stack:<host>/<stack>" or
+// "stack:<host>/@host" for a host outage), so it joins the root's pending batch. A root
+// recovery waits RecoveryWait in a "recover:" batch so dependents that recover with it are
+// listed in the same message.
 
 // Tunables.
 const (
@@ -56,14 +58,24 @@ type causeUpdate struct {
 }
 
 func stackRefOf(c store.Check) (store.StackRef, bool) {
+	if c.Kind == "host" {
+		hid := c.HostID
+		if hid == "" {
+			hid = c.Target
+		}
+		if hid == "" {
+			return store.StackRef{}, false
+		}
+		return store.HostRef(hid), true
+	}
 	stack := stackOf(c)
-	if c.Kind == "host" || c.HostID == "" || stack == "" {
+	if c.HostID == "" || stack == "" {
 		return store.StackRef{}, false
 	}
 	return store.StackRef{HostID: c.HostID, Stack: stack}, true
 }
 
-// cascadeRootOfKey returns the root stack of a batch key ("stack:…" or "recover:stack:…").
+// cascadeRootOfKey returns the root stack (or @host ref) of a batch key.
 func cascadeRootOfKey(key string) (store.StackRef, bool) {
 	k := strings.TrimPrefix(key, recoverPrefix)
 	rest, ok := strings.CutPrefix(k, "stack:")
@@ -86,10 +98,19 @@ func (m *Monitor) markStackDownLocked(c store.Check, now time.Time) {
 	m.stackDownAt[ref.Key()] = now
 }
 
-// stackDownLocked reports whether a stack counts as a cascade root: one of its checks has
-// an open incident (or is down), or an incident of it started within CascadeWindow. It
-// returns when the stack went down.
+// stackDownLocked reports whether a stack or host counts as a cascade root: a host in
+// agentDown, or one of a stack's checks has an open incident / is down / went down within
+// CascadeWindow.
 func (m *Monitor) stackDownLocked(r store.StackRef, now time.Time) (time.Time, bool) {
+	if r.IsHostRef() {
+		if since, down := m.agentDown[r.HostID]; down {
+			return since, true
+		}
+		if at, ok := m.stackDownAt[r.Key()]; ok && now.Sub(at) <= CascadeWindow {
+			return at, true
+		}
+		return time.Time{}, false
+	}
 	var first time.Time
 	found := false
 	for _, s := range m.states {
@@ -116,8 +137,12 @@ func (m *Monitor) stackDownLocked(r store.StackRef, now time.Time) (time.Time, b
 	return time.Time{}, false
 }
 
-// stackOpenLocked reports whether a stack still has an announced, unresolved problem.
+// stackOpenLocked reports whether a stack or host still has an unresolved outage.
 func (m *Monitor) stackOpenLocked(r store.StackRef) bool {
+	if r.IsHostRef() {
+		_, down := m.agentDown[r.HostID]
+		return down
+	}
 	for _, s := range m.states {
 		if s.chk == nil || (s.incident == 0 && s.status != StatusDown) {
 			continue
@@ -129,22 +154,30 @@ func (m *Monitor) stackOpenLocked(r store.StackRef) bool {
 	return false
 }
 
-// rootFor picks the cascade root for a check that just went down: among its upstream
-// stacks that are down, the one that went down first (on a tie the one further up).
+// rootFor picks the cascade root for a check that just went down: an offline host always
+// wins as root cause for its stacks, otherwise among upstream stacks that are down, the
+// one that went down first.
 func (m *Monitor) rootFor(c store.Check, now time.Time) string {
+	if c.Kind == "host" {
+		return ""
+	}
 	ref, ok := stackRefOf(c)
 	m.mu.Lock()
 	g := m.deps
 	m.mu.Unlock()
-	if !ok || g == nil {
-		return ""
-	}
-	ups := g.Upstream(ref)
-	if len(ups) == 0 {
+
+	if !ok {
 		return ""
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if _, hostDown := m.agentDown[ref.HostID]; hostDown {
+		return store.HostRef(ref.HostID).Key()
+	}
+	if g == nil {
+		return ""
+	}
+	ups := g.Upstream(ref)
 	best, bestAt := "", time.Time{}
 	for _, u := range ups {
 		if u == ref {
@@ -161,7 +194,19 @@ func (m *Monitor) rootFor(c store.Check, now time.Time) string {
 // batchKeyLocked picks the batch and its window for an alert.
 func (m *Monitor) batchKeyLocked(a alert) (string, time.Duration) {
 	if a.check.Kind == "host" {
-		return "hosts", BatchWindow
+		hid := a.check.HostID
+		if hid == "" {
+			hid = a.check.Target
+		}
+		if hid == "" {
+			return "hosts", BatchWindow
+		}
+		hostRoot := store.HostRef(hid).Key()
+		own := "stack:" + hostRoot
+		if a.up && m.hasCascadedOpenLocked(hostRoot) {
+			return recoverPrefix + own, RecoveryWait
+		}
+		return own, BatchWindow
 	}
 	own := groupKey(a.check)
 	if a.root != "" {
@@ -201,20 +246,22 @@ func (m *Monitor) hasCascadedOpenLocked(rootKey string) bool {
 // in the root's message.
 func (m *Monitor) pullDependentsLocked(a alert, key string) []causeUpdate {
 	ref, ok := stackRefOf(a.check)
-	if !ok || m.deps == nil {
+	if !ok {
+		return nil
+	}
+	if !ref.IsHostRef() && m.deps == nil {
 		return nil
 	}
 	target := m.batches[key]
 	var moved []causeUpdate
-	for _, d := range m.deps.Downstream(ref) {
-		k := "stack:" + d.Key()
+	moveBatch := func(k string) {
 		b := m.batches[k]
 		if b == nil || k == key {
-			continue
+			return
 		}
 		var keep []alert
 		for _, x := range b.alerts {
-			if x.up || x.root != "" {
+			if x.up || x.root != "" || x.check.Kind == "host" {
 				keep = append(keep, x)
 				continue
 			}
@@ -227,6 +274,19 @@ func (m *Monitor) pullDependentsLocked(a alert, key string) []causeUpdate {
 		}
 		b.alerts = keep
 	}
+	if m.deps != nil {
+		for _, d := range m.deps.Downstream(ref) {
+			moveBatch("stack:" + d.Key())
+		}
+	}
+	if ref.IsHostRef() {
+		prefix := "stack:" + ref.HostID + "/"
+		for k := range m.batches {
+			if strings.HasPrefix(k, prefix) && k != key {
+				moveBatch(k)
+			}
+		}
+	}
 	return moved
 }
 
@@ -238,9 +298,9 @@ func (m *Monitor) saveCauses(us []causeUpdate) {
 	}
 }
 
-// downCascade runs when a batch keyed by a root stack is sent. If the root's own alert is
-// in it, dependents that went down shortly before the root (and alerted on their own,
-// because the cause wasn't known yet) are named in the message and linked to the root.
+// downCascade runs when a batch keyed by a root stack (or host) is sent. If the root's own
+// alert is in it, dependents that went down shortly before the root (and alerted on their
+// own) are named in the message and linked to the root.
 func (m *Monitor) downCascade(root store.StackRef, downs []alert) *cascadeInfo {
 	info := &cascadeInfo{root: root}
 	var rootAt time.Time
@@ -256,27 +316,37 @@ func (m *Monitor) downCascade(root store.StackRef, downs []alert) *cascadeInfo {
 	m.mu.Lock()
 	g := m.deps
 	m.mu.Unlock()
-	if rootAt.IsZero() || g == nil {
+	if rootAt.IsZero() || (g == nil && !root.IsHostRef()) {
 		return info
 	}
 	below := map[store.StackRef]bool{}
-	for _, d := range g.Downstream(root) {
-		below[d] = true
+	if g != nil {
+		for _, d := range g.Downstream(root) {
+			below[d] = true
+		}
 	}
 	var updates []causeUpdate
 	names := map[string]bool{}
 	m.mu.Lock()
 	for id, s := range m.states {
-		if inGroup[id] || s.chk == nil || s.incident == 0 || s.root != "" {
+		if inGroup[id] || s.chk == nil || s.incident == 0 || s.root != "" || s.chk.Kind == "host" {
 			continue
 		}
 		ref, ok := stackRefOf(*s.chk)
-		if !ok || !below[ref] || s.downAt.Before(rootAt.Add(-CascadeWindow)) {
+		match := ok && below[ref]
+		if !match && root.IsHostRef() && s.chk.HostID == root.HostID {
+			match = true
+		}
+		if !match || s.downAt.Before(rootAt.Add(-CascadeWindow)) {
 			continue
 		}
 		s.root = root.Key()
 		updates = append(updates, causeUpdate{incident: s.incident, root: root.Key()})
-		names[ref.Stack] = true
+		if stackOf(*s.chk) != "" {
+			names[stackOf(*s.chk)] = true
+		} else {
+			names[s.chk.Name] = true
+		}
 	}
 	m.mu.Unlock()
 	m.saveCauses(updates)
@@ -318,7 +388,11 @@ func (m *Monitor) upCascade(key string, root store.StackRef, ups []alert) *casca
 		if m.quiet(l.chk, now) {
 			continue // maintenance and deploy silence win
 		}
-		names[stackOf(l.chk)] = true
+		if s := stackOf(l.chk); s != "" {
+			names[s] = true
+		} else {
+			names[l.chk.Name] = true
+		}
 		m.enqueue(alert{check: l.chk, cause: l.cause, at: now, afterRoot: root.Key()})
 	}
 	info.stillDown = sortedKeys(names)
@@ -334,8 +408,16 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
-// rootLabel names a root stack in messages: its name, plus the host when it differs.
+// rootLabel names a root stack or host in messages: its name, plus the host when it differs.
 func (m *Monitor) rootLabel(root store.StackRef, from string) string {
+	if root.IsHostRef() {
+		if m.reg != nil {
+			if _, e, _ := m.reg.Get(context.Background(), root.HostID); e.Name != "" {
+				return "host " + e.Name
+			}
+		}
+		return "host " + root.HostID
+	}
 	if root.HostID == from || m.reg == nil {
 		return root.Stack
 	}
@@ -355,6 +437,9 @@ func (m *Monitor) composeCascade(group []alert, info *cascadeInfo) notify.Messag
 		} else {
 			own = append(own, a)
 		}
+	}
+	if info != nil && info.root.IsHostRef() && len(own) > 0 && own[0].check.Kind == "host" {
+		return m.composeHostCascade(own[0], dependents, info)
 	}
 	if info == nil || (len(dependents) == 0 && len(info.earlier) == 0 && len(info.stillDown) == 0) {
 		msg := m.compose(group)
@@ -401,6 +486,62 @@ func (m *Monitor) composeCascade(group []alert, info *cascadeInfo) notify.Messag
 		}
 	}
 	if len(extra) > 0 {
+		msg.Text = strings.TrimSpace(msg.Text + "\n\n" + strings.Join(extra, "\n"))
+	}
+	if len(dependents) > 0 {
+		rows, _ := msg.Data.([]map[string]any)
+		depRows, _ := tagRows(m.compose(dependents).Data, info.root.Key()).([]map[string]any)
+		msg.Data = append(rows, depRows...)
+	}
+	return msg
+}
+
+func (m *Monitor) composeHostCascade(hostAlert alert, dependents []alert, info *cascadeInfo) notify.Message {
+	msg := m.compose([]alert{hostAlert})
+	affectedSet := map[string]bool{}
+	for _, n := range stackNames(dependents) {
+		affectedSet[n] = true
+	}
+	for _, n := range info.earlier {
+		affectedSet[n] = true
+	}
+	if !hostAlert.up {
+		m.mu.Lock()
+		g := m.deps
+		m.mu.Unlock()
+		if g != nil {
+			for _, d := range g.Downstream(info.root) {
+				if d.HostID == info.root.HostID && !d.IsHostRef() {
+					affectedSet[d.Stack] = true
+				}
+			}
+		}
+	}
+	affected := sortedKeys(affectedSet)
+	if len(affected) == 0 && len(info.stillDown) == 0 {
+		return msg
+	}
+	if hostAlert.up {
+		if len(affected) > 0 {
+			msg.Title = fmt.Sprintf("Host %s is back after %s — also recovered: %s", hostAlert.check.Name, human(hostAlert.downFor), strings.Join(affected, ", "))
+			if len(dependents) > 0 {
+				msg.Text = strings.TrimSpace(msg.Text + "\n\nRecovered with host " + hostAlert.check.Name + ":\n" + m.compose(dependents).Text)
+			}
+		}
+		if len(info.stillDown) > 0 {
+			msg.Text = strings.TrimSpace(msg.Text + fmt.Sprintf("\n\nStill down after host %s recovered: %s (alerted separately).", hostAlert.check.Name, strings.Join(info.stillDown, ", ")))
+		}
+	} else {
+		noun := "stacks"
+		if len(affected) == 1 {
+			noun = "stack"
+		}
+		msg.Title = fmt.Sprintf("Host %s offline · %d %s affected (%s)", hostAlert.check.Name, len(affected), noun, strings.Join(affected, ", "))
+		var extra []string
+		extra = append(extra, fmt.Sprintf("Affected %s (%d): %s", noun, len(affected), strings.Join(affected, ", ")))
+		if len(dependents) > 0 {
+			extra = append(extra, m.compose(dependents).Text)
+		}
 		msg.Text = strings.TrimSpace(msg.Text + "\n\n" + strings.Join(extra, "\n"))
 	}
 	if len(dependents) > 0 {
@@ -479,7 +620,7 @@ func (m *Monitor) StackCheckStatus() map[string]string {
 	defer m.mu.Unlock()
 	out := map[string]string{}
 	for _, s := range m.states {
-		if s.chk == nil || rank[s.status] == 0 {
+		if s.chk == nil || rank[s.status] == 0 || s.chk.Kind == "host" {
 			continue
 		}
 		ref, ok := stackRefOf(*s.chk)

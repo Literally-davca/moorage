@@ -13,7 +13,18 @@ import (
 const (
 	DepDetected = "detected"
 	DepManual   = "manual"
+	DepImplicit = "implicit"
 )
+
+// HostNodeStack is the virtual stack name used for the implicit host root node in the
+// dependency graph and incident causes (never stored in stack_deps).
+const HostNodeStack = "@host"
+
+// HostRef returns the graph node reference for a host root.
+func HostRef(hostID string) StackRef { return StackRef{HostID: hostID, Stack: HostNodeStack} }
+
+// IsHostRef reports whether r refers to a host root node rather than a stack.
+func (r StackRef) IsHostRef() bool { return r.Stack == HostNodeStack && r.HostID != "" }
 
 // StackRef names a stack on a host.
 type StackRef struct {

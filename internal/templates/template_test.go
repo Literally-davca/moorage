@@ -365,3 +365,94 @@ func TestGenerateSharedKinds(t *testing.T) {
 		t.Error("ports can't be generated in templates")
 	}
 }
+
+func TestSidecarAndSetupMeta(t *testing.T) {
+	meta := goodMeta + `sidecarFor:
+  - jellyfin
+  - plex
+setup:
+  - service: app
+    label: Temporary password
+    pattern: "temporary password:\\s*(\\S+)"
+`
+	m, err := ParseMeta([]byte(meta))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.SidecarFor) != 2 || len(m.Setup) != 1 || m.Setup[0].Compiled() == nil {
+		t.Fatalf("parsed: %+v", m)
+	}
+	badCases := map[string]string{
+		"bad sidecar id": strings.Replace(meta, "- jellyfin", "- ../bad", 1),
+		"bad setup re":   strings.Replace(meta, `temporary password:\\s*(\\S+)`, `[unclosed`, 1),
+		"no capture grp": strings.Replace(meta, `temporary password:\\s*(\\S+)`, `temporary password:\\s*\\S+`, 1),
+		"two capture":    strings.Replace(meta, `temporary password:\\s*(\\S+)`, `(a)(b)`, 1),
+		"too long re":    strings.Replace(meta, `temporary password:\\s*(\\S+)`, "("+strings.Repeat("a", maxPattern)+")", 1),
+	}
+	for name, src := range badCases {
+		if _, err := ParseMeta([]byte(src)); err == nil {
+			t.Errorf("%s: accepted invalid meta", name)
+		}
+	}
+}
+
+func TestRenderWithAttachStack(t *testing.T) {
+	tpl := mustTemplate(t, goodMeta, `services:
+  app:
+    image: nginx:1.27-alpine
+  exporter:
+    image: nginx:1.27-alpine
+    network_mode: host
+  worker:
+    image: nginx:1.27-alpine
+    networks:
+      - internal
+networks:
+  internal:
+`, "")
+	r, err := RenderWithOptions(tpl, map[string]string{"PORT": "8080"}, RenderOptions{AttachStack: "plex"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.Compose, "plex_default:") || !strings.Contains(r.Compose, "external: true") {
+		t.Fatalf("missing external network plex_default:\n%s", r.Compose)
+	}
+	if !strings.Contains(r.Compose, "default") || !strings.Contains(r.Compose, "internal") {
+		t.Fatalf("existing networks lost:\n%s", r.Compose)
+	}
+	if _, err := RenderWithOptions(tpl, nil, RenderOptions{AttachStack: "../bad"}); err == nil {
+		t.Fatal("invalid attachStack accepted")
+	}
+}
+
+func TestSiblingMoorageTemplatesRepo(t *testing.T) {
+	repoDir := filepath.Join("..", "..", "..", "moorage-templates")
+	if _, err := os.Stat(repoDir); err != nil {
+		t.Skip("sibling moorage-templates repo not present")
+	}
+	items, err := loadFolders(os.DirFS(repoDir), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) == 0 {
+		t.Fatal("no templates loaded from sibling repo")
+	}
+	var e engine.Engine
+	for _, it := range items {
+		if it.id == "scripts" {
+			continue
+		}
+		if it.err != "" {
+			t.Errorf("%s: load error: %s", it.id, it.err)
+			continue
+		}
+		r, err := Render(it.t, nil)
+		if err != nil {
+			t.Errorf("%s: render: %v", it.id, err)
+			continue
+		}
+		if err := e.ValidateCompose(context.Background(), it.id, r.Compose, r.Env); err != nil {
+			t.Errorf("%s: compose invalid: %v\n%s", it.id, err, r.Compose)
+		}
+	}
+}

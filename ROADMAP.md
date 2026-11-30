@@ -85,6 +85,10 @@ Vestavěné (`builtin`) funkce a integrace mimo univerzální jádro, zapínatel
 | **Varování před veřejně otevřeným portem** | U portů publikovaných na všech adresách upozornit, že Docker obchází ufw, a nabídnout přepnutí na VPN adresu nebo `127.0.0.1` (opačný směr k Fix z M19F). | nápad (po M19F); malé | agent |
 | **Instalace agenta přes SSH z Moorage** | Admin zadá SSH hosta a Moorage instalační skript spustí sám. Bez kopírování příkazu, ale Moorage by musel držet SSH klíč k cizím hostům. | nápad (po M19F); velké, bezpečnost klíčů | agent |
 | **Závislosti jako seznam řetězců** | Třetí zobrazení vedle Compact a Detailed: po hostech řádky `beszel-agent → beszel → homepage`, vhodné pro mobil a čtečky obrazovky. | nápad (po M19F); malé | agent |
+| **MQTT příkazy z Home Assistantu** | Tlačítka Restart / Update stacku jako entity `button` v HA. Vyžaduje ACL na brokeru a potvrzení v Moorage, jinak by stacky ovládal kdokoli s přístupem k brokeru. | nápad (po M23 bod 16); střední, bezpečnost | agent |
+| **Widget Moorage v oficiálním katalogu Homepage** | Nativní widget `moorage` v gethomepage (PR do jejich repa) místo `customapi`. | nápad (po M23 bod 17); malé, závisí na přijetí PR | agent |
+| **Nový stack z nahrané složky (ZIP)** | Nahrát archiv s compose, Dockerfile a soubory. Kontrola velikosti a cest (zip slip). | nápad (po M23 bod 13); střední | agent |
+| **Sady šablon jedním kliknutím** | Např. „Media“ = Jellyfin + Jellyseerr + *arr + qBittorrent, nasazené najednou se závislostmi a sdílenou sítí. Staví na sidecarech (`sidecarFor`). | nápad (po M23 bod 15); střední | agent |
 
 ---
 

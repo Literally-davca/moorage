@@ -319,7 +319,11 @@ func (s *Server) incidentSource(ctx context.Context, r store.TimelineRange, ende
 		title, detail := in.CheckName+" went down", in.Cause
 		if ref, ok := store.ParseStackRef(in.CausedBy); ok {
 			x.CausedBy = &ref
-			detail = strings.TrimSpace(detail + " · probably caused by " + ref.Stack)
+			causeName := ref.Stack
+			if ref.IsHostRef() {
+				causeName = "host offline"
+			}
+			detail = strings.TrimSpace(detail + " · probably caused by " + causeName)
 		}
 		if ended {
 			x.Phase = "close"

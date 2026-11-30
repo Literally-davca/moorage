@@ -32,6 +32,9 @@
   let op = $state<Op | null>(null);
   let deployError = $state('');
 
+  let hostStacks = $state<string[]>([]);
+  let attachStack = $state('');
+
   const nameOk = $derived(/^[a-z0-9][a-z0-9_-]{0,62}$/.test(name));
   const host = $derived(currentHost());
   const stacksDirs = $derived(host?.stacksDirs ?? []);
@@ -55,6 +58,16 @@
       const v: Record<string, string> = {};
       for (const x of d.variables) v[x.name] = d.generated?.[x.name] ?? x.default ?? '';
       values = v;
+      if (d.template.sidecarFor?.length) {
+        try {
+          const res = await api.stacks();
+          hostStacks = res.stacks.map((s) => s.name);
+          const match = d.template.sidecarFor.find((t) => hostStacks.includes(t)) ?? '';
+          attachStack = match;
+        } catch {
+          hostStacks = [];
+        }
+      }
     } catch (e) {
       loadError = (e as Error).message;
     }
@@ -70,7 +83,7 @@
     fieldErrors = {};
     rendering = true;
     try {
-      const r = await api.renderTemplate(source, id, $state.snapshot(values));
+      const r = await api.renderTemplate(source, id, $state.snapshot(values), app.host, attachStack || undefined);
       rendered = r.result;
       // Generated values the admin left empty are filled in now; keep them for Back.
       values = { ...values, ...r.result.values };
@@ -122,7 +135,15 @@
     createError = '';
     try {
       // M21J: a trial starts on the hub's side, with limits and an end time
-      const created = await api.create(name, rendered.compose, rendered.env, { source, id }, trial ? {} : undefined, stacksDirs.length >= 2 ? stackDir : undefined);
+      const created = await api.create(
+        name,
+        rendered.compose,
+        rendered.env,
+        { source, id },
+        trial ? {} : undefined,
+        stacksDirs.length >= 2 ? stackDir : undefined,
+        attachStack ? { attachStack } : undefined,
+      );
       app.generatedNote = created?.generatedNote ?? '';
       if (created?.op) op = created.op;
       if (created?.trialError) deployError = created.trialError;
@@ -207,6 +228,31 @@
               items={stacksDirs.map((d) => ({ value: d.path, label: d.path }))}
               onchange={(v) => (stackDir = v)}
             />
+          </div>
+        {/if}
+
+        {#if detail.template.sidecarFor?.length}
+          <div class="field-wrap">
+            <span class="label">Attach to main stack <span class="meta">(optional · recommended for {detail.template.sidecarFor.join(', ')})</span></span>
+            <Select
+              label="Attach to main stack"
+              value={attachStack}
+              items={[
+                { value: '', label: 'Standalone (do not attach to a main stack)' },
+                ...hostStacks.map((s) => ({
+                  value: s,
+                  label: detail?.template.sidecarFor?.includes(s) ? `${s} (matched)` : s,
+                })),
+              ]}
+              onchange={(v) => (attachStack = v)}
+            />
+            <p class="hint">
+              {#if attachStack}
+                Joins external network <span class="mono">{attachStack}_default</span> and records a manual dependency on <span class="mono">{attachStack}</span>.
+              {:else}
+                Pick an existing main stack on this host to share its <span class="mono">&lt;stack&gt;_default</span> network and link them in Dependencies.
+              {/if}
+            </p>
           </div>
         {/if}
 

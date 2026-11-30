@@ -17,6 +17,7 @@ Manage in **Settings → Add-ons** (each card has an in-app **Guide** button):
 | `registry-webhooks` | Registry Webhooks | Trigger image update checks or applies from GHCR, Docker Hub, Gitea, or Harbor push webhooks. |
 | `mcp-server` | MCP Server | Expose an ACL-scoped Streamable HTTP MCP endpoint (`/mcp`) with human approval drafts for AI assistants. |
 | `status-snapshot` | Static status page snapshot | Publish public status pages as static HTML + JSON to S3 / R2, WebDAV or GitHub Pages so they survive an outage of this server. |
+| `home-assistant-mqtt` | Home Assistant (MQTT discovery) | Publish read-only host, stack (`via_device`) and check entities to Home Assistant via MQTT discovery ([home-assistant.md](./home-assistant.md)). |
 
 ### Status snapshot
 

@@ -28,6 +28,7 @@ var Routes = []Route{
 	{"settings/general", "Settings: general (registries, defaults)"},
 	{"settings/notifications", "Settings: notification channels (Discord, Telegram, e-mail, ntfy…)"},
 	{"settings/addons", "Settings: add-ons (including this assistant)"},
+	{"settings/integrations", "Settings: integrations, widget token & widget builder"},
 	{"settings/backups", "Settings: backups"},
 	{"settings/users", "Settings: users"},
 	{"settings/audit", "Settings: audit log"},

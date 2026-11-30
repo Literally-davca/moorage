@@ -31,10 +31,25 @@ type FieldError struct {
 
 func (e *FieldError) Error() string { return e.Name + ": " + e.Msg }
 
+// RenderOptions customizes template rendering, e.g. attaching a sidecar stack to an
+// existing stack's default Docker network (<AttachStack>_default).
+type RenderOptions struct {
+	AttachStack string
+}
+
 // Render fills the template's variables. A value missing from values falls back to a
 // generated secret (for variables with generate), then to the default. Values are only
 // substituted as text, never evaluated.
 func Render(t Template, values map[string]string) (Rendered, error) {
+	return RenderWithOptions(t, values, RenderOptions{})
+}
+
+// RenderWithOptions renders t with values and optional sidecar network attachment.
+func RenderWithOptions(t Template, values map[string]string, opts RenderOptions) (Rendered, error) {
+	attach := strings.TrimSpace(opts.AttachStack)
+	if attach != "" && !IDPattern.MatchString(attach) {
+		return Rendered{}, &FieldError{"attachStack", "must be a valid stack name"}
+	}
 	final := make(map[string]string, len(t.Variables))
 	r := Rendered{Values: final, Secrets: []string{}}
 	for i := range t.Variables {
@@ -49,6 +64,13 @@ func Render(t Template, values map[string]string) (Rendered, error) {
 		}
 	}
 	r.Compose = Substitute(t.Compose, final, true)
+	if attach != "" {
+		attached, err := attachExternalNetwork(r.Compose, attach+"_default")
+		if err != nil {
+			return Rendered{}, err
+		}
+		r.Compose = attached
+	}
 	r.Env = Substitute(t.Env, final, true)
 	// Notes are shown in the UI, so secrets stay out of them even there.
 	public := map[string]string{}
@@ -60,6 +82,72 @@ func Render(t Template, values map[string]string) (Rendered, error) {
 	r.Notes = Substitute(t.Notes, public, false)
 	r.Warnings = Warnings(r.Compose)
 	return r, nil
+}
+
+func attachExternalNetwork(composeYAML, netName string) (string, error) {
+	var doc map[string]any
+	if err := yaml.Unmarshal([]byte(composeYAML), &doc); err != nil {
+		return "", fmt.Errorf("compose YAML: %w", err)
+	}
+	if doc == nil {
+		return composeYAML, nil
+	}
+	svcs, _ := doc["services"].(map[string]any)
+	attachedAny := false
+	for sname, raw := range svcs {
+		svc, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if str(svc["network_mode"]) != "" {
+			continue // compose forbids networks: alongside network_mode:
+		}
+		attachedAny = true
+		switch existing := svc["networks"].(type) {
+		case nil:
+			svc["networks"] = []string{"default", netName}
+		case []any:
+			hasDefault := false
+			hasNet := false
+			for _, x := range existing {
+				if s, _ := x.(string); s == "default" {
+					hasDefault = true
+				} else if s == netName {
+					hasNet = true
+				}
+			}
+			if !hasDefault {
+				existing = append(existing, "default")
+			}
+			if !hasNet {
+				existing = append(existing, netName)
+			}
+			svc["networks"] = existing
+		case map[string]any:
+			if _, ok := existing["default"]; !ok {
+				existing["default"] = nil
+			}
+			if _, ok := existing[netName]; !ok {
+				existing[netName] = nil
+			}
+			svc["networks"] = existing
+		}
+		svcs[sname] = svc
+	}
+	if !attachedAny {
+		return composeYAML, nil
+	}
+	topNets, _ := doc["networks"].(map[string]any)
+	if topNets == nil {
+		topNets = map[string]any{}
+	}
+	topNets[netName] = map[string]any{"external": true}
+	doc["networks"] = topNets
+	out, err := yaml.Marshal(doc)
+	if err != nil {
+		return "", fmt.Errorf("encode compose YAML: %w", err)
+	}
+	return string(out), nil
 }
 
 func resolve(v *Variable, given string) (string, error) {

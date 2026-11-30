@@ -771,6 +771,20 @@ var migrations = []string{
 	GROUP BY host_id, stack, b;
 	DROP TABLE metric_samples;
 	DROP TABLE metric_hourly;`,
+	`CREATE TABLE stack_setup_done (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL,
+		image_key TEXT NOT NULL,
+		done_at INTEGER NOT NULL,
+		PRIMARY KEY (host_id, stack, image_key)
+	);
+	CREATE TABLE stack_templates (
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL,
+		source TEXT NOT NULL,
+		template_id TEXT NOT NULL,
+		PRIMARY KEY (host_id, stack)
+	);`,
 }
 
 // Open opens (and migrates) moorage.db in dataDir.

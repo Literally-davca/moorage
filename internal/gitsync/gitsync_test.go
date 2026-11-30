@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,5 +71,42 @@ func TestCheckSource(t *testing.T) {
 		if err := CheckSource(s); err == nil {
 			t.Errorf("%+v accepted", s)
 		}
+	}
+}
+
+func TestInspectDockerfileFallback(t *testing.T) {
+	allowFile = true
+	defer func() { allowFile = false }()
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = repo.CreateBranch(&config.Branch{Name: "main"})
+	if err := os.MkdirAll(filepath.Join(dir, "service"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "service", "Dockerfile"), []byte("FROM python:3.12\nEXPOSE 5000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	wt, _ := repo.Worktree()
+	_, _ = wt.Add("service/Dockerfile")
+	h, err := wt.Commit("add dockerfile", &git.CommitOptions{Author: &object.Signature{Name: "t", Email: "t@x", When: time.Now()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = repo.Storer.SetReference(plumbing.NewHashReference(plumbing.NewBranchReferenceName("main"), h))
+
+	url := "file://" + filepath.ToSlash(dir)
+	res, err := Inspect(context.Background(), Source{URL: url, Branch: "main", Path: "service/Dockerfile"}, "pyapp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.HasCompose || !res.HasDockerfile || res.DockerfilePath != "service/Dockerfile" {
+		t.Fatalf("unexpected inspect result: %+v", res)
+	}
+	wantBuild := "build: " + url + "#main:service"
+	if !strings.Contains(res.SuggestedCompose, wantBuild) || !strings.Contains(res.SuggestedCompose, `"5000:5000"`) {
+		t.Fatalf("unexpected suggested compose:\n%s", res.SuggestedCompose)
 	}
 }

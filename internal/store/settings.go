@@ -27,6 +27,11 @@ const (
 	// status-snapshot add-on (M18D): target configuration with its secret, last result
 	SettingStatusSnapshotJSON = "status_snapshot_config"
 	SettingStatusSnapshotLast = "status_snapshot_last"
+	// home-assistant-mqtt add-on (M23#16): MQTT broker config + last publish state
+	SettingHomeAssistantJSON = "home_assistant_mqtt_config"
+	SettingHomeAssistantLast = "home_assistant_mqtt_last"
+	// widget token (M23#17): SHA-256 hash of bearer token scoped strictly to /api/integrations/summary
+	SettingWidgetTokenHash = "widget_token_hash"
 )
 
 // HostIPKey and BaseDomainKey store per-host network overrides in app_settings.

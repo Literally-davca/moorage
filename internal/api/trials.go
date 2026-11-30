@@ -197,6 +197,7 @@ func (s *Server) removeTrial(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = s.store.DeleteTrial(bg, hostID, name)
 		_ = s.store.DeleteStackMetrics(bg, hostID, name)
+		s.haRemoveStack(hostID, name)
 		s.log.Info("trial stack removed", "host", hostID, "stack", name, "user", user)
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"op": op})

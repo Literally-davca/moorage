@@ -830,6 +830,19 @@ func groupKey(c store.Check) string {
 func (m *Monitor) enqueue(a alert) {
 	now := time.Now()
 	m.mu.Lock()
+	// Suppress delayed stack/check down notifications during an already-announced host outage;
+	// the incident itself was already recorded and linked to the host in handle().
+	if !a.up && a.root != "" {
+		if r, ok := store.ParseStackRef(a.root); ok && r.IsHostRef() {
+			rootKey := "stack:" + r.Key()
+			if m.batches[rootKey] == nil {
+				if _, down := m.agentDown[r.HostID]; down {
+					m.mu.Unlock()
+					return
+				}
+			}
+		}
+	}
 	key, window := m.batchKeyLocked(a)
 	b := m.batches[key]
 	if b == nil {
@@ -843,7 +856,7 @@ func (m *Monitor) enqueue(a alert) {
 	}
 	b.alerts = append(b.alerts, a)
 	var moved []causeUpdate
-	if !a.up && a.root == "" && a.check.Kind != "host" {
+	if !a.up && a.root == "" {
 		moved = m.pullDependentsLocked(a, key)
 	}
 	m.mu.Unlock()
@@ -852,35 +865,55 @@ func (m *Monitor) enqueue(a alert) {
 
 func (m *Monitor) flush(key string) {
 	m.mu.Lock()
-	b := m.batches[key]
-	delete(m.batches, key)
+	var keys []string
+	if key == "hosts" {
+		if m.batches[key] != nil {
+			keys = append(keys, key)
+		}
+		for k := range m.batches {
+			if strings.HasSuffix(k, "/"+store.HostNodeStack) {
+				keys = append(keys, k)
+			}
+		}
+		sort.Strings(keys)
+	} else if m.batches[key] != nil {
+		keys = []string{key}
+	}
+	var flushed []*batch
+	for _, k := range keys {
+		flushed = append(flushed, m.batches[k])
+		delete(m.batches, k)
+	}
 	m.mu.Unlock()
-	if b == nil || len(b.alerts) == 0 {
-		return
-	}
-	// downs and recoveries are separate messages
-	var downs, ups []alert
-	for _, a := range b.alerts {
-		if a.up {
-			ups = append(ups, a)
-		} else {
-			downs = append(downs, a)
+	for i, k := range keys {
+		b := flushed[i]
+		if b == nil || len(b.alerts) == 0 {
+			continue
 		}
-	}
-	root, cascade := cascadeRootOfKey(key)
-	if len(downs) > 0 {
-		var info *cascadeInfo
-		if cascade {
-			info = m.downCascade(root, downs)
+		// downs and recoveries are separate messages
+		var downs, ups []alert
+		for _, a := range b.alerts {
+			if a.up {
+				ups = append(ups, a)
+			} else {
+				downs = append(downs, a)
+			}
 		}
-		m.deliverCascade(downs, info)
-	}
-	if len(ups) > 0 {
-		var info *cascadeInfo
-		if cascade {
-			info = m.upCascade(key, root, ups)
+		root, cascade := cascadeRootOfKey(k)
+		if len(downs) > 0 {
+			var info *cascadeInfo
+			if cascade {
+				info = m.downCascade(root, downs)
+			}
+			m.deliverCascade(downs, info)
 		}
-		m.deliverCascade(ups, info)
+		if len(ups) > 0 {
+			var info *cascadeInfo
+			if cascade {
+				info = m.upCascade(k, root, ups)
+			}
+			m.deliverCascade(ups, info)
+		}
 	}
 }
 
@@ -898,7 +931,16 @@ func (m *Monitor) deliverCascade(group []alert, info *cascadeInfo) {
 			want[id] = true
 		}
 	}
-	hostAlert := len(group) > 0 && group[0].check.Kind == "host"
+	hostAlert := false
+	for _, a := range group {
+		if a.check.Kind == "host" {
+			hostAlert = true
+			break
+		}
+	}
+	if info != nil && info.root.IsHostRef() {
+		hostAlert = true
+	}
 	if m.Push == nil && len(want) == 0 {
 		return
 	}
@@ -1351,7 +1393,7 @@ func (m *Monitor) CheckWatchdogAgents(ctx context.Context, now time.Time) {
 				delete(m.agentDown, a.ID)
 				m.mu.Unlock()
 				m.enqueue(alert{
-					check:   store.Check{Name: a.Name, Kind: "host", Target: a.ID, Channels: channels},
+					check:   store.Check{Name: a.Name, Kind: "host", Target: a.ID, HostID: a.ID, Channels: channels},
 					up:      true,
 					at:      now,
 					downFor: max(now.Sub(downSince), time.Second),
@@ -1371,7 +1413,7 @@ func (m *Monitor) CheckWatchdogAgents(ctx context.Context, now time.Time) {
 			m.agentDown[a.ID] = since
 			m.mu.Unlock()
 			m.enqueue(alert{
-				check: store.Check{Name: a.Name, Kind: "host", Target: a.ID, Channels: channels},
+				check: store.Check{Name: a.Name, Kind: "host", Target: a.ID, HostID: a.ID, Channels: channels},
 				at:    since,
 				cause: fmt.Sprintf("offline since %s", since.Local().Format("15:04")),
 			})

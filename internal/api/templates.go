@@ -114,10 +114,11 @@ func (s *Server) loadTemplate(w http.ResponseWriter, r *http.Request, source, id
 // writes nothing and is not audited (auditSkip); the create step is.
 func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Source string            `json:"source"`
-		ID     string            `json:"id"`
-		HostID string            `json:"hostId"`
-		Values map[string]string `json:"values"`
+		Source      string            `json:"source"`
+		ID          string            `json:"id"`
+		HostID      string            `json:"hostId"`
+		Values      map[string]string `json:"values"`
+		AttachStack string            `json:"attachStack"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -129,7 +130,7 @@ func (s *Server) renderTemplate(w http.ResponseWriter, r *http.Request) {
 	for k, v := range req.Values {
 		req.Values[k] = s.expandSharedSecrets(r.Context(), req.HostID, v)
 	}
-	out, err := templates.Render(t, req.Values)
+	out, err := templates.RenderWithOptions(t, req.Values, templates.RenderOptions{AttachStack: req.AttachStack})
 	var fe *templates.FieldError
 	if errors.As(err, &fe) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]string{"error": fe.Name + ": " + fe.Msg + ".", "field": fe.Name})

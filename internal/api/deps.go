@@ -33,6 +33,7 @@ type depNode struct {
 	Checks         string `json:"checks,omitempty"`   // worst check status of the stack, "" without checks
 	InCycle        bool   `json:"inCycle,omitempty"`  // part of a dependency loop (ignored for grouping)
 	External       bool   `json:"external,omitempty"` // on another host than the one viewed
+	IsHost         bool   `json:"isHost,omitempty"`   // implicit host root node (M23 item 12)
 }
 
 // depHost describes a host/device in the dependency graph.
@@ -89,6 +90,7 @@ func (s *Server) hostDeps(w http.ResponseWriter, r *http.Request) {
 		seenHosts[n.HostID] = true
 	}
 	resp.Hosts = s.depHosts(ctx, seenHosts)
+	resp.Nodes, resp.Edges = withImplicitHostGraph(resp.Nodes, resp.Edges, resp.Hosts, hostID)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -218,13 +220,72 @@ func (s *Server) allDeps(w http.ResponseWriter, r *http.Request) {
 	for hid := range want {
 		seenHosts[hid] = true
 	}
+	hosts := s.depHosts(ctx, seenHosts)
+	out, edges = withImplicitHostGraph(out, edges, hosts, "")
 	writeJSON(w, http.StatusOK, depsResponse{
 		Edges:       edges,
 		Nodes:       out,
-		Hosts:       s.depHosts(ctx, seenHosts),
+		Hosts:       hosts,
 		Cycles:      cycles,
 		StacksError: strings.Join(errMsgs, " "),
 	})
+}
+
+// withImplicitHostGraph adds a root node for each host and synthesizes implicit
+// stack -> @host edges in memory (never stored in stack_deps).
+func withImplicitHostGraph(nodes []depNode, edges []store.StackDep, hosts []depHost, primaryHost string) ([]depNode, []store.StackDep) {
+	if edges == nil {
+		edges = []store.StackDep{}
+	}
+	if nodes == nil {
+		nodes = []depNode{}
+	}
+	haveHost := map[string]bool{}
+	for _, n := range nodes {
+		if n.IsHost || n.StackRef.IsHostRef() {
+			haveHost[n.HostID] = true
+		}
+	}
+	for _, h := range hosts {
+		if haveHost[h.ID] {
+			continue
+		}
+		haveHost[h.ID] = true
+		status := "down"
+		if h.Connected {
+			status = "up"
+		}
+		nodes = append(nodes, depNode{
+			StackRef:    store.HostRef(h.ID),
+			HostName:    h.Name,
+			DisplayName: h.Name,
+			Status:      status,
+			External:    primaryHost != "" && h.ID != primaryHost,
+			IsHost:      true,
+		})
+	}
+	seenImplicit := map[string]bool{}
+	for _, e := range edges {
+		if e.Source == store.DepImplicit {
+			seenImplicit[e.From.Key()] = true
+		}
+	}
+	var nextID int64 = -1
+	for _, n := range nodes {
+		if n.IsHost || n.StackRef.IsHostRef() || n.HostID == "" || seenImplicit[n.Key()] {
+			continue
+		}
+		seenImplicit[n.Key()] = true
+		edges = append(edges, store.StackDep{
+			ID:     nextID,
+			From:   n.StackRef,
+			To:     store.HostRef(n.HostID),
+			Source: store.DepImplicit,
+			Reason: "host",
+		})
+		nextID--
+	}
+	return nodes, edges
 }
 
 func (s *Server) depHosts(ctx context.Context, filter map[string]bool) []depHost {
@@ -411,8 +472,12 @@ func (s *Server) addDep(w http.ResponseWriter, r *http.Request) {
 // audit row (host, stack) names a stack the edge belongs to.
 func (s *Server) depOfPath(w http.ResponseWriter, r *http.Request) (store.StackDep, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
-	if err != nil || id <= 0 {
+	if err != nil || id == 0 {
 		writeErr(w, http.StatusNotFound, "Dependency not found.")
+		return store.StackDep{}, false
+	}
+	if id < 0 {
+		writeErr(w, http.StatusConflict, "Implicit host dependencies cannot be modified, removed, or ignored.")
 		return store.StackDep{}, false
 	}
 	d, err := s.store.StackDepByID(r.Context(), id)

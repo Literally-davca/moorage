@@ -216,9 +216,14 @@ func (e *Engine) runCompose(ctx context.Context, op *Op, name, dir, file, action
 	// M21B: build: sections are built first (rollback "up-local" uses what's built already)
 	switch action {
 	case "up", "update", "rolling", "rolling-update":
-		if bs := buildServices(project); len(bs) > 0 && e.api != nil {
-			if _, err := e.buildInHelper(ctx, op, name, dir, file, bs); err != nil {
-				return err
+		if bs := buildServices(project); len(bs) > 0 {
+			if e.isPodman(ctx) {
+				return podmanBuildUnsupportedErr(bs)
+			}
+			if e.api != nil {
+				if _, err := e.buildInHelper(ctx, op, name, dir, file, bs); err != nil {
+					return err
+				}
 			}
 		}
 	}

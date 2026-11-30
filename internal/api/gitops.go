@@ -252,6 +252,98 @@ func (s *Server) getGitLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, gitLinkDTO{Linked: true, GitStack: &g})
 }
 
+type gitInspectReq struct {
+	URL       string `json:"url"`
+	Branch    string `json:"branch"`
+	Path      string `json:"path"`
+	Auth      string `json:"auth"`
+	Secret    string `json:"secret,omitempty"`
+	StackName string `json:"stackName,omitempty"`
+}
+
+// inspectGit: POST /api/hosts/{host}/git/inspect (admin) – inspect a branch for compose or Dockerfile.
+func (s *Server) inspectGit(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.hostOf(w, r, true); !ok {
+		return
+	}
+	var req gitInspectReq
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if strings.TrimSpace(req.Branch) == "" {
+		req.Branch = "main"
+	}
+	if strings.TrimSpace(req.Auth) == "" {
+		req.Auth = "none"
+	}
+	if (req.Auth == "token" || req.Auth == "ssh") && req.Secret == "" {
+		writeErr(w, http.StatusBadRequest, "Give the access token or the deploy key.")
+		return
+	}
+	src := gitsync.Source{URL: req.URL, Branch: req.Branch, Path: req.Path, Auth: req.Auth, Secret: req.Secret}
+	res, err := gitsync.Inspect(r.Context(), src, req.StackName)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func normalizeGitLinkReq(req *gitLinkReq) {
+	if req.Branch == "" {
+		req.Branch = "main"
+	}
+	if req.Path == "" {
+		req.Path = "compose.yaml"
+	}
+	if req.Auth == "" {
+		req.Auth = "none"
+	}
+}
+
+func (s *Server) applyGitLink(ctx context.Context, r *http.Request, hostID, name string, req gitLinkReq) (gitLinkDTO, int, string) {
+	normalizeGitLinkReq(&req)
+	prev, had := s.gitLinked(ctx, hostID, name)
+	if req.Secret == "" && had && prev.Auth == req.Auth {
+		req.Secret = prev.Secret // the secret is never sent back; empty keeps it
+	}
+	if (req.Auth == "token" || req.Auth == "ssh") && req.Secret == "" {
+		return gitLinkDTO{}, http.StatusBadRequest, "Give the access token or the deploy key."
+	}
+	src := gitsync.Source{URL: req.URL, Branch: req.Branch, Path: req.Path, Auth: req.Auth, Secret: req.Secret}
+	if err := gitsync.CheckSource(src); err != nil {
+		return gitLinkDTO{}, http.StatusBadRequest, err.Error()
+	}
+	g := store.GitStack{
+		HostID: hostID, Stack: name, URL: strings.TrimSpace(req.URL),
+		Branch: req.Branch, Path: req.Path, Auth: req.Auth,
+		Secret: req.Secret, AutoDeploy: req.AutoDeploy, Previews: req.Previews,
+	}
+	token := ""
+	if had && prev.URL == g.URL {
+		g.WebhookHash, g.SSHHostKey, g.LastCommit = prev.WebhookHash, prev.SSHHostKey, prev.LastCommit
+	} else {
+		token, g.WebhookHash = newWebhookToken()
+	}
+	if err := s.store.SaveGitStack(ctx, g); err != nil {
+		return gitLinkDTO{}, http.StatusInternalServerError, err.Error()
+	}
+	if err := s.syncGit(ctx, hostID, name, "link"); err != nil {
+		if !had {
+			_ = s.store.DeleteGitStack(ctx, hostID, name) // a link that never worked isn't kept
+		}
+		return gitLinkDTO{}, http.StatusBadRequest, err.Error()
+	}
+	g, _, _ = s.store.GitStackOf(ctx, hostID, name)
+	setAuditStack(r, name)
+	s.stackEvent(r, name, "edit", "Linked to Git: "+g.URL+" ("+g.Branch+")")
+	out := gitLinkDTO{Linked: true, GitStack: &g}
+	if token != "" {
+		out.WebhookURL = s.webhookURL(token)
+	}
+	return out, http.StatusOK, ""
+}
+
 // putGitLink: PUT /api/hosts/{host}/stacks/{name}/git (admin) – link or change the link.
 // The first sync runs right away, so a wrong URL, token or path shows at once.
 func (s *Server) putGitLink(w http.ResponseWriter, r *http.Request) {
@@ -273,53 +365,14 @@ func (s *Server) putGitLink(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "Only stacks Moorage manages can follow Git (not Moorage's own).")
 		return
 	}
-	if req.Branch == "" {
-		req.Branch = "main"
-	}
-	if req.Path == "" {
-		req.Path = "compose.yaml"
-	}
-	if req.Auth == "" {
-		req.Auth = "none"
-	}
-	prev, had := s.gitLinked(ctx, hostID, name)
-	if req.Secret == "" && had && prev.Auth == req.Auth {
-		req.Secret = prev.Secret // the secret is never sent back; empty keeps it
-	}
-	if (req.Auth == "token" || req.Auth == "ssh") && req.Secret == "" {
-		writeErr(w, http.StatusBadRequest, "Give the access token or the deploy key.")
-		return
-	}
-	src := gitsync.Source{URL: req.URL, Branch: req.Branch, Path: req.Path, Auth: req.Auth, Secret: req.Secret}
-	if err := gitsync.CheckSource(src); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	g := store.GitStack{HostID: hostID, Stack: name, URL: strings.TrimSpace(req.URL), Branch: req.Branch, Path: req.Path, Auth: req.Auth,
-		Secret: req.Secret, AutoDeploy: req.AutoDeploy, Previews: req.Previews}
-	token := ""
-	if had && prev.URL == g.URL {
-		g.WebhookHash, g.SSHHostKey, g.LastCommit = prev.WebhookHash, prev.SSHHostKey, prev.LastCommit
-	} else {
-		token, g.WebhookHash = newWebhookToken()
-	}
-	if err := s.store.SaveGitStack(ctx, g); err != nil {
-		s.engErr(w, err)
-		return
-	}
-	if err := s.syncGit(ctx, hostID, name, "link"); err != nil {
-		if !had {
-			_ = s.store.DeleteGitStack(ctx, hostID, name) // a link that never worked isn't kept
+	out, code, errMsg := s.applyGitLink(ctx, r, hostID, name, req)
+	if errMsg != "" {
+		if code >= 500 {
+			s.engErr(w, errors.New(errMsg))
+		} else {
+			writeErr(w, code, errMsg)
 		}
-		writeErr(w, http.StatusBadRequest, err.Error())
 		return
-	}
-	g, _, _ = s.store.GitStackOf(ctx, hostID, name)
-	setAuditStack(r, name)
-	s.stackEvent(r, name, "edit", "Linked to Git: "+g.URL+" ("+g.Branch+")")
-	out := gitLinkDTO{Linked: true, GitStack: &g}
-	if token != "" {
-		out.WebhookURL = s.webhookURL(token)
 	}
 	writeJSON(w, http.StatusOK, out)
 }

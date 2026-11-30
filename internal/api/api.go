@@ -24,6 +24,8 @@ import (
 	"moorage/internal/convert"
 	"moorage/internal/deps"
 	"moorage/internal/engine"
+	"moorage/internal/gitsync"
+	"moorage/internal/hamqtt"
 	"moorage/internal/host"
 	"moorage/internal/imagefind"
 	"moorage/internal/incident"
@@ -95,6 +97,11 @@ type Server struct {
 	snapshot        *snapshot.Publisher
 	snapshotRunning atomic.Bool
 
+	// ha publishes Home Assistant MQTT discovery entities (M23#16);
+	// it runs only after StartHomeAssistant, never in demo mode.
+	ha        *hamqtt.Publisher
+	haRunning atomic.Bool
+
 	startWarnMu sync.Mutex
 	startWarns  []string
 }
@@ -135,6 +142,7 @@ func New(cfg config.Config, a *auth.Service, st *store.Store, reg *host.Registry
 		mon.LikelyCause = s.likelyCause
 	}
 	s.snapshot = s.newSnapshotPublisher()
+	s.ha = s.newHomeAssistantPublisher()
 	if mon != nil && s.upd != nil {
 		mon.OnStackDown = s.upd.HandleStackCheckDown
 	}
@@ -353,6 +361,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/hosts/{host}/tunnel", s.admin(s.putTunnel))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/move", s.admin(s.moveStack))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/move", s.user(s.moveState))
+	mux.Handle("POST /api/hosts/{host}/git/inspect", s.admin(s.inspectGit))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/git", s.user(s.getGitLink))
 	mux.Handle("PUT /api/hosts/{host}/stacks/{name}/git", s.admin(s.putGitLink))
 	mux.Handle("DELETE /api/hosts/{host}/stacks/{name}/git", s.admin(s.detachGit))
@@ -382,6 +391,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/checks/{id}/incidents/{incidentId}/rollback", s.admin(s.postIncidentRollback))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/health", s.user(s.stackHealth))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/problems", s.user(s.getStackProblems))
+	mux.Handle("GET /api/hosts/{host}/stacks/{name}/setup-code", s.admin(s.getStackSetupCode))
+	mux.Handle("POST /api/hosts/{host}/stacks/{name}/setup-code/done", s.admin(s.doneStackSetupCode))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/snapshots", s.user(s.listSnapshots))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/snapshots/plan", s.admin(s.snapshotPlan))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/snapshots", s.admin(s.createSnapshot))
@@ -556,6 +567,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/addons/status-snapshot/config", s.admin(s.putStatusSnapshot))
 	mux.Handle("POST /api/addons/status-snapshot/test", s.admin(s.testStatusSnapshot))
 	mux.Handle("POST /api/addons/status-snapshot/publish", s.admin(s.publishStatusSnapshot))
+	mux.Handle("GET /api/addons/home-assistant", s.admin(s.getHomeAssistant))
+	mux.Handle("PUT /api/addons/home-assistant", s.admin(s.putHomeAssistant))
+	mux.Handle("POST /api/addons/home-assistant/test", s.admin(s.testHomeAssistant))
+	mux.Handle("POST /api/addons/home-assistant/publish", s.admin(s.publishHomeAssistant))
 	mux.Handle("GET /api/addons/webhooks", s.admin(s.listRegistryWebhooks))
 	mux.Handle("POST /api/addons/webhooks", s.admin(s.createRegistryWebhook))
 	mux.Handle("PUT /api/addons/webhooks/{id}", s.admin(s.updateRegistryWebhook))
@@ -569,6 +584,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/settings/config", s.admin(s.getSettingsConfig))
 	mux.Handle("PUT /api/settings/config", s.admin(s.putSettingsConfig))
 	mux.Handle("POST /api/settings/metrics-token", s.admin(s.generateMetricsToken))
+	mux.Handle("GET /api/settings/widget-token", s.admin(s.getWidgetToken))
+	mux.Handle("POST /api/settings/widget-token", s.admin(s.generateWidgetToken))
+	mux.Handle("DELETE /api/settings/widget-token", s.admin(s.revokeWidgetToken))
+	mux.HandleFunc("GET /api/integrations/summary", s.handleIntegrationsSummary)
 	mux.Handle("POST /api/settings/shared-vars", s.admin(s.saveSharedVar))
 	mux.Handle("DELETE /api/settings/shared-vars/{id}", s.admin(s.deleteSharedVar))
 	mux.Handle("GET /api/settings/connections", s.admin(s.getConnections))
@@ -1208,6 +1227,7 @@ func (s *Server) removeHost(w http.ResponseWriter, r *http.Request) {
 	}
 	s.reg.Disconnect(id)
 	s.deps.HostRemoved(id)
+	s.haRemoveHost(id)
 	if s.hub != nil {
 		go s.hub.PushWatchdog(context.Background())
 	}
@@ -1487,9 +1507,47 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 		Template *templateRef `json:"template"`
 		// Trial (M21J): create the stack with limits and an end time, and start it.
 		Trial *trialRequest `json:"trial"`
+		// ExtraFiles (M23#13): auxiliary text files (e.g. Dockerfile) written into the stack folder.
+		ExtraFiles map[string]string `json:"extraFiles"`
+		// Git (M23#13): immediately link the created stack to this Git source.
+		Git *gitLinkReq `json:"git"`
+		// AttachStack (M23#15): when creating a sidecar template, add manual dependency to this stack.
+		AttachStack string `json:"attachStack"`
 	}
 	if !readJSON(w, r, &req) {
 		return
+	}
+	var extraFiler host.StackFiler
+	if len(req.ExtraFiles) > 0 {
+		sf, isFiler := h.(host.StackFiler)
+		if !isFiler {
+			writeErr(w, http.StatusNotImplemented, "This host does not support saving extra files with a new stack.")
+			return
+		}
+		for rel, content := range req.ExtraFiles {
+			clean := strings.TrimSpace(strings.ReplaceAll(rel, "\\", "/"))
+			if clean == "" || strings.HasPrefix(clean, "/") || strings.Contains(clean, "..") || clean == "compose.yaml" || clean == "compose.yml" || clean == ".env" || strings.Contains(clean, "/") {
+				writeErr(w, http.StatusBadRequest, "Invalid extra file name: "+rel)
+				return
+			}
+			if len(content) > engine.MaxStackFile {
+				writeErr(w, http.StatusBadRequest, "Extra file too large: "+rel)
+				return
+			}
+		}
+		extraFiler = sf
+	}
+	if req.Git != nil {
+		gl := *req.Git
+		normalizeGitLinkReq(&gl)
+		if (gl.Auth == "token" || gl.Auth == "ssh") && gl.Secret == "" {
+			writeErr(w, http.StatusBadRequest, "Give the access token or the deploy key.")
+			return
+		}
+		if err := gitsync.CheckSource(gitsync.Source{URL: gl.URL, Branch: gl.Branch, Path: gl.Path, Auth: gl.Auth, Secret: gl.Secret}); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	if req.Trial != nil {
 		limited, err := req.Trial.apply(req.Compose)
@@ -1524,14 +1582,40 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	for rel, content := range req.ExtraFiles {
+		if err := extraFiler.WriteStackFile(r.Context(), name, strings.TrimSpace(rel), content, user); err != nil {
+			_ = h.Delete(r.Context(), name, user)
+			s.engErr(w, err)
+			return
+		}
+	}
 	s.log.Info("stack created", "host", r.PathValue("host"), "stack", name, "user", user, "template", req.Template != nil)
 	detail := ""
 	if req.Template != nil {
 		detail = "from template " + req.Template.ID
+		_ = s.store.SetStackTemplate(r.Context(), r.PathValue("host"), name, req.Template.Source, req.Template.ID)
 	}
 	s.stackEvent(r, name, "create", detail)
 	setAuditStack(r, name)
+	s.KickHomeAssistant()
+	if attach := strings.TrimSpace(req.AttachStack); attach != "" && templates.IDPattern.MatchString(attach) && attach != name {
+		if _, err := s.store.AddManualDep(r.Context(), store.StackRef{HostID: r.PathValue("host"), Stack: name}, store.StackRef{HostID: r.PathValue("host"), Stack: attach}, user); err == nil && s.deps != nil {
+			s.deps.Reload(r.Context())
+		}
+	}
 	out := map[string]any{"name": name, "generated": gres.Generated, "generatedNote": generatedSummary(gres.Generated)}
+	if req.Git != nil {
+		gitDTO, code, gitErr := s.applyGitLink(r.Context(), r, r.PathValue("host"), name, *req.Git)
+		if gitErr != "" {
+			if code < 500 {
+				out["gitError"] = gitErr
+			} else {
+				out["gitError"] = "Could not link stack to Git."
+			}
+		} else if gitDTO.WebhookURL != "" {
+			out["webhookUrl"] = gitDTO.WebhookURL
+		}
+	}
 	if req.Trial != nil {
 		op, err := s.startTrial(r, h, name, *req.Trial)
 		if err != nil {
@@ -1629,6 +1713,8 @@ func (s *Server) deleteStack(w http.ResponseWriter, r *http.Request) {
 	_ = s.store.DeleteStackMetrics(r.Context(), r.PathValue("host"), name) // M21I
 	_ = s.store.DeleteGitStack(r.Context(), r.PathValue("host"), name)     // M21G
 	_ = s.store.DeleteTrial(r.Context(), r.PathValue("host"), name)        // M21J
+	_ = s.store.DeleteStackSetupMeta(r.Context(), r.PathValue("host"), name)
+	s.haRemoveStack(r.PathValue("host"), name)
 	s.log.Info("stack deleted", "host", r.PathValue("host"), "stack", name, "user", currentUser(r).Username)
 	s.stackEvent(r, name, "delete", "")
 	w.WriteHeader(http.StatusNoContent)
@@ -1666,6 +1752,7 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request) {
 		s.watchRollback(h, r.PathValue("host"), name, op.ID)
 	}
 	writeJSON(w, http.StatusAccepted, op)
+	s.KickHomeAssistant()
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {

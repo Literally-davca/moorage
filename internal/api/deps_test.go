@@ -61,8 +61,24 @@ func TestDepsAPI(t *testing.T) {
 	ctx := context.Background()
 
 	r := readDeps(t, e, "tok-viewer")
-	if len(r.Edges) != 0 || len(r.Nodes) != 2 || r.Nodes[0].Stack != "app" || r.Nodes[0].Status != "down" {
-		t.Fatalf("empty graph: %+v", r)
+	if len(r.Edges) != 2 || len(r.Nodes) != 3 || r.Nodes[0].Stack != "app" || r.Nodes[0].Status != "down" {
+		t.Fatalf("empty graph with implicit host root: %+v", r)
+	}
+	for _, edge := range r.Edges {
+		if edge.Source != store.DepImplicit || !edge.To.IsHostRef() || edge.ID >= 0 {
+			t.Fatalf("expected implicit negative-ID edge to host root, got %+v", edge)
+		}
+	}
+	// Implicit edges cannot be removed, ignored, or modified.
+	impPath := "/api/hosts/local/stacks/app/deps/" + itoa(r.Edges[0].ID)
+	if w := e.req("DELETE", impPath, "", "tok-admin"); w.Code != http.StatusConflict {
+		t.Fatalf("delete implicit edge: got %d, want 409", w.Code)
+	}
+	if w := e.req("PUT", impPath+"/ignored", `{"ignored":true}`, "tok-admin"); w.Code != http.StatusConflict {
+		t.Fatalf("ignore implicit edge: got %d, want 409", w.Code)
+	}
+	if w := e.req("PUT", impPath+"/auto-restart", `{"mode":"on_recover"}`, "tok-admin"); w.Code != http.StatusConflict {
+		t.Fatalf("auto-restart implicit edge: got %d, want 409", w.Code)
 	}
 	if w := e.req("POST", "/api/hosts/local/stacks/app/deps", `{"stack":"pg"}`, "tok-viewer"); w.Code != http.StatusForbidden {
 		t.Fatalf("viewer add: %d", w.Code)
@@ -203,7 +219,7 @@ func TestAllDepsAPI(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &all); err != nil {
 		t.Fatal(err)
 	}
-	if len(all.Hosts) != 1 || len(all.Nodes) != 2 || len(all.Edges) != 1 {
+	if len(all.Hosts) != 1 || len(all.Nodes) != 3 || len(all.Edges) != 3 {
 		t.Fatalf("allDeps: %+v", all)
 	}
 }

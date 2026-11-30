@@ -42,15 +42,16 @@ func (e BrokenError) Error() string { return e.Msg }
 
 // Entry is one template in the catalogue.
 type Entry struct {
-	Source      string `json:"source"`
-	SourceLabel string `json:"sourceLabel"`
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Version     string `json:"version,omitempty"`
-	Description string `json:"description"`
-	Category    string `json:"category"`
-	Website     string `json:"website,omitempty"`
-	Error       string `json:"error,omitempty"`
+	Source      string   `json:"source"`
+	SourceLabel string   `json:"sourceLabel"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Version     string   `json:"version,omitempty"`
+	Description string   `json:"description"`
+	Category    string   `json:"category"`
+	Website     string   `json:"website,omitempty"`
+	SidecarFor  []string `json:"sidecarFor,omitempty"`
+	Error       string   `json:"error,omitempty"`
 }
 
 // SourceInfo describes one source of the catalogue and its problems.
@@ -293,7 +294,7 @@ func (c *Catalog) add(info SourceInfo, items []item, err error) {
 		e := Entry{Source: info.Key, SourceLabel: info.Label, ID: it.id, Name: it.id, Error: it.err}
 		if it.err == "" {
 			m := it.t.Meta
-			e.Name, e.Version, e.Description, e.Category, e.Website = m.Name, m.Version, m.Description, m.Category, m.Website
+			e.Name, e.Version, e.Description, e.Category, e.Website, e.SidecarFor = m.Name, m.Version, m.Description, m.Category, m.Website, m.SidecarFor
 		}
 		c.Templates = append(c.Templates, e)
 	}
@@ -363,7 +364,7 @@ func found(base Entry, it item) (Template, Entry, error) {
 		return Template{}, base, BrokenError{Msg: it.err}
 	}
 	m := it.t.Meta
-	base.Name, base.Version, base.Description, base.Category, base.Website = m.Name, m.Version, m.Description, m.Category, m.Website
+	base.Name, base.Version, base.Description, base.Category, base.Website, base.SidecarFor = m.Name, m.Version, m.Description, m.Category, m.Website, m.SidecarFor
 	return it.t, base, nil
 }
 

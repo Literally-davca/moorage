@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, type DeletedStack, type ImageLookup, type ImageCandidate, type LintIssue, type LintResult } from '../lib/api';
+  import { api, type DeletedStack, type GitInspectResult, type ImageLookup, type ImageCandidate, type LintIssue, type LintResult } from '../lib/api';
   import { app, currentHost, link, userPrefs } from '../lib/state.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import ComposeEditor from '../lib/ComposeEditor.svelte';
@@ -146,8 +146,30 @@
         return;
       }
       envConflicts = null;
-      const created = await api.create(name, compose, env, undefined, trying ? { hours: trialHours } : undefined, stacksDirs.length >= 2 ? stackDir : undefined);
-      app.generatedNote = [created?.generatedNote, created?.trialError ? `The trial stack couldn't start: ${created.trialError}` : '']
+      const extra: Parameters<typeof api.create>[6] = {};
+      if (source === 'dockerfile') extra.extraFiles = { Dockerfile: dockerfileText };
+      if (source === 'git' && gitResult?.hasCompose) {
+        extra.git = {
+          ...gitForm,
+          branch: gitForm.branch.trim() || 'main',
+          path: gitResult.composePath || gitForm.path.trim() || 'compose.yaml',
+        };
+      }
+      const created = await api.create(
+        name,
+        compose,
+        env,
+        undefined,
+        trying ? { hours: trialHours } : undefined,
+        stacksDirs.length >= 2 ? stackDir : undefined,
+        Object.keys(extra).length ? extra : undefined,
+      );
+      app.generatedNote = [
+        created?.generatedNote,
+        created?.webhookUrl ? `Webhook URL (shown once): ${created.webhookUrl}` : '',
+        created?.gitError ? `Stack created, but Git link failed: ${created.gitError}` : '',
+        created?.trialError ? `The trial stack couldn't start: ${created.trialError}` : '',
+      ]
         .filter(Boolean)
         .join(' ');
       onCreated(name);
@@ -178,16 +200,141 @@
     dlg.close();
   }
 
-  // M21D (new stack D): first pick how to deploy, then the editor opens the way the user's
-  // Experience & editor preferences say. Git (M21G) and Dockerfile (M21B) tiles come with
-  // those features; until then they're hidden, not disabled.
-  type Source = 'compose' | 'image';
+  // M23#13: Dockerfile & Git repository sources
+  const sampleDockerfile = `FROM node:22-alpine
+WORKDIR /app
+COPY . .
+EXPOSE 3000
+CMD ["node", "server.js"]
+`;
+  let dockerfileText = $state(sampleDockerfile);
+  let dockerfileComposeEdited = $state(false);
+
+  function extractDockerfilePorts(df: string): number[] {
+    const lines = df.replace(/\r\n/g, '\n').split('\n');
+    const merged: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      let line = lines[i].trim();
+      if (!line || line.startsWith('#')) continue;
+      while (line.endsWith('\\') && i + 1 < lines.length) {
+        i++;
+        const next = lines[i].trim();
+        if (next.startsWith('#')) continue;
+        line = line.slice(0, -1).trim() + ' ' + next;
+      }
+      merged.push(line);
+    }
+    const ports: number[] = [];
+    for (const line of merged) {
+      const parts = line.split(/\s+/);
+      if (parts.length < 2 || parts[0].toUpperCase() !== 'EXPOSE') continue;
+      for (const raw of parts.slice(1)) {
+        const tok = raw.toLowerCase().replace(/\/(tcp|udp)$/, '');
+        if (!/^\d+$/.test(tok)) continue;
+        const p = Number(tok);
+        if (p >= 1 && p <= 65535 && !ports.includes(p)) {
+          ports.push(p);
+          if (ports.length >= 8) return ports;
+        }
+      }
+    }
+    return ports;
+  }
+
+  function suggestFromDockerfile(df: string, svcName: string): string {
+    const svc = /^[a-z0-9][a-z0-9_-]{0,62}$/.test(svcName) ? svcName : 'app';
+    const ports = extractDockerfilePorts(df);
+    let out = `services:\n  ${svc}:\n    build: .\n    restart: unless-stopped\n`;
+    if (ports.length > 0) {
+      out += '    ports:\n' + ports.map((p) => `      - "${p}:${p}"`).join('\n') + '\n';
+    }
+    return out;
+  }
+
+  function refreshDockerfileCompose() {
+    dockerfileComposeEdited = false;
+    compose = suggestFromDockerfile(dockerfileText, name);
+  }
+
+  $effect(() => {
+    if (source === 'dockerfile' && !dockerfileComposeEdited) {
+      const next = suggestFromDockerfile(dockerfileText, name);
+      if (compose !== next) compose = next;
+    }
+  });
+
+  let gitForm = $state({
+    url: '',
+    branch: 'main',
+    path: '',
+    auth: 'none' as 'none' | 'token' | 'ssh',
+    secret: '',
+    autoDeploy: true,
+    previews: false,
+  });
+  let gitBusy = $state(false);
+  let gitError = $state('');
+  let gitResult = $state<GitInspectResult | null>(null);
+
+  async function inspectGitRepo() {
+    if (!gitForm.url.trim()) return;
+    gitBusy = true;
+    gitError = '';
+    gitResult = null;
+    try {
+      const res = await api.gitInspect({
+        url: gitForm.url.trim(),
+        branch: gitForm.branch.trim() || 'main',
+        path: gitForm.path.trim(),
+        auth: gitForm.auth,
+        secret: gitForm.secret,
+        stackName: nameOk ? name : undefined,
+      });
+      gitResult = res;
+      compose = res.hasCompose ? (res.compose ?? '') : (res.suggestedCompose ?? '');
+      if (!name) {
+        const tail = gitForm.url.trim().replace(/\/+$/, '').split('/').pop()?.replace(/\.git$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '') ?? '';
+        if (/^[a-z0-9][a-z0-9_-]{0,62}$/.test(tail)) name = tail;
+      }
+    } catch (err) {
+      gitError = (err as Error).message;
+    } finally {
+      gitBusy = false;
+    }
+  }
+
+  function resetSource() {
+    source = null;
+    error = '';
+    gitError = '';
+    gitResult = null;
+    picked = null;
+    found = null;
+    dockerfileComposeEdited = false;
+  }
+
+  type Source = 'compose' | 'empty' | 'image' | 'dockerfile' | 'git';
   let source = $state<Source | null>(null);
   const preferred = $derived(userPrefs().newStackDefault === 'templates' ? 'template' : 'compose');
   type Tile = { id: string; label: string; detail: string; icon: IconName; href?: string; pick?: () => void };
   const tiles: Tile[] = [
     { id: 'template', label: 'Template', detail: 'A ready app from the catalog, with its settings filled in.', icon: 'template', href: link('templates') },
-    { id: 'compose', label: 'Docker Compose', detail: 'Write or paste a compose file.', icon: 'code', pick: () => (source = 'compose') },
+    {
+      id: 'compose', label: 'Docker Compose', detail: 'Write or paste a compose file.', icon: 'code',
+      pick: () => { compose = starter; env = ''; source = 'compose'; },
+    },
+    {
+      id: 'empty', label: 'Empty', detail: 'Start with a blank compose editor.', icon: 'plus',
+      pick: () => { compose = ''; env = ''; validation = ''; issues = []; source = 'empty'; },
+    },
+    {
+      id: 'git', label: 'Git repository', detail: 'Deploy a compose file or Dockerfile straight from Git.', icon: 'merge',
+      pick: () => { gitResult = null; gitError = ''; compose = ''; env = ''; source = 'git'; },
+    },
+    {
+      id: 'dockerfile', label: 'Dockerfile', detail: 'Paste a Dockerfile; Moorage builds it with a generated compose.', icon: 'logs',
+      pick: () => { dockerfileComposeEdited = false; env = ''; compose = suggestFromDockerfile(dockerfileText, name); source = 'dockerfile'; },
+    },
     {
       id: 'run', label: 'docker run', detail: 'Paste a docker run command; Moorage turns it into compose.', icon: 'terminal',
       pick: () => { converted = ''; convError = ''; dlg.showModal(); },
@@ -201,7 +348,7 @@
   <div class="head">
     <h1 class="title">New stack</h1>
     {#if source}
-      <button type="button" class="btn btn-ghost" onclick={() => (source = null)}><Icon name="chevronLeft" /> Change source</button>
+      <button type="button" class="btn btn-ghost" onclick={resetSource}><Icon name="chevronLeft" /> Change source</button>
     {/if}
   </div>
 
@@ -285,7 +432,84 @@
     </section>
   {/if}
 
-  {#if source === 'compose' || picked}
+  {#if source === 'dockerfile'}
+    <section class="from-image" aria-label="Dockerfile">
+      <div class="subhead">
+        <label class="label" for="sdf">Dockerfile</label>
+        {#if dockerfileComposeEdited}
+          <button type="button" class="btn btn-sm btn-ghost" onclick={refreshDockerfileCompose}>Regenerate compose</button>
+        {/if}
+      </div>
+      <textarea id="sdf" class="field mono df-edit" rows="10" bind:value={dockerfileText} spellcheck="false" required></textarea>
+      <p class="hint">
+        Saved alongside <code>compose.yaml</code> in the stack folder. On Docker hosts, <code>build: .</code> runs through the build helper container; on Podman, compose <code>build:</code> is refused (build the image externally with <code>podman build</code>).
+      </p>
+    </section>
+  {/if}
+
+  {#if source === 'git'}
+    <section class="from-image" aria-label="Git repository">
+      <div class="git-box">
+        <label class="label-col">
+          <span class="label">Repository URL</span>
+          <input class="field mono" bind:value={gitForm.url} placeholder="https://github.com/you/app.git" spellcheck="false" autocomplete="off" />
+        </label>
+        <div class="row3">
+          <label class="label-col">
+            <span class="label">Branch</span>
+            <input class="field mono" bind:value={gitForm.branch} placeholder="main" spellcheck="false" />
+          </label>
+          <label class="label-col">
+            <span class="label">Path <span class="meta">(compose or Dockerfile)</span></span>
+            <input class="field mono" bind:value={gitForm.path} placeholder="compose.yaml" spellcheck="false" />
+          </label>
+          <div class="label-col">
+            <span class="label">Access</span>
+            <Select
+              label="Access"
+              bind:value={gitForm.auth}
+              items={[
+                { value: 'none', label: 'Public' },
+                { value: 'token', label: 'Access token (HTTPS)' },
+                { value: 'ssh', label: 'Deploy key (SSH)' },
+              ]}
+            />
+          </div>
+        </div>
+        {#if gitForm.auth === 'token'}
+          <label class="label-col">
+            <span class="label">Access token</span>
+            <input class="field mono" type="password" bind:value={gitForm.secret} autocomplete="off" />
+          </label>
+        {:else if gitForm.auth === 'ssh'}
+          <label class="label-col">
+            <span class="label">Deploy private key (PEM)</span>
+            <textarea class="field mono" rows="4" bind:value={gitForm.secret} spellcheck="false"></textarea>
+          </label>
+        {/if}
+        <div class="checks">
+          <label class="chk"><input type="checkbox" bind:checked={gitForm.autoDeploy} /> Auto-deploy new commits</label>
+          <label class="chk"><input type="checkbox" bind:checked={gitForm.previews} /> Branch &amp; PR previews</label>
+          <button type="button" class="btn btn-primary" onclick={inspectGitRepo} disabled={!gitForm.url.trim() || gitBusy} aria-busy={gitBusy}>
+            <Icon name="search" /> {gitBusy ? 'Inspecting…' : 'Inspect repository'}
+          </button>
+        </div>
+        {#if gitError}<p class="error-text" role="alert">{gitError}</p>{/if}
+        {#if gitResult}
+          <div class="git-found">
+            <Icon name="check" />
+            {#if gitResult.hasCompose}
+              <span>Found <span class="mono">{gitResult.composePath}</span> (commit <span class="mono">{gitResult.commit.slice(0, 7)}</span>). Creating this stack links it directly to Git.</span>
+            {:else if gitResult.hasDockerfile}
+              <span>No compose file found; using <span class="mono">{gitResult.dockerfilePath}</span> via compose remote <code>build:</code> context (not Git-synced).</span>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </section>
+  {/if}
+
+  {#if source === 'compose' || source === 'empty' || source === 'dockerfile' || picked || (source === 'git' && gitResult)}
   <h2 class="step">2 · Configure</h2>
   <div class="name">
     <label class="label" for="sname">Name</label>
@@ -307,7 +531,9 @@
     </div>
   {/if}
 
-  <div>
+  <div
+    oninput={() => { if (source === 'dockerfile') dockerfileComposeEdited = true; }}
+  >
     <ComposeEditor bind:value={compose} bind:env name={nameOk ? name : ''} {issues} title="compose.yaml" />
     {#if validation}
       <div class="invalid" role="alert"><Icon name="alert" /><span class="mono">{validation}</span></div>
@@ -340,8 +566,8 @@
       <Select label="Trial time" compact value={String(trialHours)} onchange={(v) => (trialHours = Number(v))}
         items={[{ value: '4', label: '4 h' }, { value: '24', label: '24 h' }, { value: '72', label: '3 days' }, { value: '168', label: '7 days' }]} />
     </label>
-    <button class="btn" value="try" disabled={!nameOk || !!validation || busy} aria-busy={busy && trying}>Try</button>
-    <button class="btn btn-primary" value="create" disabled={!nameOk || !!validation || busy} aria-busy={busy && !trying}>Create stack</button>
+    <button class="btn" value="try" disabled={!nameOk || !!validation || !compose.trim() || (source === 'dockerfile' && !dockerfileText.trim()) || busy} aria-busy={busy && trying}>Try</button>
+    <button class="btn btn-primary" value="create" disabled={!nameOk || !!validation || !compose.trim() || (source === 'dockerfile' && !dockerfileText.trim()) || busy} aria-busy={busy && !trying}>Create stack</button>
   </div>
   <p class="meta">
     Create saves the files; Deploy starts the containers from the stack page. Try starts it right away with at most 1 GB of
@@ -569,5 +795,59 @@
   .warns li {
     display: flex;
     gap: 6px;
+  }
+  .subhead {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .df-edit {
+    min-height: 150px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .git-box {
+    display: grid;
+    gap: 10px;
+  }
+  .label-col {
+    display: grid;
+    gap: 4px;
+  }
+  .row3 {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) minmax(160px, 1.4fr) minmax(170px, 1.2fr);
+    gap: 8px;
+  }
+  @media (max-width: 720px) {
+    .row3 {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  .checks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    justify-content: space-between;
+  }
+  .chk {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--mist);
+    cursor: pointer;
+  }
+  .git-found {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 8px 12px;
+    border-radius: var(--r-md);
+    background: var(--moor-wash);
+    color: var(--moor-text);
+    font-size: 13px;
   }
 </style>

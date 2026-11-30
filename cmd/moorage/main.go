@@ -537,8 +537,11 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	depSvc := apiSrv.Deps()
 	mon.SetDeps(depSvc)
 	mon.OnStackEvent(apiSrv.StackEventHook)
-	// Static status page snapshots (M18D) publish soon after a check changes state.
-	mon.OnStatusChange(func(int64) { apiSrv.KickStatusSnapshot() })
+	// Static status page snapshots (M18D) & Home Assistant MQTT discovery (M23#16).
+	mon.OnStatusChange(func(int64) {
+		apiSrv.KickStatusSnapshot()
+		apiSrv.KickHomeAssistant()
+	})
 	if err := mon.Start(ctx); err != nil {
 		return nil, fmt.Errorf("checks: %w", err)
 	}
@@ -552,6 +555,7 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	apiSrv.StartGitOps(ctx)
 	if !cfg.Demo { // the demo never publishes anything anywhere
 		apiSrv.StartStatusSnapshot(ctx)
+		apiSrv.StartHomeAssistant(ctx)
 	}
 	apiSrv.SetHubContext(ctx)
 	apiSrv.SyncRegistries(ctx)

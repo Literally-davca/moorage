@@ -446,3 +446,38 @@ func TestTriggerRunsOneAtATime(t *testing.T) {
 		t.Fatal("status not recorded")
 	}
 }
+
+func TestImplicitHostRootAndBlastRadius(t *testing.T) {
+	st := newStore(t)
+	g := BuildWithStacks(
+		[]store.StackDep{
+			{From: store.StackRef{HostID: "local", Stack: "app"}, To: store.StackRef{HostID: "local", Stack: "pg"}},
+			{From: store.StackRef{HostID: "ag1", Stack: "proxy"}, To: store.StackRef{HostID: "local", Stack: "app"}},
+		},
+		map[string][]string{
+			"local": {"app", "pg", "standalone"},
+			"ag1":   {"proxy"},
+		},
+	)
+	// Implicit edges are synthesized in memory for every stack.
+	imp := g.ImplicitEdges()
+	if len(imp) != 4 {
+		t.Fatalf("want 4 implicit edges, got %+v", imp)
+	}
+	// Downstream (blast radius) of host includes all stacks on host and transitive dependents.
+	down := g.Downstream(store.HostRef("local"), MaxDepth)
+	got := map[string]bool{}
+	for _, r := range down {
+		got[r.Key()] = true
+	}
+	for _, want := range []string{"local/app", "local/pg", "local/standalone", "ag1/proxy"} {
+		if !got[want] {
+			t.Fatalf("missing %s in host downstream blast radius: %+v", want, down)
+		}
+	}
+	// Implicit edges are never stored in stack_deps.
+	stored, err := st.StackDeps(context.Background())
+	if err != nil || len(stored) != 0 {
+		t.Fatalf("stored deps = %+v, err=%v", stored, err)
+	}
+}

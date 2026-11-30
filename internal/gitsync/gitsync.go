@@ -21,6 +21,8 @@ import (
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 	"github.com/go-git/go-git/v5/storage/memory"
 	xssh "golang.org/x/crypto/ssh"
+
+	"moorage/internal/engine"
 )
 
 // Source says where the compose file lives.
@@ -41,6 +43,19 @@ type Result struct {
 	Message string
 	Compose string
 	HostKey string // the SSH host key to pin (ssh only)
+}
+
+// InspectResult describes what a Git repository branch contains for creating a new stack.
+type InspectResult struct {
+	Commit           string `json:"commit"`
+	Message          string `json:"message"`
+	HasCompose       bool   `json:"hasCompose"`
+	ComposePath      string `json:"composePath,omitempty"`
+	Compose          string `json:"compose,omitempty"`
+	HasDockerfile    bool   `json:"hasDockerfile"`
+	DockerfilePath   string `json:"dockerfilePath,omitempty"`
+	SuggestedCompose string `json:"suggestedCompose,omitempty"`
+	HostKey          string `json:"hostKey,omitempty"`
 }
 
 // allowFile lets the tests clone a local repository; Moorage itself only fetches over the
@@ -94,7 +109,104 @@ func Fetch(ctx context.Context, src Source) (Result, error) {
 		return Result{}, err
 	}
 	p, _ := cleanPath(src.Path)
-	var res Result
+	repo, commit, msg, hostKey, err := cloneBranch(ctx, src)
+	if err != nil {
+		return Result{}, err
+	}
+	res := Result{Commit: commit, Message: msg, HostKey: hostKey}
+	wt, err := repo.Worktree()
+	if err != nil {
+		return res, err
+	}
+	compose, err := readRepoText(wt, p, 2<<20)
+	if err != nil {
+		return res, fmt.Errorf("%s isn't in the branch %s", p, src.Branch)
+	}
+	res.Compose = compose
+	return res, nil
+}
+
+// Inspect clones the branch (depth 1, in memory) and looks for a compose file,
+// falling back to a Dockerfile (yielding a compose with `build: <url>#<branch>[:<subdir>]`).
+func Inspect(ctx context.Context, src Source, stackName string) (InspectResult, error) {
+	if src.Branch == "" {
+		src.Branch = "main"
+	}
+	if err := CheckSource(src); err != nil {
+		return InspectResult{}, err
+	}
+	repo, commit, msg, hostKey, err := cloneBranch(ctx, src)
+	if err != nil {
+		return InspectResult{}, err
+	}
+	res := InspectResult{Commit: commit, Message: msg, HostKey: hostKey}
+	wt, err := repo.Worktree()
+	if err != nil {
+		return res, err
+	}
+	composeCandidates := []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
+	if strings.TrimSpace(src.Path) != "" {
+		p, _ := cleanPath(src.Path)
+		if !strings.EqualFold(path.Base(p), "Dockerfile") {
+			if content, err := readRepoText(wt, p, 2<<20); err == nil {
+				res.HasCompose = true
+				res.ComposePath = p
+				res.Compose = content
+				return res, nil
+			}
+		}
+		dfCandidates := []string{}
+		if strings.EqualFold(path.Base(p), "Dockerfile") {
+			dfCandidates = append(dfCandidates, p)
+		} else {
+			if fi, err := wt.Filesystem.Stat(p); err == nil && fi.IsDir() {
+				dfCandidates = append(dfCandidates, path.Join(p, "Dockerfile"))
+			}
+			dir := path.Dir(p)
+			if dir != "." {
+				dfCandidates = append(dfCandidates, path.Join(dir, "Dockerfile"))
+			}
+			dfCandidates = append(dfCandidates, "Dockerfile")
+		}
+		for _, dfPath := range dfCandidates {
+			if dfContent, err := readRepoText(wt, dfPath, engine.MaxStackFile); err == nil {
+				res.HasDockerfile = true
+				res.DockerfilePath = dfPath
+				res.SuggestedCompose = engine.SuggestComposeFromDockerfileContext(stackName, buildContextURL(src.URL, src.Branch, path.Dir(dfPath)), dfContent)
+				return res, nil
+			}
+		}
+		return res, fmt.Errorf("%s (or a Dockerfile) isn't in the branch %s", p, src.Branch)
+	}
+	for _, cand := range composeCandidates {
+		if content, err := readRepoText(wt, cand, 2<<20); err == nil {
+			res.HasCompose = true
+			res.ComposePath = cand
+			res.Compose = content
+			return res, nil
+		}
+	}
+	for _, dfPath := range []string{"Dockerfile", "dockerfile"} {
+		if dfContent, err := readRepoText(wt, dfPath, engine.MaxStackFile); err == nil {
+			res.HasDockerfile = true
+			res.DockerfilePath = dfPath
+			res.SuggestedCompose = engine.SuggestComposeFromDockerfileContext(stackName, buildContextURL(src.URL, src.Branch, ""), dfContent)
+			return res, nil
+		}
+	}
+	return res, fmt.Errorf("no compose file or Dockerfile found in branch %s", src.Branch)
+}
+
+func buildContextURL(rawURL, branch, subdir string) string {
+	ctx := strings.TrimSpace(rawURL) + "#" + branch
+	subdir = strings.Trim(subdir, "./")
+	if subdir != "" {
+		ctx += ":" + subdir
+	}
+	return ctx
+}
+
+func cloneBranch(ctx context.Context, src Source) (repo *git.Repository, commit, msg, hostKey string, err error) {
 	opts := &git.CloneOptions{
 		URL:           strings.TrimSpace(src.URL),
 		ReferenceName: plumbing.NewBranchReferenceName(src.Branch),
@@ -106,53 +218,55 @@ func Fetch(ctx context.Context, src Source) (Result, error) {
 	case "token":
 		opts.Auth = &githttp.BasicAuth{Username: "moorage", Password: src.Secret}
 	case "ssh":
-		keys, err := gitssh.NewPublicKeys("git", []byte(src.Secret), "")
-		if err != nil {
-			return res, fmt.Errorf("the deploy key can't be read: %w", err)
+		keys, keyErr := gitssh.NewPublicKeys("git", []byte(src.Secret), "")
+		if keyErr != nil {
+			return nil, "", "", "", fmt.Errorf("the deploy key can't be read: %w", keyErr)
 		}
 		keys.HostKeyCallback = func(_ string, _ net.Addr, key xssh.PublicKey) error {
 			seen := base64.StdEncoding.EncodeToString(key.Marshal())
 			if src.HostKey != "" && src.HostKey != seen {
 				return errors.New("the server's SSH host key changed since the link was made – check the server, then link the stack again")
 			}
-			res.HostKey = seen
+			hostKey = seen
 			return nil
 		}
 		opts.Auth = keys
 	}
-	repo, err := git.CloneContext(ctx, memory.NewStorage(), memfs.New(), opts)
+	repo, err = git.CloneContext(ctx, memory.NewStorage(), memfs.New(), opts)
 	if err != nil {
 		var nre git.NoMatchingRefSpecError
 		if errors.As(err, &nre) || errors.Is(err, plumbing.ErrReferenceNotFound) || strings.Contains(err.Error(), "couldn't find remote ref") {
-			return res, ErrBranchGone
+			return nil, "", "", "", ErrBranchGone
 		}
 		if errors.Is(err, transport.ErrAuthenticationRequired) || errors.Is(err, transport.ErrAuthorizationFailed) {
-			return res, errors.New("the repository refused access – check the token or deploy key")
+			return nil, "", "", "", errors.New("the repository refused access – check the token or deploy key")
 		}
-		return res, err
+		return nil, "", "", "", err
 	}
 	head, err := repo.Head()
 	if err != nil {
-		return res, err
+		return nil, "", "", "", err
 	}
 	c, err := repo.CommitObject(head.Hash())
 	if err != nil {
-		return res, err
+		return nil, "", "", "", err
 	}
-	res.Commit, res.Message = head.Hash().String(), strings.TrimSpace(strings.SplitN(c.Message, "\n", 2)[0])
-	wt, err := repo.Worktree()
-	if err != nil {
-		return res, err
+	return repo, head.Hash().String(), strings.TrimSpace(strings.SplitN(c.Message, "\n", 2)[0]), hostKey, nil
+}
+
+func readRepoText(wt *git.Worktree, p string, limit int64) (string, error) {
+	fi, err := wt.Filesystem.Stat(p)
+	if err != nil || fi.IsDir() {
+		return "", errors.New("not a file")
 	}
 	f, err := wt.Filesystem.Open(p)
 	if err != nil {
-		return res, fmt.Errorf("%s isn't in the branch %s", p, src.Branch)
+		return "", err
 	}
 	defer f.Close()
 	var b bytes.Buffer
-	if _, err := io.Copy(&b, io.LimitReader(f, 2<<20)); err != nil {
-		return res, err
+	if _, err := io.Copy(&b, io.LimitReader(f, limit)); err != nil {
+		return "", err
 	}
-	res.Compose = b.String()
-	return res, nil
+	return b.String(), nil
 }

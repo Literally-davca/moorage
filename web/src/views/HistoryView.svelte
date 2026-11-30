@@ -377,9 +377,15 @@
                       <button type="button" class="link" onclick={() => explainIncident(e)}>Explain this alert</button>
                     {/if}
                     {#if e.incident.causedBy}
-                      <a class="link" href={`#/h/${encodeURIComponent(e.incident.causedBy.hostId)}/stacks/${encodeURIComponent(e.incident.causedBy.stack)}/history`}>
-                        Root cause: {e.incident.causedBy.stack}
-                      </a>
+                      {#if e.incident.causedBy.stack === '@host'}
+                        <a class="link" href={`#/h/${encodeURIComponent(e.incident.causedBy.hostId)}`}>
+                          Root cause: host offline
+                        </a>
+                      {:else}
+                        <a class="link" href={`#/h/${encodeURIComponent(e.incident.causedBy.hostId)}/stacks/${encodeURIComponent(e.incident.causedBy.stack)}/history`}>
+                          Root cause: {e.incident.causedBy.stack}
+                        </a>
+                      {/if}
                     {/if}
                   </div>
                 {:else if e.kind === 'update' && editable && e.update?.canRollback && e.ref.updateId}

@@ -122,6 +122,9 @@ export function wouldCreateCycle(fromKey: string, toKey: string, edges: StackDep
 /** Status class (colour) of a node: checks that are down win over the container status. */
 export function nodeClass(n: DepNode | undefined): string {
   if (!n) return 'unknown';
+  if (n.isHost || n.stack === '@host') {
+    return n.status === 'down' ? 'down' : 'up';
+  }
   if (n.checks === 'down' || n.status === 'down') return 'down';
   if (n.checks === 'pending' || n.status === 'degraded') return 'degraded';
   if (n.checks === 'maintenance') return 'maintenance';
@@ -132,6 +135,9 @@ export function nodeClass(n: DepNode | undefined): string {
 /** Status text of a node; colour is never the only signal. */
 export function nodeText(n: DepNode | undefined): string {
   if (!n) return 'Unknown';
+  if (n.isHost || n.stack === '@host') {
+    return n.status === 'down' ? 'Offline' : 'Online';
+  }
   const base = n.status ? statusLabel[n.status] : 'Unknown';
   if (n.checks === 'down') return n.status === 'down' ? 'Down · check down' : 'Check down';
   if (n.checks === 'pending') return `${base} · check failing`;
@@ -141,12 +147,14 @@ export function nodeText(n: DepNode | undefined): string {
 
 /** Short description of how an edge came about. */
 export function edgeText(e: StackDep): string {
+  if (e.source === 'implicit') return 'implicit · host';
   if (e.source === 'manual') return e.createdBy ? `manual · added by ${e.createdBy}` : 'manual';
   const how = e.reason === 'hostname' ? 'detected (hostname)' : e.reason === 'network' ? 'detected (network)' : 'detected';
   return e.ignored ? `${how} · ignored` : how;
 }
 
-export function edgeKind(e: StackDep): 'manual' | 'detected' | 'ignored' {
+export function edgeKind(e: StackDep): 'manual' | 'detected' | 'ignored' | 'implicit' {
+  if (e.source === 'implicit') return 'implicit';
   return e.ignored ? 'ignored' : e.source;
 }
 
@@ -288,9 +296,11 @@ export function layoutByHost(
     const hNodes = nodesByHost.get(host.id) ?? [];
     const hEdges = edges.filter((e) => e.from.hostId === host.id && e.to.hostId === host.id);
     const sub = layout(hNodes, hEdges, opts.nodeW, opts.nodeH, opts.gapX, opts.gapY);
+    const hasHostNode = hNodes.some((n) => n.isHost || n.stack === '@host');
+    const topHead = hasHostNode ? 0 : boxHead;
     const boxW = Math.max(sub.width + boxPad * 2, opts.nodeW + boxPad * 2, 220);
-    const boxH = sub.height + boxHead + boxPad * 2;
-    return { host, sub, boxW, boxH };
+    const boxH = sub.height + topHead + boxPad * 2;
+    return { host, sub, boxW, boxH, topHead };
   });
 
   const boxes: HostBox[] = [];
@@ -320,7 +330,7 @@ export function layoutByHost(
       placed.push({
         node: p.node,
         x: curX + boxPad + p.x,
-        y: curY + boxHead + boxPad + p.y,
+        y: curY + item.topHead + boxPad + p.y,
       });
     }
     totalW = Math.max(totalW, curX + item.boxW);
