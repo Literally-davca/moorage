@@ -182,7 +182,7 @@ func tokenAllowsRequest(scopes []string, r *http.Request, adminRequired bool) bo
 				return true
 			}
 		}
-		if p == "/api/convert" || p == "/api/image-lookup" || strings.HasPrefix(p, "/api/templates") || strings.HasPrefix(p, "/api/updates") {
+		if p == "/api/convert" || p == "/api/image-lookup" || p == assistantChatPath || strings.HasPrefix(p, "/api/templates") || strings.HasPrefix(p, "/api/updates") {
 			return true
 		}
 		return false
@@ -194,7 +194,7 @@ func tokenAllowsRequest(scopes []string, r *http.Request, adminRequired bool) bo
 		if isRead {
 			return true
 		}
-		if r.URL.Path == "/api/convert" || strings.HasSuffix(r.URL.Path, "/validate") {
+		if r.URL.Path == "/api/convert" || r.URL.Path == assistantChatPath || strings.HasSuffix(r.URL.Path, "/validate") {
 			return true
 		}
 		return false

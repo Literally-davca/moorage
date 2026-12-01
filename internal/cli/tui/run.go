@@ -120,6 +120,15 @@ func Run(ctx context.Context, c *client.Client, version, initialHost string) err
 	draw()
 
 	var selSeq uint64
+	askStop := make(chan struct{}) // closed to stop the running answer
+	cancelAsk := func() {
+		select {
+		case <-askStop:
+		default:
+			close(askStop)
+		}
+	}
+	defer cancelAsk()
 	var debounceTimer *time.Timer
 	var debounceCh <-chan time.Time
 	stopDebounce := func() {
@@ -235,6 +244,23 @@ func Run(ctx context.Context, c *client.Client, version, initialHost string) err
 			case msgChecks:
 				m.Checks = v.checks
 				redraw = true
+			case msgAskEvent:
+				m.applyAskEvent(v.ev)
+				redraw = m.Ask.Open
+			case msgAskDone:
+				m.finishAsk(v.err)
+				redraw = true
+			case msgAskDecided:
+				kind := "note"
+				if v.isErr {
+					kind = "err"
+				}
+				m.Ask.Lines = append(m.Ask.Lines, AskLine{Kind: kind, Text: v.msg})
+				m.nextDraft()
+				if !v.isErr {
+					startRefresh()
+				}
+				redraw = true
 			case msgOpDone:
 				m.Busy = false
 				m.StatusMsg = v.msg
@@ -295,6 +321,22 @@ func Run(ctx context.Context, c *client.Client, version, initialHost string) err
 				if st := m.SelectedStack(); st != nil {
 					go loadVersionAsync(ctx, c, m.HostID, st.Name, cmd.LoadVersion, selSeq, resCh)
 				}
+			}
+			if cmd.AskCancel {
+				cancelAsk()
+			}
+			if cmd.Ask {
+				cancelAsk()
+				askStop = make(chan struct{})
+				req := client.AskRequest{Messages: append([]client.AskMessage(nil), m.Ask.History...)}
+				req.Context.HostID = m.HostID
+				if st := m.SelectedStack(); st != nil {
+					req.Context.Stack = st.Name
+				}
+				go askAsync(ctx, askStop, c, req, resCh)
+			}
+			if cmd.DecideDraft > 0 {
+				go decideDraftAsync(ctx, c, cmd.DecideDraft, cmd.DraftApply, resCh)
 			}
 			if cmd.ToggleCheckID > 0 {
 				id := cmd.ToggleCheckID

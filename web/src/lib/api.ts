@@ -25,7 +25,7 @@ export interface UserPreferences {
   onboardingDone: boolean;
   manualOverrides?: Record<string, boolean>;
   /** M19F: dependency graph view. */
-  depsView?: 'compact' | 'detailed';
+  depsView?: 'compact' | 'detailed' | 'list';
   /** M21D: stacks on Home as tiles (default) or a list. */
   homeView?: 'list';
   /** M22: customized Stack Overview layout. */
@@ -856,6 +856,9 @@ export interface GitInspectResult {
   dockerfilePath?: string;
   suggestedCompose?: string;
   hostKey?: string;
+  /** every compose file and Dockerfile found in the branch (compose first), capped */
+  candidates?: { path: string; kind: 'compose' | 'dockerfile' }[];
+  candidatesTotal?: number;
 }
 export interface ProxyConfig {
   kind: 'caddy' | 'traefik' | 'external';
@@ -866,6 +869,17 @@ export interface ProxyConfig {
   dnsTokenSet?: boolean;
   tunnel?: boolean;
   publicDomains?: string[];
+}
+/** Certificate state of a proxy domain (log + TLS check from the hub). */
+export interface ProxyCert {
+  domain: string;
+  state: 'ok' | 'warn' | 'error' | 'unknown';
+  issuer?: string;
+  notAfter?: string;
+  message?: string;
+  logError?: string;
+  logAt?: string;
+  checkedAt: string;
 }
 export interface ProxyInfo {
   configured: boolean;
@@ -1206,6 +1220,8 @@ export interface AssistantProvider {
   models?: string[];
   /** OpenAI-compatible: offer only the ticked models (M20H). */
   onlyTicked?: boolean;
+  /** OpenAI-compatible: send the key in an api-key header (Azure OpenAI). */
+  authHeader?: '' | 'api-key';
 }
 export interface AssistantModelInfo {
   id: string;
@@ -2147,6 +2163,7 @@ export const api = {
   pinSnapshot: (name: string, id: string, pinned: boolean) =>
     request<void>('PUT', `${H()}/stacks/${enc(name)}/snapshots/${enc(id)}/pin`, { pinned }),
   deleteSnapshot: (name: string, id: string) => request<void>('DELETE', `${H()}/stacks/${enc(name)}/snapshots/${enc(id)}`),
+  stackZipUrl: (name: string) => `${H()}/stacks/${enc(name)}/zip`,
   snapshotDownloadUrl: (name: string, id: string) => `${H()}/stacks/${enc(name)}/snapshots/${enc(id)}/download`,
   selfApplyNotices: () =>
     request<{ hostId: string; hostName: string; stack: string; at: string; message: string; reason?: string }[]>('GET', '/api/self-apply/notices'),
@@ -2158,14 +2175,14 @@ export const api = {
     s: AssistantSettings & { apiKey?: string; clearKey?: boolean; keys?: Record<string, string>; clearKeys?: string[] },
   ) => request<AssistantSettings>('PUT', '/api/addons/assistant/settings', s),
   /** draft/apiKey: unsaved form values, used for this request only (M20H). */
-  assistantModels: (provider: string, fresh = false, draft?: { type: string; baseUrl?: string }, apiKey?: string) =>
+  assistantModels: (provider: string, fresh = false, draft?: { type: string; baseUrl?: string; authHeader?: string }, apiKey?: string) =>
     request<{ models: AssistantModelInfo[]; error?: string; at?: string; paid: boolean; notChat?: string[] }>('POST', '/api/addons/assistant/models', {
       provider,
       fresh,
       draft,
       apiKey,
     }),
-  assistantTest: (provider: string, model: string, draft?: { type: string; baseUrl?: string }, apiKey?: string) =>
+  assistantTest: (provider: string, model: string, draft?: { type: string; baseUrl?: string; authHeader?: string }, apiKey?: string) =>
     request<{ ok: boolean; error?: string; code?: string; detail?: string }>('POST', '/api/addons/assistant/test', { provider, model, draft, apiKey }),
   assistantCommands: () => request<{ commands: AssistantCommand[]; max: number }>('GET', '/api/assistant/commands'),
   saveAssistantCommand: (name: string, text: string) =>
@@ -2222,6 +2239,8 @@ export const api = {
       extraFiles?: Record<string, string>;
       git?: { url: string; branch: string; path: string; auth: 'none' | 'token' | 'ssh'; secret: string; autoDeploy: boolean; previews: boolean };
       attachStack?: string;
+      /** id from uploadStackZip: its other files are unpacked into the new stack. */
+      archive?: string;
     },
   ) =>
     request<{ name: string; generated?: GeneratedValue[]; generatedNote?: string; op?: Op; trialError?: string; webhookUrl?: string; gitError?: string }>(
@@ -2243,6 +2262,8 @@ export const api = {
   proxy: () => request<ProxyInfo>('GET', `${H()}/proxy`),
   setProxy: (c: ProxyConfig & { dnsToken?: string }) => request<{ config: ProxyConfig }>('PUT', `${H()}/proxy`, c),
   removeProxy: () => request<void>('DELETE', `${H()}/proxy`),
+  proxyCert: (domain: string, fresh = false) =>
+    request<ProxyCert>('GET', `${H()}/proxy/cert?domain=${enc(domain)}${fresh ? '&fresh=1' : ''}`),
   setDomain: (stack: string, service: string, domain: string, port: number, confirm: boolean) =>
     request<{ diff?: string; port?: number; local?: boolean; needPort?: boolean; message?: string; op?: Op }>(
       'POST',
@@ -2578,6 +2599,17 @@ export const api = {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  },
+  /** Uploads and checks a ZIP for a new stack; nothing is written until create(…, { archive }). */
+  uploadStackZip: async (file: File) => {
+    const res = await fetch(`${H()}/stacks/zip`, {
+      method: 'POST',
+      headers: { 'X-Moorage': '1', 'Content-Type': 'application/zip' },
+      body: file,
+      credentials: 'same-origin',
+    });
+    if (!res.ok) throw new Error(await rawError(res));
+    return (await res.json()) as { id: string; compose: string; env: string; files: { path: string; size: number }[]; top: string; total: number };
   },
   /** Uploads and checks a backup; nothing changes until importBackupApply. */
   importBackupPreview: async (file: File, password: string) => {

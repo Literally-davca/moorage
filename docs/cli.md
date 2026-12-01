@@ -124,6 +124,19 @@ Global flags override environment variables:
 - `moorage system status` · `update` · `rollback <node>`
 - `moorage token list|ls` · `create <name>` · `delete|rm|revoke <id>`
 - `moorage audit`
+- `moorage ask [question]` – the AI assistant in the terminal (see below)
+
+### Assistant (`moorage ask`)
+
+The same assistant, tools and limits as the web panel (the add-on must be on).
+
+- `moorage ask "why is app restarting?"` streams one answer; `--stack app` gives it context.
+- `moorage ask` without a question opens an interactive chat: `Ctrl+C` stops the answer, `Ctrl+D` or `exit` leaves.
+- Piped text is attached with passwords and tokens masked: `docker logs app 2>&1 | tail -100 | moorage ask "why?"` (the last 24 KiB).
+- Proposed changes are shown as a diff with `Apply? [y/N]`. There is no `--yes` for them; without a terminal (pipes, `--json`) they are only printed.
+- `--allow logs,audit` lets it read those without asking; `--json` prints the answer and proposals; `--provider` / `--model` for admins.
+- Tokens: a `read` or `deploy` token chats as a viewer (no Auto changes, nothing to apply); applying proposals needs an `admin` token.
+- Exit codes: `0` answer, `2` assistant off or the monthly token limit reached, `1` other errors.
 
 ---
 
@@ -154,6 +167,7 @@ Global flags override environment variables:
 | `u` / `d` / `r` / `s` / `p` / `U` | Confirm & run `up` / `down` / `restart` / `stop` / `pull` / `update` |
 | `Space` | Pause / resume selected check (on Checks tab) |
 | `R` / `Ctrl+R` | Refresh stacks & details (`R` in a revision diff: rollback & deploy) |
+| `a` | Assistant panel: selected stack as context, `Enter` sends, `y` / `n` decides a proposal, `Esc` closes (side pane from 120 columns, full screen below) |
 | `?` | Toggle help overlay |
 | `q` | Quit |
 

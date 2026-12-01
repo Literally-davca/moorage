@@ -228,8 +228,27 @@ export function layout(nodes: DepNode[], edges: StackDep[], w: number, h: number
       width = Math.max(width, x + w);
     });
   });
+  // A lone host root sits centered above the stacks, so its edges fan out instead of running flat.
+  const top = placed.filter((p) => p.y === 0);
+  if (top.length === 1 && (top[0].node.isHost || top[0].node.stack === '@host')) {
+    top[0].x = Math.max(0, (width - w) / 2);
+  }
   const height = rows.length ? rows.length * (h + gapY) - gapY : 0;
   return { placed, width, height };
+}
+
+/**
+ * Display-only reduction: a stack -> host edge is redundant when the stack already
+ * reaches its host through another stack on the same host. The API keeps every implicit
+ * edge (the host-offline cascade needs them), so only the drawing drops these.
+ */
+export function reduceHostEdges(edges: StackDep[]): StackDep[] {
+  const viaStack = new Set<string>();
+  for (const e of edges) {
+    if (e.source === 'implicit' || e.ignored) continue;
+    if (e.from.hostId === e.to.hostId && e.to.stack !== '@host') viaStack.add(refKey(e.from));
+  }
+  return edges.filter((e) => e.source !== 'implicit' || !viaStack.has(refKey(e.from)));
 }
 
 export interface HostBox {

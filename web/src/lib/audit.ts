@@ -2,6 +2,7 @@
 // so this map is the only place that turns them into text.
 const labels: Record<string, string> = {
   'stack.create': 'Created stack',
+  'stack.zip_upload': 'Uploaded ZIP for a new stack',
   'stack.trial_keep': 'Kept a trial stack',
   'stack.domain_set': 'Set the domain of a service',
   'stack.git_link': 'Linked a stack to Git',

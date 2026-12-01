@@ -11,3 +11,4 @@ web/node_modules/
 internal/web/dist
 /moorage
 *.exe
+.devmap/

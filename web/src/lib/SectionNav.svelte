@@ -58,7 +58,7 @@
   }
   .sec-nav {
     position: sticky;
-    top: 72px;
+    top: 62px;
     display: grid;
     gap: 1px;
     padding: 8px;

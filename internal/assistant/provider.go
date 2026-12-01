@@ -110,7 +110,10 @@ type Config struct {
 	Model    string
 	BaseURL  string
 	APIKey   string
-	HTTP     *http.Client // netguard-aware client
+	// AuthHeader: "" sends the key as "Authorization: Bearer"; "api-key" sends it in an
+	// api-key header (Azure OpenAI). OpenAI-compatible endpoints only.
+	AuthHeader string
+	HTTP       *http.Client // netguard-aware client
 	// OnDelta receives the answer text as it streams (M19E); OnThinking the model's
 	// thinking where the provider returns it (M19I). Nil = no streaming display.
 	OnDelta    func(string)
@@ -118,6 +121,17 @@ type Config struct {
 	// Thinking asks for the model's thinking where the provider needs to be asked
 	// (Anthropic); off saves tokens.
 	Thinking bool
+}
+
+// authHeader is the header carrying the API key of an OpenAI-style endpoint ("" = none).
+func (c Config) authHeader() (string, string) {
+	switch {
+	case c.APIKey == "":
+		return "", ""
+	case c.AuthHeader == "api-key":
+		return "api-key", c.APIKey
+	}
+	return "Authorization", "Bearer " + c.APIKey
 }
 
 // NewSession starts a conversation: a static system prompt (cached), the session
@@ -325,8 +339,8 @@ func (s *compatSession) post(ctx context.Context, body map[string]any) (*http.Re
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if s.c.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+s.c.APIKey)
+	if k, v := s.c.authHeader(); k != "" {
+		req.Header.Set(k, v)
 	}
 	resp, err := s.httpClient().Do(req)
 	if err != nil {
@@ -658,8 +672,8 @@ func ListModels(ctx context.Context, c Config) ([]ModelInfo, error) {
 		nativeErr = nerr
 	}
 	hdr := map[string]string{}
-	if c.APIKey != "" {
-		hdr["Authorization"] = "Bearer " + c.APIKey
+	if k, v := c.authHeader(); k != "" {
+		hdr[k] = v
 	}
 	raw, err := get(base+"/models", hdr)
 	var ms []ModelInfo

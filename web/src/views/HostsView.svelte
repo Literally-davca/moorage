@@ -241,6 +241,10 @@
     }
   }
 
+  function closeMenu(e: Event) {
+    (e.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+  }
+
   async function remove() {
     if (!removing) return;
     try {
@@ -507,10 +511,7 @@
                 <a href={'#/h/' + encodeURIComponent(h.id)} onclick={(e) => { e.preventDefault(); setHost(h.id); }}>{h.name}</a>
                 {#if h.kind === 'local'}<span class="tag">This server</span>{/if}
                 {#if h.readOnly}<span class="tag ro"><Icon name="lock" /> Read-only</span>{/if}
-                {#if h.terminal && !h.readOnly}<span class="tag"><Icon name="terminal" /> Terminal</span>{/if}
-                {#if beszelUrl}
-                  <a class="ext-link" href={beszelUrl} target="_blank" rel="noopener noreferrer">Open in Beszel <Icon name="external" /></a>
-                {/if}
+                {#if h.terminal && !h.readOnly}<span class="tag" title="Shell inside containers; the host shell is the Host terminal action"><Icon name="terminal" /> Container terminal</span>{/if}
               </div>
             {/if}
             <div class="meta details">
@@ -521,6 +522,9 @@
               {#if h.hostname && h.hostname !== h.name}<span>{h.hostname}</span>{/if}
               {#if engineLabel(h)}<span>{engineLabel(h)}</span>{/if}
               {#if h.version}<span>Agent {h.version}</span>{/if}
+              {#if beszelUrl}
+                <a class="ext-link" href={beszelUrl} target="_blank" rel="noopener noreferrer">Open in Beszel <Icon name="external" /></a>
+              {/if}
               {#if h.stacksDir}
                 <span class="mono" title={h.stacksDirs?.map((d) => `${d.path} (${d.source})`).join('\n') || h.stacksDir}>
                   {h.defaultStacksDir && h.defaultStacksDir !== h.stacksDir ? h.defaultStacksDir : h.stacksDir}{(h.stacksDirs?.length ?? 0) > 1 ? ` (+${(h.stacksDirs?.length ?? 1) - 1})` : ''}
@@ -546,15 +550,20 @@
                   <Icon name={hostTermOk ? 'terminal' : 'lock'} /> Host terminal
                 </button>
               {/if}
-              {#if h.connected && !h.readOnly}
-                <button class="btn btn-ghost" onclick={() => openPrune(h)}>Disk cleanup</button>
-              {/if}
-              {#if h.connected}<button class="btn btn-ghost" onclick={() => (portsHost = h)}>Ports</button>{/if}
-              <button class="btn btn-ghost" onclick={() => (addrHost = h)}>Addresses</button>
               <button class="btn btn-ghost" onclick={() => startEdit(h)}>Edit</button>
-              {#if h.kind === 'agent'}
-                <button class="btn btn-ghost danger" onclick={() => { removing = h; confirmRemove = true; }}>Remove</button>
-              {/if}
+              <details class="more">
+                <summary class="btn btn-ghost" aria-label="More actions for {h.name}">More</summary>
+                <div class="menu">
+                  {#if h.connected && !h.readOnly}
+                    <button class="btn btn-ghost" onclick={(e) => { closeMenu(e); openPrune(h); }}>Disk cleanup</button>
+                  {/if}
+                  {#if h.connected}<button class="btn btn-ghost" onclick={(e) => { closeMenu(e); portsHost = h; }}>Ports</button>{/if}
+                  <button class="btn btn-ghost" onclick={(e) => { closeMenu(e); addrHost = h; }}>Addresses</button>
+                  {#if h.kind === 'agent'}
+                    <button class="btn btn-ghost danger" onclick={(e) => { closeMenu(e); removing = h; confirmRemove = true; }}>Remove</button>
+                  {/if}
+                </div>
+              </details>
             </div>
           {:else if !isAdmin() && h.connected}
             <div class="row-actions"><button class="btn btn-ghost" onclick={() => (portsHost = h)}>Ports</button></div>
@@ -827,9 +836,38 @@
   }
   .row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 14px;
     padding: 14px 20px;
+  }
+  /* aligned with the first line (the name), not the middle of the block */
+  .row > .dot {
+    margin-top: 7px;
+  }
+  .more {
+    position: relative;
+  }
+  .more summary {
+    list-style: none;
+    cursor: pointer;
+  }
+  .more summary::-webkit-details-marker {
+    display: none;
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    top: 100%;
+    z-index: 5;
+    display: grid;
+    min-width: 160px;
+    padding: 4px;
+    background: var(--pier);
+    border-radius: var(--r-card);
+    box-shadow: var(--lift);
+  }
+  .menu .btn {
+    justify-content: flex-start;
   }
   .row + .row {
     border-top: 1px solid var(--rope);

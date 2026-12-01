@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, type ProxyConfig, type ProxyInfo } from '../lib/api';
+  import { api, type ProxyCert, type ProxyConfig, type ProxyInfo } from '../lib/api';
   import { app, currentHost, link } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
   import Confirm from '../lib/Confirm.svelte';
@@ -18,6 +18,17 @@
   let confirmRemove = $state(false);
   let confirmPublic = $state(false);
   let publicDomain = $state('');
+  // Certificate state per domain, checked on demand (each check dials the domain).
+  let certs = $state<Record<string, ProxyCert | 'loading' | { failed: string }>>({});
+  async function checkCert(domain: string, fresh = false) {
+    certs[domain] = 'loading';
+    try {
+      certs[domain] = await api.proxyCert(domain, fresh);
+    } catch (e) {
+      certs[domain] = { failed: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  const certLabel = { ok: 'Certificate OK', warn: 'Certificate warning', error: 'Certificate problem', unknown: 'Certificate unknown' };
 
   async function load() {
     error = '';
@@ -170,6 +181,26 @@
                 <button type="button" class="btn btn-sm" onclick={() => ((publicDomain = d.domain), (confirmPublic = true))}>Public via tunnel…</button>
               {/if}
             {/if}
+            {#if certs[d.domain] === undefined}
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => checkCert(d.domain)}>Check certificate</button>
+            {:else if certs[d.domain] === 'loading'}
+              <span class="meta" role="status">Checking certificate…</span>
+            {/if}
+            {#if certs[d.domain] && typeof certs[d.domain] === 'object'}
+              {@const c = certs[d.domain] as ProxyCert & { failed?: string }}
+              <div class="cert" role="status">
+                {#if c.failed}
+                  <span class="cert-badge error">Check failed</span> <span class="meta">{c.failed}</span>
+                {:else}
+                  <span class="cert-badge {c.state}">{certLabel[c.state]}</span>
+                  <span class="meta">{c.message}{c.issuer ? ` · ${c.issuer}` : ''}</span>
+                  {#if c.logError}
+                    <span class="log mono" title={c.logAt}>Proxy log: {c.logError}</span>
+                  {/if}
+                {/if}
+                <button type="button" class="btn btn-sm btn-ghost" onclick={() => checkCert(d.domain, true)}>Check again</button>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -254,6 +285,37 @@
     gap: 10px;
     align-items: center;
     flex-wrap: wrap;
+  }
+  .cert {
+    flex-basis: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    align-items: center;
+  }
+  .cert .log {
+    flex-basis: 100%;
+    font-size: 12px;
+    color: var(--adrift-text);
+    overflow-wrap: anywhere;
+  }
+  .cert-badge {
+    font-size: 11px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--becalmed-wash);
+  }
+  .cert-badge.ok {
+    background: var(--afloat-wash);
+    color: var(--afloat-text);
+  }
+  .cert-badge.warn {
+    background: var(--buoy-wash);
+    color: var(--buoy-text);
+  }
+  .cert-badge.error {
+    background: var(--adrift-wash);
+    color: var(--adrift-text);
   }
   .pub {
     font-size: 11px;

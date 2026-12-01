@@ -14,9 +14,11 @@
     layoutByHost,
     nodeClass,
     nodeText,
+    reduceHostEdges,
     refKey,
     wouldCreateCycle,
   } from '../lib/deps';
+  import type { Placed } from '../lib/deps';
 
   let data = $state<HostDeps | null>(null);
   let error = $state('');
@@ -178,13 +180,16 @@
   // Graph geometry
   // M19F: compact nodes (dot + name) by default; Detailed is the earlier view. The
   // choice is a user preference, so it follows the user to other devices.
-  let view = $state<'compact' | 'detailed'>(userPrefs().depsView === 'detailed' ? 'detailed' : 'compact');
+  let view = $state<'compact' | 'detailed' | 'list'>(
+    userPrefs().depsView === 'detailed' || userPrefs().depsView === 'list' ? (userPrefs().depsView as 'detailed' | 'list') : 'compact',
+  );
   const compact = $derived(view === 'compact');
+  const listMode = $derived(view === 'list');
   const W = $derived(compact ? 132 : 172);
   const H = $derived(compact ? 30 : 48);
   const GX = $derived(compact ? 18 : 28);
   const GY = $derived(compact ? 40 : 56);
-  async function setView(v: 'compact' | 'detailed') {
+  async function setView(v: 'compact' | 'detailed' | 'list') {
     view = v;
     try {
       const p = { ...userPrefs(), depsView: v };
@@ -215,6 +220,9 @@
     }
     return edges;
   });
+
+  // Display-only: the blast radius and cascade keep using every edge.
+  const drawnEdges = $derived(reduceHostEdges(filteredEdges));
 
   const graphNodes = $derived.by(() => {
     const stackLinked = new Set<string>();
@@ -271,7 +279,7 @@
   });
 
   const graph = $derived(
-    layoutByHost(graphNodes, filteredEdges, data?.hosts ?? [], {
+    layoutByHost(graphNodes, drawnEdges, data?.hosts ?? [], {
       nodeW: W,
       nodeH: H,
       gapX: GX,
@@ -286,12 +294,64 @@
   const selectedNode = $derived(selectedKey ? (nodeByKey.get(selectedKey) ?? null) : null);
   const selectedEdge = $derived(selectedEdgeId !== null ? ((data?.edges ?? []).find((e) => e.id === selectedEdgeId) ?? null) : null);
 
+  // Edges meeting at one node get their own x offset, ordered by the far end to avoid crossings.
+  const ports = $derived.by(() => {
+    const groups = new Map<string, { id: number; other: number }[]>();
+    const add = (k: string, id: number, other: string) => {
+      const o = pos.get(other);
+      const list = groups.get(k) ?? [];
+      list.push({ id, other: o ? o.x : 0 });
+      groups.set(k, list);
+    };
+    for (const e of drawnEdges) {
+      add(`out|${refKey(e.from)}`, e.id, refKey(e.to));
+      add(`in|${refKey(e.to)}`, e.id, refKey(e.from));
+    }
+    const out = new Map<string, number>();
+    for (const [k, list] of groups) {
+      const step = Math.min(14, (W - 32) / Math.max(1, list.length));
+      list.sort((p, q) => p.other - q.other || p.id - q.id);
+      list.forEach((it, i) => out.set(`${k.startsWith('out') ? 'o' : 'i'}${it.id}`, (i - (list.length - 1) / 2) * step));
+    }
+    return out;
+  });
+
+  // Same-host edge that skips a layer: runs along the row gutters and a free column gap
+  // instead of straight through the nodes in between.
+  function longEdgePath(a: Placed, b: Placed, x1: number, x2: number): string {
+    const sameHost = a.node.hostId === b.node.hostId;
+    if (!sameHost || Math.abs(a.y - b.y) <= H + GY + 1) return '';
+    const cols = graph.placed.filter((p) => p.node.hostId === a.node.hostId);
+    const minX = Math.min(...cols.map((p) => p.x));
+    const maxX = Math.max(...cols.map((p) => p.x));
+    const step = W + GX;
+    const origin = a.x + W + GX / 2;
+    const k = Math.round(((a.x + b.x) / 2 + W / 2 - origin) / step);
+    const cx = Math.min(maxX + W + GX / 2, Math.max(minX - GX / 2, origin + k * step)) + PAD;
+    const up = a.y > b.y;
+    const ya = (up ? a.y - GY / 2 : a.y + H + GY / 2) + PAD;
+    const yb = (up ? b.y + H + GY / 2 : b.y - GY / 2) + PAD;
+    const y1 = (up ? a.y : a.y + H) + PAD;
+    const y2 = (up ? b.y + H : b.y) + PAD + (up ? 4 : -4);
+    const r = 8;
+    const sx = Math.sign(cx - x1) || 1;
+    const ex = Math.sign(x2 - cx) || 1;
+    const dy = up ? -1 : 1;
+    return (
+      `M ${x1} ${y1} L ${x1} ${ya - dy * r} Q ${x1} ${ya} ${x1 + sx * r} ${ya} L ${cx - sx * r} ${ya} ` +
+      `Q ${cx} ${ya} ${cx} ${ya + dy * r} L ${cx} ${yb - dy * r} Q ${cx} ${yb} ${cx + ex * r} ${yb} ` +
+      `L ${x2 - ex * r} ${yb} Q ${x2} ${yb} ${x2} ${yb + dy * r} L ${x2} ${y2}`
+    );
+  }
+
   function edgePath(e: StackDep): string {
     const a = pos.get(refKey(e.from));
     const b = pos.get(refKey(e.to));
     if (!a || !b) return '';
-    const x1 = a.x + W / 2 + PAD;
-    const x2 = b.x + W / 2 + PAD;
+    const x1 = a.x + W / 2 + PAD + (ports.get(`o${e.id}`) ?? 0);
+    const x2 = b.x + W / 2 + PAD + (ports.get(`i${e.id}`) ?? 0);
+    const long = longEdgePath(a, b, x1, x2);
+    if (long) return long;
     if (a.y === b.y) {
       const y = a.y + H + PAD;
       return `M ${x1} ${y} C ${x1} ${y + 30}, ${x2} ${y + 30}, ${x2} ${y + 4}`;
@@ -343,6 +403,37 @@
     return s.length > max ? s.slice(0, max - 1) + '…' : s;
   }
 
+  // List view: every chain from a stack nobody needs down to what it needs. Ignored and
+  // implicit host edges don't count; a loop ends the chain, and the number of rows is capped.
+  const chainsByHost = $derived.by(() => {
+    const next = new Map<string, string[]>();
+    const hasIn = new Set<string>();
+    for (const e of filteredEdges) {
+      if (e.source === 'implicit' || e.ignored) continue;
+      const f = refKey(e.from);
+      const t = refKey(e.to);
+      if (f === t || !nodeByKey.has(f) || !nodeByKey.has(t)) continue;
+      next.set(f, [...(next.get(f) ?? []), t]);
+      hasIn.add(t);
+    }
+    const out = new Map<string, DepNode[][]>();
+    let rows = 0;
+    const walk = (path: string[]) => {
+      if (rows >= 300) return;
+      const tails = (next.get(path[path.length - 1]) ?? []).filter((t) => !path.includes(t));
+      if (!tails.length) {
+        const nodes = path.map((k) => nodeByKey.get(k)!);
+        const host = nodes[0].hostName || nodes[0].hostId;
+        out.set(host, [...(out.get(host) ?? []), nodes]);
+        rows++;
+        return;
+      }
+      for (const t of tails) walk([...path, t]);
+    };
+    for (const k of [...next.keys()].sort()) if (!hasIn.has(k)) walk([k]);
+    return [...out.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([host, chains]) => ({ host, chains }));
+  });
+
   const sortedEdges = $derived(
     [...filteredEdges]
       .filter((e) => e.source !== 'implicit')
@@ -376,29 +467,66 @@
   function onWheel(e: WheelEvent) {
     if (!viewportEl) return;
     e.preventDefault();
-    const rect = viewportEl.getBoundingClientRect();
-    const cx = e.clientX - rect.left;
-    const cy = e.clientY - rect.top;
-    const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    const next = clampZoom(zoom * factor);
+    // Firefox mouse wheels report lines, not pixels.
+    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
+    const dx = e.deltaX * unit;
+    const dy = e.deltaY * unit;
+    // Pinch on a touchpad arrives as wheel + ctrlKey; Ctrl+wheel zooms for mouse users.
+    if (e.ctrlKey) {
+      const rect = viewportEl.getBoundingClientRect();
+      zoomAt(e.clientX - rect.left, e.clientY - rect.top, zoom * Math.exp(-dy * 0.01));
+      return;
+    }
+    panX -= dx;
+    panY -= dy;
+  }
+
+  function zoomAt(cx: number, cy: number, target: number) {
+    const next = clampZoom(target);
     if (next === zoom) return;
-    const scaleRatio = next / zoom;
-    panX = cx - (cx - panX) * scaleRatio;
-    panY = cy - (cy - panY) * scaleRatio;
+    const ratio = next / zoom;
+    panX = cx - (cx - panX) * ratio;
+    panY = cy - (cy - panY) * ratio;
     zoom = next;
+  }
+
+  // Active pointers for touch pinch; a single pointer keeps the drag-to-pan behaviour.
+  const pointers = new Map<number, { x: number; y: number }>();
+  let pinchDist = 0;
+
+  function pinchState() {
+    const [a, b] = [...pointers.values()];
+    return { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
   }
 
   function onPointerDown(e: PointerEvent) {
     if (e.button !== 0) return;
     const target = e.target as Element | null;
     if (target?.closest('.graph-toolbar') || target?.closest('.floating-panel')) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    if (pointers.size === 2) {
+      pinchDist = pinchState().dist;
+      panning = false;
+      dragMoved = true;
+      return;
+    }
     panning = true;
     dragMoved = false;
     dragStart = { x: e.clientX, y: e.clientY, px: panX, py: panY };
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
   }
 
   function onPointerMove(e: PointerEvent) {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 2 && viewportEl) {
+      const p = pinchState();
+      if (pinchDist > 0 && p.dist > 0) {
+        const rect = viewportEl.getBoundingClientRect();
+        zoomAt(p.mx - rect.left, p.my - rect.top, zoom * (p.dist / pinchDist));
+      }
+      pinchDist = p.dist;
+      return;
+    }
     if (!panning) return;
     const dx = e.clientX - dragStart.x;
     const dy = e.clientY - dragStart.y;
@@ -408,6 +536,13 @@
   }
 
   function onPointerUp(e: PointerEvent) {
+    const wasPinch = pointers.size >= 2;
+    pointers.delete(e.pointerId);
+    if (wasPinch) {
+      // Lifting one finger of a pinch must not start a pan with a stale origin.
+      panning = false;
+      return;
+    }
     if (!panning) return;
     panning = false;
     const target = e.target as Element | null;
@@ -557,7 +692,8 @@
         <div class="filters" role="group" aria-label="Graph filters">
           <span class="seg" role="group" aria-label="View">
             <button type="button" class="chip" class:on={compact} onclick={() => setView('compact')}>Compact</button>
-            <button type="button" class="chip" class:on={!compact} onclick={() => setView('detailed')}>Detailed</button>
+            <button type="button" class="chip" class:on={view === 'detailed'} onclick={() => setView('detailed')}>Detailed</button>
+            <button type="button" class="chip" class:on={listMode} onclick={() => setView('list')}>List</button>
           </span>
           <button type="button" class="chip" class:on={onlyUnhealthy} onclick={() => (onlyUnhealthy = !onlyUnhealthy)}>
             Only unhealthy
@@ -582,6 +718,7 @@
             <span><svg width="24" height="8" aria-hidden="true"><line x1="0" y1="4" x2="24" y2="4" class="e ignored" /></svg> ignored</span>
           {/if}
           <span>arrows point at needed stack</span>
+          <span>Ctrl + wheel to zoom</span>
         </div>
       </div>
 
@@ -596,6 +733,25 @@
             {/if}
           </p>
         </div>
+      {:else if listMode}
+        <!-- Text view for phones and screen readers: each row is one chain, "A → B" = A needs B. -->
+        {#if chainsByHost.length === 0}
+          <p class="meta">No stack depends on another one in this view.</p>
+        {/if}
+        {#each chainsByHost as g (g.host)}
+          <h3 class="chain-host">{g.host}</h3>
+          <ul class="chains">
+            {#each g.chains as ch, i (i)}
+              <li>
+                {#each ch as n, j (j)}
+                  {#if j > 0}<span class="arrow" aria-hidden="true">→</span><span class="sr-only"> needs </span>{/if}
+                  <a href={href(n)}><span class="dot {nodeClass(n) === 'up' ? 'up' : nodeClass(n)}"></span> {label(n)}</a>
+                {/each}
+              </li>
+            {/each}
+          </ul>
+        {/each}
+        {#if showStandalone && alone.length}<p class="meta">Without dependencies: {aloneText}</p>{/if}
       {:else}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <div
@@ -608,7 +764,7 @@
           onpointerup={onPointerUp}
           onpointercancel={onPointerUp}
           role="application"
-          aria-label="Interactive dependency graph; pan by dragging, zoom with wheel or buttons"
+          aria-label="Interactive dependency graph; pan by dragging or scrolling, zoom with Ctrl+wheel, pinch or buttons"
         >
           <div class="graph-toolbar">
             <button type="button" class="btn btn-sm btn-icon" onclick={() => stepZoom(0.2)} title="Zoom in" aria-label="Zoom in"><Icon name="zoomIn" /></button>
@@ -646,7 +802,7 @@
                 </g>
               {/each}
 
-              {#each filteredEdges as e (e.id)}
+              {#each drawnEdges as e (e.id)}
                 {@const d = edgePath(e)}
                 {#if d}
                   {@const inSub = subtree ? subtree.edges.has(e.id) : true}
@@ -1020,6 +1176,32 @@
     display: flex;
     gap: 8px;
     align-items: center;
+  }
+  .chain-host {
+    margin: 12px 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .chains {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .chains li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+  }
+  .chains a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .arrow {
+    color: var(--murk);
   }
   .alone-row {
     display: flex;

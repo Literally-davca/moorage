@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"time"
 
 	"moorage/internal/engine"
+	"moorage/internal/stackzip"
 )
 
 // StackFiler is implemented by hosts with the Files tab (M19M). An older agent answers
@@ -38,6 +40,28 @@ func (l Local) StackFileVersion(_ context.Context, stack, p, id string) (string,
 	return l.E.StackFileVersion(stack, p, id)
 }
 
+// StackArchiver unpacks an uploaded ZIP into a new stack's folder (M24). The host checks
+// the archive itself with stackzip.Read, so an agent never trusts the hub's check. An
+// older agent answers 404 (IsUnsupported).
+type StackArchiver interface {
+	WriteStackArchive(ctx context.Context, stack string, zip []byte) error
+}
+
+func (l Local) WriteStackArchive(_ context.Context, stack string, zip []byte) error {
+	if l.ReadOnly {
+		return ErrHostReadOnly
+	}
+	a, err := stackzip.Read(zip)
+	if err != nil {
+		return engine.ValidationError{Msg: err.Error()}
+	}
+	return l.E.WriteStackArchive(stack, a.Files)
+}
+
+func (rm *Remote) WriteStackArchive(ctx context.Context, stack string, zip []byte) error {
+	return rm.callTimeout(ctx, 5*time.Minute, http.MethodPost, "/stacks/"+url.PathEscape(stack)+"/archive", map[string][]byte{"zip": zip}, nil)
+}
+
 func filePath(stack string) string { return "/stacks/" + url.PathEscape(stack) + "/files" }
 
 func (rm *Remote) ListStackFiles(ctx context.Context, stack string) ([]engine.StackFile, error) {
@@ -65,6 +89,20 @@ func (rm *Remote) StackFileVersion(ctx context.Context, stack, p, id string) (st
 }
 
 func fileRoutes(mux *http.ServeMux, h Host, write func(http.HandlerFunc) http.HandlerFunc) {
+	if sa, ok := h.(StackArchiver); ok {
+		mux.HandleFunc("POST /stacks/{name}/archive", write(func(w http.ResponseWriter, r *http.Request) {
+			var req struct{ Zip []byte }
+			if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, stackzip.MaxArchive*4/3+4096)).Decode(&req); err != nil {
+				http.Error(w, "bad request", http.StatusBadRequest)
+				return
+			}
+			if err := sa.WriteStackArchive(r.Context(), r.PathValue("name"), req.Zip); err != nil {
+				agentErr(w, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+	}
 	sf, ok := h.(StackFiler)
 	if !ok {
 		return

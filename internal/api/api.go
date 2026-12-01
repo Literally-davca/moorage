@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/netip"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -357,6 +358,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/hosts/{host}/proxy", s.user(s.getProxy))
 	mux.Handle("PUT /api/hosts/{host}/proxy", s.admin(s.putProxy))
 	mux.Handle("DELETE /api/hosts/{host}/proxy", s.admin(s.deleteProxy))
+	mux.Handle("GET /api/hosts/{host}/proxy/cert", s.user(s.getProxyCert))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/domain", s.admin(s.setStackDomain))
 	mux.Handle("PUT /api/hosts/{host}/tunnel", s.admin(s.putTunnel))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/move", s.admin(s.moveStack))
@@ -374,6 +376,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/history/{hash}", s.user(s.stackVersion))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/timeline", s.user(s.stackTimeline))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/validate", s.user(s.validate))
+	mux.Handle("POST /api/hosts/{host}/stacks/zip", s.admin(s.uploadStackZip))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/lint/fix", s.user(s.lintFix))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/env/extract", s.user(s.extractEnv))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/strategy", s.user(s.getStackStrategy))
@@ -444,6 +447,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/problems", s.user(s.problemsSummaryHandler))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/files", s.user(s.listStackFiles))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/files/content", s.admin(s.readStackFile)) // config files may hold secrets
+	mux.Handle("GET /api/hosts/{host}/stacks/{name}/zip", s.admin(s.downloadStackZip))
 	mux.Handle("PUT /api/hosts/{host}/stacks/{name}/files/content", s.admin(s.writeStackFile))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/files/versions", s.admin(s.stackFileVersions))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/files/versions/{id}", s.admin(s.stackFileVersion))
@@ -556,7 +560,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/self-apply/notices", s.admin(s.selfApplyNotices))
 	mux.Handle("POST /api/hosts/{host}/self-apply/ack", s.admin(s.ackSelfApply))
 	mux.Handle("GET /api/hosts/{host}/self-apply/log", s.admin(s.selfApplyLog))
-	mux.Handle("POST /api/assistant/chat", s.user(s.assistantChat))
+	mux.Handle("POST "+assistantChatPath, s.user(s.assistantChat))
 	mux.Handle("GET /api/assistant/commands", s.user(s.listAssistantCommands))
 	mux.Handle("PUT /api/assistant/commands/{name}", s.user(s.putAssistantCommand))
 	mux.Handle("DELETE /api/assistant/commands/{name}", s.user(s.deleteAssistantCommand))
@@ -735,6 +739,9 @@ func (s *Server) requireRole(h http.HandlerFunc, admin bool) http.Handler {
 			if (admin && u.Role != "admin") || !tokenAllowsRequest(scopes, r, admin) {
 				writeErr(w, http.StatusForbidden, "API token lacks permission for this action.")
 				return
+			}
+			if r.URL.Path == assistantChatPath && !slices.Contains(scopes, "admin") {
+				u.Role = "viewer" // a read or deploy token chats as a viewer: no Auto changes, no proposals to apply
 			}
 			if st := auditStateOf(r); st != nil {
 				st.actor = u.Username
@@ -1513,6 +1520,8 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 		Git *gitLinkReq `json:"git"`
 		// AttachStack (M23#15): when creating a sidecar template, add manual dependency to this stack.
 		AttachStack string `json:"attachStack"`
+		// Archive (M24): id of an uploaded ZIP (uploadStackZip); its other files are unpacked after Save.
+		Archive string `json:"archive"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -1536,6 +1545,21 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		extraFiler = sf
+	}
+	var archive []byte
+	var archiver host.StackArchiver
+	if req.Archive != "" {
+		var found, isArch bool
+		archive, found = takeZipUpload(req.Archive, currentUser(r).Username, r.PathValue("host"))
+		archiver, isArch = h.(host.StackArchiver)
+		if !isArch {
+			writeErr(w, http.StatusNotImplemented, "This host can't unpack an archive into a stack.")
+			return
+		}
+		if !found {
+			writeErr(w, http.StatusBadRequest, "The uploaded archive expired; upload it again.")
+			return
+		}
 	}
 	if req.Git != nil {
 		gl := *req.Git
@@ -1588,6 +1612,14 @@ func (s *Server) createStack(w http.ResponseWriter, r *http.Request) {
 			s.engErr(w, err)
 			return
 		}
+	}
+	if archive != nil {
+		if err := archiver.WriteStackArchive(r.Context(), name, archive); err != nil {
+			_ = h.Delete(r.Context(), name, user)
+			s.engErr(w, err)
+			return
+		}
+		dropZipUpload(req.Archive)
 	}
 	s.log.Info("stack created", "host", r.PathValue("host"), "stack", name, "user", user, "template", req.Template != nil)
 	detail := ""

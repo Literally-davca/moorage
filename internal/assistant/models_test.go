@@ -82,3 +82,23 @@ func TestModelErrNamesModel(t *testing.T) {
 		t.Fatalf("got %+v", pe)
 	}
 }
+
+// Azure OpenAI preset: the key goes in an api-key header, never as a Bearer token.
+func TestCompatAPIKeyHeader(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("api-key") != "k" || r.Header.Get("Authorization") != "" {
+			w.WriteHeader(401)
+			return
+		}
+		w.Write([]byte(`{"data":[{"id":"gpt-5"}]}`))
+	}))
+	defer srv.Close()
+	c := Config{Provider: ProviderCompat, BaseURL: srv.URL + "/openai/v1", APIKey: "k", AuthHeader: "api-key"}
+	if ms, err := ListModels(context.Background(), c); err != nil || len(ms) != 1 {
+		t.Fatalf("api-key header: %v, %v", ms, err)
+	}
+	c.AuthHeader = ""
+	if _, err := ListModels(context.Background(), c); err == nil {
+		t.Fatal("Bearer must not satisfy an api-key endpoint")
+	}
+}

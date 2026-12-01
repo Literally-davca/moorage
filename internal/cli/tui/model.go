@@ -64,6 +64,11 @@ type ActionCmd struct {
 	RunOp         *ConfirmAction
 	ToggleCheckID int64
 	LoadVersion   string // full hash of the revision whose diff to load
+	// Assistant panel: send the conversation, stop the answer, decide a proposal.
+	Ask         bool
+	AskCancel   bool
+	DecideDraft int64
+	DraftApply  bool
 }
 
 type Model struct {
@@ -97,6 +102,8 @@ type Model struct {
 	StatusMsg   string
 	StatusIsErr bool
 	Busy        bool
+
+	Ask askState // assistant panel (key a)
 }
 
 func NewModel(transport, version, initialHost string) *Model {
@@ -169,6 +176,12 @@ func (m *Model) HandleKey(k KeyEvent) (ActionCmd, bool) {
 			return ActionCmd{RunOp: act}, true
 		}
 		return ActionCmd{}, false
+	}
+
+	if m.Ask.Open {
+		if cmd, dirty, handled := m.handleAskKey(k); handled {
+			return cmd, dirty
+		}
 	}
 
 	// Help modal
@@ -293,6 +306,9 @@ func (m *Model) HandleKey(k KeyEvent) (ActionCmd, bool) {
 			return ActionCmd{Quit: true}, false
 		case '?':
 			m.HelpOpen = true
+			return ActionCmd{}, true
+		case 'a':
+			m.Ask.Open = true
 			return ActionCmd{}, true
 		case '/':
 			m.FilterMode = true

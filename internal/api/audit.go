@@ -45,6 +45,7 @@ var auditActions = map[string]string{
 	"POST /api/templates/render":     auditSkip, // fills variables, writes nothing; the create is audited
 
 	"POST /api/hosts/{host}/stacks":                               "stack.create",
+	"POST /api/hosts/{host}/stacks/zip":                           "stack.zip_upload",
 	"PUT /api/hosts/{host}/stacks/{name}":                         "stack.save",
 	"POST /api/hosts/{host}/stacks/{name}/self-apply":             "stack.self_apply",
 	"PUT /api/hosts/{host}/stacks/{name}/links":                   "stack.link_set",

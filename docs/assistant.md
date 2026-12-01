@@ -13,6 +13,11 @@ the page ends it, and the server stores nothing of it. A chat holds 40 messages.
   the server-side refusal fallback), OpenAI, Google Gemini, Ollama or any OpenAI-compatible
   endpoint (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, vLLM, LocalAI…). Add several
   – for example Ollama on a GPU PC and on a NAS plus a paid API – each with its own key.
+  For OpenAI-compatible endpoints, **Service** has presets: **Azure OpenAI**
+  (`https://<resource>.openai.azure.com/openai/v1`, key in the `api-key` header, models are
+  your deployment names) and **Amazon Bedrock**
+  (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1` with a Bedrock API key).
+  API keys only: no IAM roles or Entra ID sign-in.
 - **Models:** Ollama and OpenAI-compatible endpoints offer every model they report
   (**Load models**; Ollama models without tool support are marked "advise only"). For
   Anthropic, OpenAI and Gemini tick the models people may use – they differ in price.

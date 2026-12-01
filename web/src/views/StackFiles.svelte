@@ -1,6 +1,7 @@
 <script lang="ts">
   import { api } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
+  import { isAdmin } from '../lib/state.svelte';
 
   // Files tab (M19M): text files of the stack folder (configs next to compose.yaml).
   // compose.yaml and .env stay in their own editors. Paths never leave the folder or
@@ -82,6 +83,11 @@
 
 <section class="card card-pad files">
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
+  {#if isAdmin()}
+    <p class="dl">
+      <a class="btn btn-sm" href={api.stackZipUrl(name)} download="{name}.zip" title="Text files of this stack, including .env (secrets). Binary files and data folders are left out."><Icon name="download" /> Download ZIP</a>
+    </p>
+  {/if}
   <div class="grid">
     <ul class="list" aria-label="Files">
       {#each files as f (f.path)}
@@ -134,6 +140,11 @@
 </section>
 
 <style>
+  .dl {
+    margin: 0 0 8px;
+    display: flex;
+    justify-content: flex-end;
+  }
   .grid {
     display: grid;
     grid-template-columns: minmax(180px, 260px) 1fr;

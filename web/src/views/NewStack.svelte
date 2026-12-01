@@ -148,6 +148,7 @@
       envConflicts = null;
       const extra: Parameters<typeof api.create>[6] = {};
       if (source === 'dockerfile') extra.extraFiles = { Dockerfile: dockerfileText };
+      if (source === 'zip' && zipInfo) extra.archive = zipInfo.id;
       if (source === 'git' && gitResult?.hasCompose) {
         extra.git = {
           ...gitForm,
@@ -303,6 +304,11 @@ CMD ["node", "server.js"]
     }
   }
 
+  function pickGitFile(p: string) {
+    gitForm.path = p;
+    void inspectGitRepo();
+  }
+
   function resetSource() {
     source = null;
     error = '';
@@ -313,7 +319,32 @@ CMD ["node", "server.js"]
     dockerfileComposeEdited = false;
   }
 
-  type Source = 'compose' | 'empty' | 'image' | 'dockerfile' | 'git';
+  type Source = 'compose' | 'empty' | 'image' | 'dockerfile' | 'git' | 'zip';
+  // New stack from a ZIP (M24): the hub checks the upload and keeps it until Create.
+  let zipInfo = $state<Awaited<ReturnType<typeof api.uploadStackZip>> | null>(null);
+  let zipBusy = $state(false);
+  let zipError = $state('');
+  const kb = (n: number) => (n < 1024 * 1024 ? `${Math.ceil(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
+  async function uploadZip(file: File | undefined) {
+    if (!file) return;
+    zipError = '';
+    zipInfo = null;
+    if (file.size > 20 * 1024 * 1024) {
+      zipError = 'The archive is larger than 20 MB.';
+      return;
+    }
+    zipBusy = true;
+    try {
+      zipInfo = await api.uploadStackZip(file);
+      compose = zipInfo.compose;
+      env = zipInfo.env;
+      if (!name.trim()) name = (zipInfo.top || file.name).replace(/\/$|\.zip$/i, '').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
+    } catch (e) {
+      zipError = e instanceof Error ? e.message : String(e);
+    } finally {
+      zipBusy = false;
+    }
+  }
   let source = $state<Source | null>(null);
   const preferred = $derived(userPrefs().newStackDefault === 'templates' ? 'template' : 'compose');
   type Tile = { id: string; label: string; detail: string; icon: IconName; href?: string; pick?: () => void };
@@ -330,6 +361,10 @@ CMD ["node", "server.js"]
     {
       id: 'git', label: 'Git repository', detail: 'Deploy a compose file or Dockerfile straight from Git.', icon: 'merge',
       pick: () => { gitResult = null; gitError = ''; compose = ''; env = ''; source = 'git'; },
+    },
+    {
+      id: 'zip', label: 'Upload ZIP', detail: 'A folder with compose.yaml and its files, packed as ZIP (up to 20 MB).', icon: 'upload',
+      pick: () => { zipInfo = null; zipError = ''; compose = ''; env = ''; source = 'zip'; },
     },
     {
       id: 'dockerfile', label: 'Dockerfile', detail: 'Paste a Dockerfile; Moorage builds it with a generated compose.', icon: 'logs',
@@ -447,6 +482,29 @@ CMD ["node", "server.js"]
     </section>
   {/if}
 
+  {#if source === 'zip'}
+    <section class="from-image" aria-label="Upload ZIP">
+      <label class="file-pick field" title={zipInfo ? 'Choose another ZIP' : 'Choose a ZIP archive'}>
+        <input type="file" class="sr-only" accept=".zip,application/zip" onchange={(e) => uploadZip(e.currentTarget.files?.[0])} disabled={zipBusy} />
+        <span class="btn btn-ghost pick-btn"><Icon name="upload" /> {zipBusy ? 'Checking…' : 'Choose ZIP'}</span>
+        <span class="meta">compose.yaml (or docker-compose.yml) at the top; subfolders and binary files are fine. Links and paths outside the folder are refused.</span>
+      </label>
+      {#if zipError}<p class="error-text" role="alert">{zipError}</p>{/if}
+      {#if zipInfo}
+        <div class="git-found" role="status">
+          <Icon name="check" />
+          <span>compose{zipInfo.env ? ' + .env' : ''} and {zipInfo.files.length} other {zipInfo.files.length === 1 ? 'file' : 'files'} ({kb(zipInfo.total)}){zipInfo.top ? ` from folder ${zipInfo.top}` : ''}. Nothing is written until you create the stack.</span>
+        </div>
+        {#if zipInfo.files.length}
+          <ul class="zip-files mono">
+            {#each zipInfo.files.slice(0, 30) as f (f.path)}<li>{f.path} <span class="meta">{kb(f.size)}</span></li>{/each}
+            {#if zipInfo.files.length > 30}<li class="meta">…and {zipInfo.files.length - 30} more</li>{/if}
+          </ul>
+        {/if}
+      {/if}
+    </section>
+  {/if}
+
   {#if source === 'git'}
     <section class="from-image" aria-label="Git repository">
       <div class="git-box">
@@ -504,12 +562,27 @@ CMD ["node", "server.js"]
               <span>No compose file found; using <span class="mono">{gitResult.dockerfilePath}</span> via compose remote <code>build:</code> context (not Git-synced).</span>
             {/if}
           </div>
+          {#if (gitResult.candidates?.length ?? 0) > 1}
+            {@const chosen = gitResult.composePath || gitResult.dockerfilePath}
+            <fieldset class="git-pick" disabled={gitBusy}>
+              <legend class="label">Files found in the repository</legend>
+              {#each gitResult.candidates ?? [] as c (c.path)}
+                <label class="chk">
+                  <input type="radio" name="git-file" checked={c.path === chosen} onchange={() => pickGitFile(c.path)} />
+                  <span class="mono">{c.path}</span> <span class="meta">{c.kind === 'compose' ? 'compose' : 'Dockerfile'}</span>
+                </label>
+              {/each}
+              {#if (gitResult.candidatesTotal ?? 0) > (gitResult.candidates?.length ?? 0)}
+                <p class="meta">Showing {gitResult.candidates?.length} of {gitResult.candidatesTotal}. Type a path above for any other file.</p>
+              {/if}
+            </fieldset>
+          {/if}
         {/if}
       </div>
     </section>
   {/if}
 
-  {#if source === 'compose' || source === 'empty' || source === 'dockerfile' || picked || (source === 'git' && gitResult)}
+  {#if source === 'compose' || source === 'empty' || source === 'dockerfile' || picked || (source === 'git' && gitResult) || (source === 'zip' && zipInfo)}
   <h2 class="step">2 · Configure</h2>
   <div class="name">
     <label class="label" for="sname">Name</label>
@@ -839,6 +912,41 @@ CMD ["node", "server.js"]
     font-size: 13px;
     color: var(--mist);
     cursor: pointer;
+  }
+  .file-pick {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 6px 10px 6px 4px;
+    cursor: pointer;
+  }
+  .pick-btn {
+    height: 30px;
+    padding: 0 12px;
+  }
+  .file-pick:focus-within {
+    outline: 2px solid var(--signal);
+    outline-offset: 2px;
+  }
+  .zip-files {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 2px;
+    font-size: 12.5px;
+    max-height: 240px;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .git-pick {
+    display: grid;
+    gap: 4px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
   }
   .git-found {
     display: flex;

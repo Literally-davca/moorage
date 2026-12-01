@@ -11,8 +11,10 @@ import (
 	"io"
 	"net"
 	"path"
+	"sort"
 	"strings"
 
+	"github.com/go-git/go-billy/v5"
 	"github.com/go-git/go-billy/v5/memfs"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
@@ -56,6 +58,16 @@ type InspectResult struct {
 	DockerfilePath   string `json:"dockerfilePath,omitempty"`
 	SuggestedCompose string `json:"suggestedCompose,omitempty"`
 	HostKey          string `json:"hostKey,omitempty"`
+	// Candidates lists the compose files and Dockerfiles found in the branch (compose first,
+	// shallow first), capped at maxCandidates; CandidatesTotal is how many there were.
+	Candidates      []Candidate `json:"candidates,omitempty"`
+	CandidatesTotal int         `json:"candidatesTotal,omitempty"`
+}
+
+// Candidate is one file the user can pick: Kind is "compose" or "dockerfile".
+type Candidate struct {
+	Path string `json:"path"`
+	Kind string `json:"kind"`
 }
 
 // allowFile lets the tests clone a local repository; Moorage itself only fetches over the
@@ -144,10 +156,11 @@ func Inspect(ctx context.Context, src Source, stackName string) (InspectResult, 
 	if err != nil {
 		return res, err
 	}
+	res.Candidates, res.CandidatesTotal = findCandidates(wt.Filesystem)
 	composeCandidates := []string{"compose.yaml", "compose.yml", "docker-compose.yml", "docker-compose.yaml"}
 	if strings.TrimSpace(src.Path) != "" {
 		p, _ := cleanPath(src.Path)
-		if !strings.EqualFold(path.Base(p), "Dockerfile") {
+		if !isDockerfileName(path.Base(p)) {
 			if content, err := readRepoText(wt, p, 2<<20); err == nil {
 				res.HasCompose = true
 				res.ComposePath = p
@@ -156,7 +169,7 @@ func Inspect(ctx context.Context, src Source, stackName string) (InspectResult, 
 			}
 		}
 		dfCandidates := []string{}
-		if strings.EqualFold(path.Base(p), "Dockerfile") {
+		if isDockerfileName(path.Base(p)) {
 			dfCandidates = append(dfCandidates, p)
 		} else {
 			if fi, err := wt.Filesystem.Stat(p); err == nil && fi.IsDir() {
@@ -195,6 +208,83 @@ func Inspect(ctx context.Context, src Source, stackName string) (InspectResult, 
 		}
 	}
 	return res, fmt.Errorf("no compose file or Dockerfile found in branch %s", src.Branch)
+}
+
+const (
+	maxCandidates     = 100
+	maxCandidateDepth = 5
+	maxWalkEntries    = 5000 // keeps a huge repository from costing a Pi much time or memory
+)
+
+var skipDirs = map[string]bool{".git": true, "node_modules": true, "vendor": true, "dist": true, "build": true}
+
+func isDockerfileName(name string) bool {
+	n := strings.ToLower(name)
+	return n == "dockerfile" || strings.HasPrefix(n, "dockerfile.") || strings.HasSuffix(n, ".dockerfile")
+}
+
+func isComposeName(name string) bool {
+	n := strings.ToLower(name)
+	if !strings.HasSuffix(n, ".yaml") && !strings.HasSuffix(n, ".yml") {
+		return false
+	}
+	return strings.HasPrefix(n, "compose.") || strings.HasPrefix(n, "docker-compose.")
+}
+
+// findCandidates walks the in-memory clone for compose files and Dockerfiles. Compose files
+// come first, then Dockerfiles; within a kind the shallower path first.
+func findCandidates(fs billy.Filesystem) ([]Candidate, int) {
+	var found []Candidate
+	visited := 0
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		entries, err := fs.ReadDir(dir)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			if visited++; visited > maxWalkEntries {
+				return
+			}
+			p := path.Join(dir, e.Name())
+			if e.IsDir() {
+				if depth < maxCandidateDepth && !skipDirs[e.Name()] {
+					walk(p, depth+1)
+				}
+				continue
+			}
+			p = strings.TrimPrefix(p, "/")
+			switch {
+			case isComposeName(e.Name()):
+				found = append(found, Candidate{Path: p, Kind: "compose"})
+			case isDockerfileName(e.Name()):
+				found = append(found, Candidate{Path: p, Kind: "dockerfile"})
+			}
+		}
+	}
+	walk("", 0)
+	rank := func(c Candidate) int {
+		if c.Kind == "compose" {
+			return 0
+		}
+		return 1
+	}
+	sort.Slice(found, func(i, j int) bool {
+		a, b := found[i], found[j]
+		if rank(a) != rank(b) {
+			return rank(a) < rank(b)
+		}
+		da, db := strings.Count(a.Path, "/"), strings.Count(b.Path, "/")
+		if da != db {
+			return da < db
+		}
+		return a.Path < b.Path
+	})
+	total := len(found)
+	if total > maxCandidates {
+		found = found[:maxCandidates]
+	}
+	return found, total
 }
 
 func buildContextURL(rawURL, branch, subdir string) string {

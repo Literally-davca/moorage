@@ -238,6 +238,9 @@ func (s *Server) putAssistantSettings(w http.ResponseWriter, r *http.Request) {
 
 // ---- chat -------------------------------------------------------------------------------
 
+// assistantChatPath: read and deploy API tokens may chat too (moorage ask), as a viewer.
+const assistantChatPath = "/api/assistant/chat"
+
 type assistantChatReq struct {
 	Messages []assistant.Message `json:"messages"`
 	Context  struct {
@@ -976,24 +979,10 @@ func maskEnvValues(text, env string) string {
 	return text
 }
 
-var secretLikeRe = regexp.MustCompile(`(?i)((?:password|passwd|pwd|secret|token|api[_-]?key|authorization)["']?\s*[:=]\s*["']?(?:bearer\s+)?)([^\s"',;]+)|(bearer\s+)([A-Za-z0-9._\-]+)|([a-z][a-z0-9+.\-]*://[^\s:/@]+:)([^\s@/]+)(@)`)
-
 // maskSecrets hides .env values and common secret patterns in logs before they leave
 // the server.
 func maskSecrets(text, env string) string {
-	text = maskEnvValues(text, env)
-	return secretLikeRe.ReplaceAllStringFunc(text, func(m string) string {
-		sm := secretLikeRe.FindStringSubmatch(m)
-		switch {
-		case sm[1] != "":
-			return sm[1] + "********"
-		case sm[3] != "":
-			return sm[3] + "********"
-		case sm[5] != "":
-			return sm[5] + "********" + sm[7]
-		}
-		return m
-	})
+	return assistant.MaskSecretPatterns(maskEnvValues(text, env))
 }
 
 // lineDiff is the changed-lines view (3 lines of context) for action cards.

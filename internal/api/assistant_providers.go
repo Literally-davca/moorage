@@ -31,6 +31,8 @@ type assistantProvider struct {
 	Models []string `json:"models,omitempty"`
 	// OnlyTicked: an OpenAI-compatible endpoint offers only Models, not all (M20H).
 	OnlyTicked bool `json:"onlyTicked,omitempty"`
+	// AuthHeader: "" = Authorization: Bearer, "api-key" = Azure OpenAI (OpenAI-compatible only).
+	AuthHeader string `json:"authHeader,omitempty"`
 }
 
 // tickedOnly: paid APIs always, OpenAI-compatible when the admin chose Only ticked.
@@ -109,7 +111,7 @@ func assistantHTTP() *http.Client {
 }
 
 func (s *Server) providerConfig(ctx context.Context, p *assistantProvider, model string) assistant.Config {
-	return assistant.Config{Provider: p.Type, Model: model, BaseURL: p.BaseURL, APIKey: s.providerKey(ctx, p.ID), HTTP: assistantHTTP()}
+	return assistant.Config{Provider: p.Type, Model: model, BaseURL: p.BaseURL, APIKey: s.providerKey(ctx, p.ID), AuthHeader: p.AuthHeader, HTTP: assistantHTTP()}
 }
 
 // modelCache keeps detected models for 5 minutes per provider.
@@ -125,7 +127,7 @@ var (
 )
 
 func (s *Server) detectModels(ctx context.Context, p *assistantProvider, fresh bool) modelCacheEntry {
-	key := p.ID + "|" + p.Type + "|" + p.BaseURL
+	key := p.ID + "|" + p.Type + "|" + p.BaseURL + "|" + p.AuthHeader
 	modelCacheMu.Lock()
 	e, ok := modelCache[key]
 	modelCacheMu.Unlock()
@@ -225,7 +227,7 @@ func (s *Server) probeProvider(ctx context.Context, a assistantSettings, req pro
 		np = *p
 	}
 	if req.Draft != nil {
-		np.Type, np.BaseURL = req.Draft.Type, strings.TrimSpace(req.Draft.BaseURL)
+		np.Type, np.BaseURL, np.AuthHeader = req.Draft.Type, strings.TrimSpace(req.Draft.BaseURL), req.Draft.AuthHeader
 		if np.ID == "" {
 			np.ID = "unsaved"
 		}
@@ -256,7 +258,7 @@ func (s *Server) assistantModels(w http.ResponseWriter, r *http.Request) {
 	if unsaved {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
-		ms, err := assistant.ListModels(cctx, assistant.Config{Provider: p.Type, BaseURL: p.BaseURL, APIKey: key, HTTP: assistantHTTP()})
+		ms, err := assistant.ListModels(cctx, assistant.Config{Provider: p.Type, BaseURL: p.BaseURL, APIKey: key, AuthHeader: p.AuthHeader, HTTP: assistantHTTP()})
 		e = modelCacheEntry{at: time.Now(), models: ms}
 		if err != nil {
 			e.err = err.Error()
@@ -301,7 +303,7 @@ func (s *Server) assistantTest(w http.ResponseWriter, r *http.Request) {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	if err := assistant.Test(cctx, assistant.Config{Provider: p.Type, Model: model, BaseURL: p.BaseURL, APIKey: key, HTTP: assistantHTTP()}); err != nil {
+	if err := assistant.Test(cctx, assistant.Config{Provider: p.Type, Model: model, BaseURL: p.BaseURL, APIKey: key, AuthHeader: p.AuthHeader, HTTP: assistantHTTP()}); err != nil {
 		code, detail := assistant.ErrorCode(err)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": capitalize(err.Error()) + ".", "code": code, "detail": detail})
 		return
@@ -340,6 +342,11 @@ func validateProviders(in *assistantSettings) string {
 			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 				return "The endpoint of " + p.Name + " must be an http(s) URL."
 			}
+		}
+		if p.Type != assistant.ProviderCompat {
+			p.AuthHeader = ""
+		} else if p.AuthHeader != "" && p.AuthHeader != "api-key" {
+			return "Unknown key header of " + p.Name + "."
 		}
 		if p.Type == assistant.ProviderCompat && p.BaseURL == "" {
 			return "Set the endpoint URL of " + p.Name + "."

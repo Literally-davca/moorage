@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { app } from '../lib/state.svelte';
   import { api, type AssistantModelInfo, type AssistantProvider, type AssistantProviderType, type AssistantSettings } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
   import Select from '../lib/Select.svelte';
@@ -17,6 +18,27 @@
   let found = $state<Record<string, { models: AssistantModelInfo[]; error?: string; at?: string; loading?: boolean; notChat?: string[] }>>({});
   let tests = $state<Record<string, { ok: boolean; text: string } | 'running'>>({});
 
+  // Ollama containers already running on a connected host (image ollama/ollama with a
+  // published port): offered as the endpoint. Read from the container lists, no network scan.
+  let ollamaFound = $state<{ label: string; url: string }[]>([]);
+  async function findOllama() {
+    const out: { label: string; url: string }[] = [];
+    for (const h of app.hosts.filter((x) => x.connected)) {
+      try {
+        for (const c of await api.containers(h.id)) {
+          if (!/(^|\/)ollama\/ollama(:|$)/.test(c.image) || c.state !== 'running') continue;
+          const raw = (c.urls ?? []).find((u) => /:11434(\/|$)/.test(u));
+          if (!raw) continue;
+          out.push({ label: `${c.project || c.name} on ${h.name}`, url: raw.replace(/\/+$/, '') + '/v1' });
+        }
+      } catch {
+        /* host unreachable: no suggestion from it */
+      }
+    }
+    ollamaFound = out;
+  }
+  void findOllama();
+
   const types = [
     { value: 'anthropic', label: 'Anthropic (Claude)' },
     { value: 'openai', label: 'OpenAI' },
@@ -27,6 +49,30 @@
   const paid = (t: string) => t === 'anthropic' || t === 'openai' || t === 'gemini';
   /** Paid APIs offer only ticked models; OpenAI-compatible when switched to Only ticked. */
   const ticksOnly = (p: AssistantProvider) => paid(p.type) || (p.type === 'openai-compatible' && !!p.onlyTicked);
+  // Presets over OpenAI-compatible: only the endpoint pattern and the key header differ.
+  const presetItems = [
+    { value: 'custom', label: 'Custom endpoint' },
+    { value: 'azure', label: 'Azure OpenAI' },
+    { value: 'bedrock', label: 'Amazon Bedrock' },
+  ];
+  const isBedrock = (u?: string) => /bedrock-runtime\./.test(u ?? '');
+  const presetOf = (p: AssistantProvider) => (p.authHeader === 'api-key' ? 'azure' : isBedrock(p.baseUrl) ? 'bedrock' : 'custom');
+  function applyPreset(p: AssistantProvider, v: string) {
+    const generic = !p.name || /^(OpenAI-compatible|Azure OpenAI|Amazon Bedrock)/.test(p.name);
+    p.authHeader = v === 'azure' ? 'api-key' : '';
+    if (v === 'bedrock' && !isBedrock(p.baseUrl)) p.baseUrl = 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1';
+    if (v === 'azure' && !/\.openai\.azure\.com/.test(p.baseUrl ?? '')) p.baseUrl = '';
+    if (v !== 'bedrock' && isBedrock(p.baseUrl)) p.baseUrl = '';
+    if (generic && v !== 'custom') p.name = v === 'azure' ? 'Azure OpenAI' : 'Amazon Bedrock';
+  }
+  function endpointHint(p: AssistantProvider): string {
+    if (p.type === 'ollama') return 'http://192.168.1.20:11434/v1';
+    if (p.type !== 'openai-compatible') return 'Endpoint (default)';
+    const preset = presetOf(p);
+    if (preset === 'azure') return 'https://<resource>.openai.azure.com/openai/v1';
+    if (preset === 'bedrock') return 'https://bedrock-runtime.<region>.amazonaws.com/openai/v1';
+    return 'https://openrouter.ai/api/v1';
+  }
   const offerItems = [
     { value: 'all', label: 'Offer all models' },
     { value: 'ticked', label: 'Only ticked' },
@@ -51,12 +97,12 @@
   // type and endpoint as saved: Load models and Test send the form values only when they
   // differ, so the server cache (5 min) serves the common case (M20H)
   let savedProv: Record<string, string> = {};
-  const provSig = (p: AssistantProvider) => p.type + '|' + (p.baseUrl ?? '').trim();
+  const provSig = (p: AssistantProvider) => p.type + '|' + (p.baseUrl ?? '').trim() + '|' + (p.authHeader ?? '');
   function remember() {
     savedProv = Object.fromEntries((s?.providers ?? []).map((p) => [p.id, provSig(p)]));
   }
   function unsaved(p: AssistantProvider) {
-    const draft = savedProv[p.id] === provSig(p) ? undefined : { type: p.type, baseUrl: p.baseUrl };
+    const draft = savedProv[p.id] === provSig(p) ? undefined : { type: p.type, baseUrl: p.baseUrl, authHeader: p.authHeader };
     return { draft, key: keys[p.id]?.trim() || undefined };
   }
 
@@ -154,16 +200,32 @@
       <div class="prov">
         <div class="grid">
           <input class="field" bind:value={p.name} placeholder="Name" aria-label="Provider name" />
-          <div class="sel-wrap"><Select label="Type" value={p.type} items={types} onchange={(v) => (p.type = v as AssistantProviderType)} /></div>
+          <div class="sel-wrap"><Select label="Type" value={p.type} items={types} onchange={(v) => { p.type = v as AssistantProviderType; if (v !== 'openai-compatible') p.authHeader = ''; }} /></div>
+          {#if p.type === 'openai-compatible'}
+            <div class="sel-wrap"><Select label="Service" value={presetOf(p)} items={presetItems} onchange={(v) => applyPreset(p, v)} /></div>
+          {/if}
           {#if p.type !== 'anthropic'}
             <input class="field mono" bind:value={p.baseUrl}
-              placeholder={p.type === 'openai-compatible' ? 'https://openrouter.ai/api/v1' : p.type === 'ollama' ? 'http://192.168.1.20:11434/v1' : 'Endpoint (default)'}
+              placeholder={endpointHint(p)}
               aria-label="Endpoint URL" />
           {/if}
           <input class="field mono" type="password" bind:value={keys[p.id]} autocomplete="new-password"
             placeholder={s.keysSet?.[p.id] ? 'API key saved – leave empty to keep' : p.type === 'ollama' ? 'API key (not needed for Ollama)' : 'API key'}
             aria-label="API key of {p.name}" />
         </div>
+        {#if p.type === 'openai-compatible' && presetOf(p) === 'bedrock'}
+          <p class="meta">Use a Bedrock API key and put your region in the endpoint. Models are Bedrock model IDs.</p>
+        {:else if p.type === 'openai-compatible' && presetOf(p) === 'azure'}
+          <p class="meta">The key is sent in the api-key header. Models are your deployment names.</p>
+        {/if}
+        {#if p.type === 'ollama'}
+          {#each ollamaFound.filter((o) => o.url !== p.baseUrl) as o (o.url)}
+            <p class="meta">
+              Ollama found: {o.label}
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (p.baseUrl = o.url)}>Use <span class="mono">{o.url}</span></button>
+            </p>
+          {/each}
+        {/if}
         {#if p.type === 'ollama' && /localhost|127\.0\.0\.1/.test(p.baseUrl ?? '')}
           <p class="meta warn">In a container, localhost is Moorage itself: use the host's address or host.docker.internal.</p>
         {/if}

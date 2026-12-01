@@ -34,6 +34,20 @@ func Render(m *Model, width, height int) string {
 		bodyLines = renderHostOverlay(m, width, bodyH)
 	} else if m.Confirm != nil {
 		bodyLines = renderConfirmOverlay(m, width, bodyH)
+	} else if m.Ask.Open && width >= 120 {
+		// wide: stacks | detail | assistant
+		leftW := min(42, max(28, width/4))
+		askW := width * 2 / 5
+		midW := width - leftW - askW - 2
+		left := renderStacksBox(m, leftW, bodyH)
+		mid := renderDetailBox(m, midW, bodyH)
+		ask := renderAskBox(m, askW, bodyH)
+		bodyLines = make([]string, bodyH)
+		for i := 0; i < bodyH; i++ {
+			bodyLines[i] = left[i] + " " + mid[i] + " " + ask[i]
+		}
+	} else if m.Ask.Open {
+		bodyLines = renderAskBox(m, width, bodyH)
 	} else if width >= 90 {
 		leftW := width / 3
 		if leftW < 28 {
@@ -99,11 +113,13 @@ func renderFooter(m *Model, width int) string {
 		} else {
 			color = fgGreen
 		}
+	} else if m.Ask.Open {
+		msg = " Enter send · ↑/↓ PgUp/PgDn scroll · Esc close panel · Ctrl+C quit"
 	} else if m.FilterMode {
 		msg = fmt.Sprintf(" Filter: %s_  (Enter apply · Esc clear)", m.FilterText)
 		color = fgBuoy
 	} else {
-		msg = " j/k move · Tab pane · 1-5 tabs · / filter · H host · u up · d down · r restart · s stop · U update · ? help · q quit"
+		msg = " j/k move · Tab pane · 1-5 tabs · / filter · H host · u up · d down · r restart · s stop · U update · a assistant · ? help · q quit"
 	}
 	return bgBar + color + padRight(msg, width) + ansiReset
 }
@@ -421,6 +437,7 @@ func renderHelpOverlay(width, height int) []string {
 		"  Esc              Close the diff",
 		"  Space (Checks)   Pause or resume the selected check of this stack",
 		"  R / Ctrl+R       Refresh now",
+		"  a                Assistant panel (selected stack as context; y / n decides proposals)",
 		"  q / Esc          Close overlay or quit Moorage CLI",
 	}
 	return boxFrame("Help (? or Esc to close)", true, lines, width, height)

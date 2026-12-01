@@ -6,6 +6,7 @@
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import StackDetail from './StackDetail.svelte';
   import NewStack from './NewStack.svelte';
+  import StackActionBar from './StackActionBar.svelte';
   import Home from './Home.svelte';
   import SettingsView from './SettingsView.svelte';
   import MonitoringView from './MonitoringView.svelte';
@@ -426,7 +427,28 @@
     });
   });
 
-  const hasCoolifyGroups = $derived(filtered.some((s) => !!s.coolifyUuid || !!s.coolifyProject));
+  // Select mode (checkboxes + action bar): off by default, admins who can edit only, scoped to
+  // the current host. The collapsed sidebar has no room for it.
+  let selectMode = $state(false);
+  let picked = $state<string[]>([]);
+  let pickRunning = $state(false);
+  const canSelect = $derived(isAdmin() && canEdit() && (stacks ?? []).some((s) => s.managed && !s.self));
+  const selecting = $derived(selectMode && canSelect && !sideCollapsed);
+  $effect(() => {
+    void app.host;
+    selectMode = false;
+    picked = [];
+  });
+  $effect(() => {
+    // drop names that vanished (removed stack, search narrowed nothing: picks survive the search)
+    const have = new Set((stacks ?? []).map((s) => s.name));
+    if (stacks && picked.some((n) => !have.has(n))) picked = picked.filter((n) => have.has(n));
+  });
+  function togglePick(name: string) {
+    picked = picked.includes(name) ? picked.filter((n) => n !== name) : [...picked, name];
+  }
+
+  const hasCoolifyGroups =$derived(filtered.some((s) => !!s.coolifyUuid || !!s.coolifyProject));
   let collapsedGroups = $state<Record<string, boolean>>({});
   try {
     const raw = localStorage.getItem('moorage-sidebar-groups');
@@ -621,6 +643,27 @@
     </div>
   </header>
 
+  {#snippet stackRow(s: StackSummary)}
+    {@const disp = s.displayName || s.name}
+    {#if selecting}
+      {@const can = s.managed && !s.self}
+      <label class="stack-item pick" class:off={!can} title={s.self ? 'Moorage itself: updates through Moorage updates' : !s.managed ? 'Read-only stack' : disp}>
+        <input type="checkbox" checked={picked.includes(s.name)} disabled={!can || pickRunning} onchange={() => togglePick(s.name)} />
+        <span class="dot {s.status}" title={statusLabel[s.status]}></span>
+        <span class="name">{disp}</span>
+      </label>
+    {:else}
+      <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
+        title={`${disp} · ${statusLabel[s.status]}`}>
+        <span class="dot {s.status}" title={statusLabel[s.status]}></span>
+        <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
+        <span class="name">{disp}</span>
+        {#if s.busy || s.coolifyDeploying}<span class="busy" title="Operation running"></span>{/if}
+        {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
+      </a>
+    {/if}
+  {/snippet}
+
   <div class="body" class:collapsed={sideCollapsed}>
     <aside class="side card" aria-label="Stacks">
       <div class="side-top">
@@ -661,6 +704,12 @@
         <span class="sr-only">Search stacks</span>
         <input bind:this={searchInput} bind:value={query} placeholder="Search stacks" spellcheck="false" />
       </label>
+      {#if canSelect && !sideCollapsed}
+        <button type="button" class="btn btn-sm btn-ghost sel-btn" class:on={selectMode} aria-pressed={selectMode} disabled={pickRunning}
+          onclick={() => { selectMode = !selectMode; picked = []; }}>
+          {selectMode ? 'Done selecting' : 'Select'}
+        </button>
+      {/if}
 
       <nav class="list">
         {#if stacks === null}
@@ -680,33 +729,21 @@
               </button>
               {#if !collapsed}
                 {#each grp.items as s (s.name)}
-                  {@const disp = s.displayName || s.name}
-                  <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
-                    title={`${disp} · ${statusLabel[s.status]}`}>
-                    <span class="dot {s.status}" title={statusLabel[s.status]}></span>
-                    <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
-                    <span class="name">{disp}</span>
-                    {#if s.busy || s.coolifyDeploying}<span class="busy" title="Deploying"></span>{/if}
-                    {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
-                  </a>
+                  {@render stackRow(s)}
                 {/each}
               {/if}
             </div>
           {/each}
         {:else}
           {#each filtered as s (s.name)}
-            {@const disp = s.displayName || s.name}
-            <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
-              title={`${disp} · ${statusLabel[s.status]}`}>
-              <span class="dot {s.status}" title={statusLabel[s.status]}></span>
-              <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
-              <span class="name">{disp}</span>
-              {#if s.busy || s.coolifyDeploying}<span class="busy" title="Operation running"></span>{/if}
-              {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
-            </a>
+            {@render stackRow(s)}
           {/each}
         {/if}
       </nav>
+
+      {#if selecting && stacks}
+        <StackActionBar {stacks} bind:picked bind:running={pickRunning} onChanged={refresh} />
+      {/if}
 
       <div class="side-foot">
         {#if listError}<p class="warn"><Icon name="alert" /> {listError}</p>{/if}
@@ -1049,6 +1086,24 @@
     color: var(--mist);
     text-decoration: none;
     font-size: 14px;
+  }
+  .stack-item.pick {
+    cursor: pointer;
+  }
+  .stack-item.pick.off {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .stack-item.pick input {
+    accent-color: var(--buoy);
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    flex: none;
+  }
+  .sel-btn {
+    justify-self: start;
+    margin: -2px 0 6px;
   }
   .stack-item:hover {
     background: var(--rope);

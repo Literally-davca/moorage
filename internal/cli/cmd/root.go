@@ -112,6 +112,7 @@ func newRootCmd(version string, hooks ServerHooks) *cobra.Command {
 		newTokenCmd(opts),
 		newAuditCmd(opts),
 		newCLITuiCmd(opts),
+		newAskCmd(opts),
 	)
 	return root
 }

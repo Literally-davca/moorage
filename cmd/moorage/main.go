@@ -79,7 +79,7 @@ func main() {
 
 	if err := clicmd.Execute(version, os.Args[1:], clicmd.ServerHooks{RunServer: runServer, RestoreLocal: restoreLocal}); err != nil {
 		fmt.Fprintf(os.Stderr, "%v\n", err)
-		os.Exit(1)
+		os.Exit(clicmd.ExitCode(err))
 	}
 }
 

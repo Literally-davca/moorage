@@ -11,7 +11,6 @@
   import MetricChart from '../lib/MetricChart.svelte';
   import Confirm from '../lib/Confirm.svelte';
   import ProblemsSummary from './ProblemsSummary.svelte';
-  import BulkActions from './BulkActions.svelte';
   import OpPanel from './OpPanel.svelte';
   import TerminalPanel from './TerminalPanel.svelte';
 
@@ -565,7 +564,6 @@
 
     <ServiceLinksCard {stacks} />
     <ProblemsSummary />
-    {#if stacks}<BulkActions {stacks} />{/if}
 
     {#if standalone.length > 0}
       <section class="card card-pad" aria-label="Standalone containers">

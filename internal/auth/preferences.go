@@ -23,7 +23,7 @@ type UserPreferences struct {
 	GuidesMode      string          `json:"guidesMode,omitempty"`      // "extended" | "compact"
 	ConfirmActions  string          `json:"confirmActions,omitempty"`  // "all" | "destructive"
 	ManualOverrides map[string]bool `json:"manualOverrides,omitempty"`
-	// M19F: dependency graph view, "compact" (default) or "detailed".
+	// M19F: dependency graph view, "compact" (default), "detailed" or "list" (text chains).
 	DepsView string `json:"depsView,omitempty"`
 	// M21D: stacks on Home as "tiles" (default) or "list".
 	HomeView string `json:"homeView,omitempty"`
@@ -117,7 +117,7 @@ func (p UserPreferences) Normalize() UserPreferences {
 	default:
 		p.ConfirmActions = "destructive"
 	}
-	if p.DepsView != "compact" && p.DepsView != "detailed" {
+	if p.DepsView != "compact" && p.DepsView != "detailed" && p.DepsView != "list" {
 		p.DepsView = ""
 	}
 	if p.HomeView != "list" {
