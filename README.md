@@ -79,6 +79,8 @@ Open http://localhost:5080, enter the setup token, create the admin and scan the
 2. Pick how to install it: the **Install command** (one line; `scripts/install-agent.sh` checks Docker or Podman, asks before installing it, writes compose.yaml and starts the agent), a **command without script**, the **compose.yaml**, **docker run** or the **token only**. Fields above the tabs set the runtime (Docker, Podman, rootless Podman), stacks folder, network, host address, data folder, read-only and image tag. All agent variables are in [compose.agent.yaml](compose.agent.yaml). The agent pairs once (token is single-use, valid 24 h) and keeps its own key in its data volume.
 3. The hub's agent port (`5081`) must be reachable from the host directly, not through an HTTPS proxy.
 
+**Install over SSH (optional).** Under the install fields, *Install over SSH instead* lets Moorage run the install. Moorage keeps one SSH key. You paste one line into the new host's `~/.ssh/authorized_keys`: `restrict,command="<the install command with this join token>" ssh-ed25519 … moorage`. That key can run only this install on that host, whatever the client asks for. Then enter the host's address, check the SSH host key fingerprint Moorage shows, and the install runs and its output appears. Remove the line afterwards (the page shows the command). The private key stays in the hub's settings, is never shown, and is part of a hub backup. Making a new key invalidates every pasted line.
+
 ### Hub watchdog
 
 On **Hosts → Hub watchdog**, pick a notification channel and the agents that should watch the hub:

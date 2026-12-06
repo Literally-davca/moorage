@@ -23,6 +23,8 @@ import (
 	"github.com/compose-spec/compose-go/v2/loader"
 	"github.com/compose-spec/compose-go/v2/types"
 	"go.yaml.in/yaml/v4"
+
+	"moorage/internal/gen"
 )
 
 // Severities.
@@ -124,7 +126,7 @@ func Lint(ctx context.Context, compose, env string, o Options) []Issue {
 		recipes = defaultRecipes
 	}
 	recipeIssues(doc, recipes, add)
-	proj, err := load(ctx, o.Name, lintCompose(compose), vars)
+	proj, err := load(ctx, o.Name, DraftCompose(compose), vars)
 	if err != nil {
 		add(Issue{Severity: Error, Code: "schema", Message: FriendlyComposeError(err.Error())})
 	}
@@ -203,6 +205,10 @@ func Lint(ctx context.Context, compose, env string, o Options) []Issue {
 		port      int
 	}
 	seen := map[pk]string{}
+	var genPorts map[genPortKey]int
+	if o.Self == nil && !CoolifyManaged(compose) && gen.ContainsGenerate(compose) {
+		genPorts = generatedPortCounts(doc)
+	}
 	names := make([]string, 0, len(proj.Services))
 	for n := range proj.Services {
 		names = append(names, n)
@@ -240,28 +246,38 @@ func Lint(ctx context.Context, compose, env string, o Options) []Issue {
 				continue
 			}
 			lo, hi := portRange(p.Published)
-			for port := lo; port <= hi && port > 0; port++ {
-				ip := p.HostIP
-				k := pk{ip, protoOf(p.Protocol), port}
-				if other, dup := seen[k]; dup {
-					add(Issue{Severity: Error, Code: "duplicate-port", Service: name, Line: ln,
-						Message: fmt.Sprintf("Host port %d/%s is published by both %s and %s.", port, k.proto, other, name)})
-				} else {
-					seen[k] = name
+			generated := false
+			if lo == hi && lo > 0 && p.HostIP == "" && len(genPorts) > 0 {
+				gk := genPortKey{svc: name, port: lo, proto: protoOf(p.Protocol)}
+				if genPorts[gk] > 0 {
+					genPorts[gk]--
+					generated = true
 				}
-				for _, r := range o.Running {
-					if r.Port == port && protoOf(r.Proto) == k.proto && ipsOverlap(r.IP, ip) {
-						if r.Reserved {
-							add(Issue{Severity: Warning, Code: "port-reserved", Service: name, Line: ln,
-								Message: fmt.Sprintf("Host port %d/%s is reserved by %s (stopped): both can't run at the same time.", port, k.proto, r.Owner)})
-							continue
+			}
+			if !generated {
+				for port := lo; port <= hi && port > 0; port++ {
+					ip := p.HostIP
+					k := pk{ip, protoOf(p.Protocol), port}
+					if other, dup := seen[k]; dup {
+						add(Issue{Severity: Error, Code: "duplicate-port", Service: name, Line: ln,
+							Message: fmt.Sprintf("Host port %d/%s is published by both %s and %s.", port, k.proto, other, name)})
+					} else {
+						seen[k] = name
+					}
+					for _, r := range o.Running {
+						if r.Port == port && protoOf(r.Proto) == k.proto && ipsOverlap(r.IP, ip) {
+							if r.Reserved {
+								add(Issue{Severity: Warning, Code: "port-reserved", Service: name, Line: ln,
+									Message: fmt.Sprintf("Host port %d/%s is reserved by %s (stopped): both can't run at the same time.", port, k.proto, r.Owner)})
+								continue
+							}
+							is := Issue{Severity: DeployError, Code: "port-taken", Service: name, Line: ln,
+								Message: fmt.Sprintf("Host port %d/%s is already used by %s.", port, k.proto, r.Owner)}
+							if lo == hi && p.HostIP == "" && o.Self == nil {
+								is.Fix = &Fix{Kind: "use-free-port", Label: "Use a free port", Service: name, Line: ln, Keys: []string{strconv.Itoa(port)}}
+							}
+							add(is)
 						}
-						is := Issue{Severity: DeployError, Code: "port-taken", Service: name, Line: ln,
-							Message: fmt.Sprintf("Host port %d/%s is already used by %s.", port, k.proto, r.Owner)}
-						if lo == hi && p.HostIP == "" {
-							is.Fix = &Fix{Kind: "use-free-port", Label: "Use a free port", Service: name, Line: ln, Keys: []string{strconv.Itoa(port)}}
-						}
-						add(is)
 					}
 				}
 			}

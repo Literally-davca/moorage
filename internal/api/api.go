@@ -328,6 +328,24 @@ func (s *Server) SocketHandler() http.Handler {
 	})
 }
 
+// WidgetSocketHandler returns a strictly read-only HTTP handler for MOORAGE_WIDGET_SOCKET
+// (e.g. for Deck). It exposes ONLY GET /api/integrations/summary and rejects all other paths.
+func (s *Server) WidgetSocketHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if r.URL.Path != "/api/integrations/summary" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		s.serveIntegrationsSummary(w, r)
+	})
+}
+
 // Handler returns the root handler.
 func (s *Server) Handler() http.Handler {
 	mux := &routeMux{ServeMux: http.NewServeMux()}
@@ -466,6 +484,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/hosts/{host}/external/{name}/actions/{action}", s.admin(s.externalAction))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/restore", s.admin(s.restore))
 	mux.Handle("POST /api/agents", s.admin(s.addAgent))
+	mux.Handle("GET /api/agents/ssh-key", s.admin(s.getSSHKey))
+	mux.Handle("POST /api/agents/ssh-key", s.admin(s.createSSHKey))
+	mux.Handle("DELETE /api/agents/ssh-key", s.admin(s.deleteSSHKey))
+	mux.Handle("POST /api/agents/ssh-install", s.admin(s.startSSHInstall))
+	mux.Handle("GET /api/agents/ssh-install/{id}", s.admin(s.sshInstallStatus))
 	mux.Handle("GET /api/agents/join-tokens", s.admin(s.listJoinTokens))
 	mux.Handle("DELETE /api/agents/join-tokens/{id}", s.admin(s.cancelJoinToken))
 	mux.Handle("PATCH /api/hosts/{host}", s.admin(s.renameHost))
@@ -1691,7 +1714,7 @@ func (s *Server) updateStack(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("stack saved", "host", r.PathValue("host"), "stack", name, "user", currentUser(r).Username)
 	s.stackEvent(r, name, "edit", "")
-	if len(gres.Generated) == 0 {
+	if !gres.Changed && len(gres.Generated) == 0 {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

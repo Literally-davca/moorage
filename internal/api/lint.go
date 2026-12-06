@@ -37,18 +37,25 @@ func (s *Server) runningPorts(ctx context.Context, hostID string, h host.Host, e
 }
 
 func (s *Server) lintStack(ctx context.Context, hostID string, h host.Host, name, compose, env string, deploy bool) []lint.Issue {
+	issues, _ := s.lintStackInfo(ctx, hostID, h, name, compose, env, deploy)
+	return issues
+}
+
+func (s *Server) lintStackInfo(ctx context.Context, hostID string, h host.Host, name, compose, env string, deploy bool) ([]lint.Issue, bool) {
 	// The port check runs on every validation (live editing too): port-taken stays a
 	// deploy error, so it warns while typing and only blocks Deploy.
 	o := lint.Options{Name: name, AllowLatest: name == addonsStackName}
 	o.Running = s.runningPorts(ctx, hostID, h, name)
+	isSelf := false
 	if st, err := h.GetStack(ctx, name); err == nil && st.Self {
+		isSelf = true
 		o.Self = s.selfLint(hostID, st) // M19B, M19D
 	}
 	issues := lint.Lint(ctx, compose, env, o)
 	if issues == nil {
 		issues = []lint.Issue{}
 	}
-	return issues
+	return issues, isSelf
 }
 
 // validate checks a draft: the host's own compose validation (as before) plus the linter.
@@ -62,8 +69,16 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.PathValue("name")
-	issues := s.lintStack(r.Context(), r.PathValue("host"), h, name, req.Compose, req.Env, req.Deploy)
-	err := h.Validate(r.Context(), name, req.Compose, req.Env)
+	issues, isSelf := s.lintStackInfo(r.Context(), r.PathValue("host"), h, name, req.Compose, req.Env, req.Deploy)
+	if b := lint.Blocking(issues, false); b != nil && strings.HasPrefix(b.Code, "generate-") {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": b.Message, "issues": issues})
+		return
+	}
+	composeForValidate := req.Compose
+	if !isSelf && !lint.CoolifyManaged(req.Compose) {
+		composeForValidate = lint.DraftCompose(req.Compose)
+	}
+	err := h.Validate(r.Context(), name, composeForValidate, req.Env)
 	var ve engine.ValidationError
 	if errors.As(err, &ve) {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": ve.Msg, "issues": issues})

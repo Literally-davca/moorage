@@ -43,6 +43,10 @@
     hidden: ['data', 'deps'],
   };
 
+  // The two columns switch on the room this page has, not on the window: a docked assistant
+  // takes a third of the screen without changing the window width.
+  let ovWidth = $state(0);
+
   const SECTION_META: Record<StackOverviewSectionId, { title: string; defaultCol: 'left' | 'right' | 'hidden' }> = {
     attention: { title: 'Needs attention', defaultCol: 'left' },
     services: { title: 'Services', defaultCol: 'left' },
@@ -125,6 +129,7 @@
     onCheckImages,
     onUpdateImages,
     onUpdateMoorage,
+    onPullApplySelf,
     onChangeTag,
     onRollbackUpdate,
   }: {
@@ -156,6 +161,7 @@
     onCheckImages: () => void;
     onUpdateImages: () => void;
     onUpdateMoorage: () => void;
+    onPullApplySelf: (svc: ImageCheckRow) => void;
     onChangeTag: (svc: ImageCheckRow, tag: string) => void;
     onRollbackUpdate: (upd: ImageUpdate) => void;
   } = $props();
@@ -338,6 +344,9 @@
     return m;
   });
 
+  // The signed release path (Moorage updates) exists only for the official image.
+  const isOfficialMoorage = (ref: string) => /^ghcr\.io\/literally-davca\/moorage([:@]|$)/i.test(ref);
+
   const pendingImages = $derived(
     (imgInfo?.services ?? []).filter(
       (s) => s.status === 'update-available' || s.status === 'pulled-not-applied' || !!s.newerTag || !!s.newerMajor,
@@ -465,7 +474,7 @@
   }
 </script>
 
-<div class="ov-wrap" class:editing>
+<div class="ov-wrap" class:editing class:narrow={ovWidth > 0 && ovWidth < 760} bind:clientWidth={ovWidth}>
   {#if editing}
     <div
       class="tray card card-pad"
@@ -671,6 +680,10 @@
                               {#if selfNode?.updateAvailable && selfNode.selfUpdate && selfNode.canUpdate}
                                 <button type="button" class="btn btn-sm btn-primary" disabled={updatingSelf || stack.busy} onclick={onUpdateMoorage}>
                                   {updatingSelf ? 'Starting…' : `Update to ${selfNode.latest}`}
+                                </button>
+                              {:else if editable && !isOfficialMoorage(svc.ref) && (svc.status === 'update-available' || svc.status === 'pulled-not-applied')}
+                                <button type="button" class="btn btn-sm btn-primary" disabled={stack.busy} onclick={() => onPullApplySelf(svc)}>
+                                  Pull + Apply &amp; restart
                                 </button>
                               {:else}
                                 <a class="btn btn-sm" href="#/settings/hosts">Moorage updates</a>
@@ -1081,10 +1094,14 @@
   }
   .sec-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 10px;
+    gap: 2px 10px;
     margin-bottom: 8px;
+  }
+  .sec-head .linkish {
+    white-space: nowrap;
   }
   .attn-stack {
     display: grid;
@@ -1111,6 +1128,13 @@
   }
   .svc-list {
     display: grid;
+    container-type: inline-size;
+  }
+  /* a narrow card (340 px column, docked assistant): the buttons go under the name */
+  @container (max-width: 440px) {
+    .svc-acts {
+      grid-column: 2 / -1;
+    }
   }
   .svc {
     display: grid;
@@ -1313,6 +1337,9 @@
     .two {
       grid-template-columns: minmax(0, 1fr);
     }
+  }
+  .ov-wrap.narrow .two {
+    grid-template-columns: minmax(0, 1fr);
   }
   .first-setup {
     display: grid;

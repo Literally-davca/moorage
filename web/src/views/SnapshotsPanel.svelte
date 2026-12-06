@@ -52,9 +52,12 @@
   async function openTake() {
     error = '';
     try {
-      plan = await api.snapshotPlan(name);
+      const p = await api.snapshotPlan(name);
+      // an older agent sends no image list
+      plan = { ...p, images: p.images ?? [], imagesSize: p.imagesSize ?? 0 };
       extra = [...(settings?.extraBinds ?? [])].filter((b) => plan!.sources.some((s) => s.external && s.source === b));
       mode = 'pause';
+      includeImages = false;
       liveOk = false;
       note = '';
     } catch (e) {
@@ -62,12 +65,17 @@
     }
   }
 
+  // "Include images" (docker save): saved to a temporary folder first, then packed, so the
+  // disk check counts them twice.
+  let includeImages = $state(false);
+  const imagesSize = $derived(includeImages && plan ? Math.max(0, plan.imagesSize) : 0);
   const estimate = $derived(
-    plan ? plan.sources.filter((s) => !s.external || extra.includes(s.source)).reduce((a, s) => a + Math.max(0, s.size), 0) : 0,
+    (plan ? plan.sources.filter((s) => (!s.external || extra.includes(s.source)) && !s.dump).reduce((a, s) => a + Math.max(0, s.size), 0) : 0) +
+      imagesSize,
   );
   const tooFull = $derived(
     !!plan && plan.freeBytes >= 0 && plan.freePct > 0 && settings !== null &&
-      ((plan.freeBytes - estimate) / (plan.freeBytes / (plan.freePct / 100))) * 100 < settings.minFreePct,
+      ((plan.freeBytes - estimate - imagesSize) / (plan.freeBytes / (plan.freePct / 100))) * 100 < settings.minFreePct,
   );
   // a long copy means a long pause: suggest Stop / Live above ~5 minutes at ~100 MB/s
   const longPause = $derived(estimate > 30 * (1 << 30));
@@ -76,7 +84,7 @@
     busy = true;
     error = '';
     try {
-      op = await api.createSnapshot(name, { mode, extraBinds: extra, note });
+      op = await api.createSnapshot(name, { mode, extraBinds: extra, note, includeImages });
       if (settings) settings = await api.saveSnapshotSettings(name, { ...settings, extraBinds: extra });
       plan = null;
     } catch (e) {
@@ -183,13 +191,25 @@
                   <input type="checkbox" checked disabled />
                 {/if}
                 <span class="mono">{s.kind === 'volume' ? s.source : s.source}</span>
-                <span class="meta">→ {s.service}:{s.target} · {size(s.size)}</span>
+                {#if s.dump}
+                  <span class="meta">→ {s.service}:{s.target} · replaced by a {s.dump} dump (no pause)</span>
+                {:else}
+                  <span class="meta">→ {s.service}:{s.target} · {size(s.size)}</span>
+                {/if}
                 {#if s.users?.length}<span class="meta">(also used by {s.users.join(', ')})</span>{/if}
                 {#if s.external}<span class="badge">outside the stack folder</span>{/if}
               </label>
             </li>
           {/each}
           <li><label class="check"><input type="checkbox" checked disabled /> compose.yaml + .env</label></li>
+          <li>
+            <label class="check">
+              <input type="checkbox" bind:checked={includeImages} disabled={plan.images.length === 0} />
+              Include images (docker save)
+              {#if plan.images.length === 0}– no images found{:else}– {plan.images.length} {plan.images.length === 1 ? 'image' : 'images'}, about {size(Math.max(0, plan.imagesSize))}{/if}
+            </label>
+            <p class="meta">Lets a restore work when the registry tag is gone or the host is offline. Makes the snapshot much larger.</p>
+          </li>
         </ul>
         <p class="meta">
           About {size(estimate)} before compression{#if plan.freeBytes >= 0} · {size(plan.freeBytes)} free ({plan.freePct.toFixed(0)} %){/if}
@@ -222,8 +242,11 @@
       <div class="dialog" role="dialog" aria-label="Restore snapshot">
         <p class="section-title">Restore snapshot {restoring.id}</p>
         <p class="meta">
-          Overwrites {restoring.parts.filter((p) => p.kind !== 'config').length} data parts ({size(restoring.uncompressed)}). The stack is stopped, restored and started again.
+          Overwrites {restoring.parts.filter((p) => p.kind !== 'config' && p.kind !== 'image' && p.kind !== 'dump').length} data parts ({size(restoring.uncompressed)}). The stack is stopped, restored and started again.
         </p>
+        {#each restoring.parts.filter((p) => p.kind === 'dump') as p (p.name)}
+          <p class="meta">{p.service} ({p.engine}) will be imported from its dump: the database starts empty first, then the dump is loaded.</p>
+        {/each}
         {#if restoring.service}
           <p class="meta">This is a snapshot of the service {restoring.service}: only its data comes back.</p>
         {/if}
@@ -263,6 +286,8 @@
               <span class="badge">{m.kind}</span>
               {#if m.pinned}<span class="badge info">pinned</span>{/if}
               {#if m.service}<span class="badge">service {m.service}</span>{/if}
+              {#each m.parts.filter((p) => p.kind === 'dump') as p (p.name)}<span class="badge info" title="Dumped with the engine's own tool while it ran">dump {p.service}</span>{/each}
+              {#if m.parts.some((p) => p.kind === 'image')}<span class="badge info" title="Contains the stack's images (docker save)">images</span>{/if}
               <div class="meta">
                 {size(m.size)} · {m.mode}{#if m.commit} · compose {m.commit}{/if}{#if m.note} · {m.note}{/if}
               </div>

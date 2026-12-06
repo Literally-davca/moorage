@@ -53,6 +53,7 @@ var (
 	portKwRe       = regexp.MustCompile(`^\s*(@generate\([^)]*\))(.*)$`)
 	magicRefRe     = regexp.MustCompile(`\$\{(SERVICE_[A-Z0-9_]+)(?::?-([^}]*))?\}`)
 	portKwInlineRe = regexp.MustCompile(`@generate\(\s*port\s*(?:,\s*\d+\s*)?\)`)
+	stripPortKwRe  = regexp.MustCompile(`@generate\(\s*port\s*(?:,\s*\d+\s*)?\)\s*:`)
 	urlPortRe      = regexp.MustCompile(`^(.*)_(\d{1,5})$`)
 )
 
@@ -302,9 +303,9 @@ func Materialize(compose, env string, o GenOptions) (GenResult, error) {
 
 // ---- linter rules -----------------------------------------------------------------
 
-// lintCompose replaces port keywords with their preferred port so the compose loader can
-// read a draft that still has @generate(port, …) in ports:.
-func lintCompose(compose string) string {
+// DraftCompose replaces port keywords with their preferred port (or 49152 when none is
+// given) so the compose loader can validate a draft that still has @generate(port, …) in ports:.
+func DraftCompose(compose string) string {
 	if !gen.ContainsGenerate(compose) {
 		return compose
 	}
@@ -315,6 +316,56 @@ func lintCompose(compose string) string {
 		}
 		return strconv.Itoa(spec.PreferredPort())
 	})
+}
+
+// StripGeneratedPorts strips "@generate(port, ...):" prefixes in ports: so compose-go
+// parses generated port entries with an empty host port while keeping literal host ports intact.
+func StripGeneratedPorts(compose string) string {
+	if !gen.ContainsGenerate(compose) {
+		return compose
+	}
+	return stripPortKwRe.ReplaceAllString(compose, "")
+}
+
+type genPortKey struct {
+	svc   string
+	port  int
+	proto string
+}
+
+// generatedPortCounts counts placeholder host ports produced by DraftCompose from valid
+// @generate(port, ...) entries per service and protocol.
+func generatedPortCounts(doc *yaml.Node) map[genPortKey]int {
+	counts := map[genPortKey]int{}
+	for _, sn := range serviceNodes(doc) {
+		ports := mapGet(sn.node, "ports")
+		if ports == nil || ports.val.Kind != yaml.SequenceNode {
+			continue
+		}
+		for _, p := range ports.val.Content {
+			if p.Kind != yaml.ScalarNode || !gen.ContainsGenerate(p.Value) {
+				continue
+			}
+			m := portKwRe.FindStringSubmatch(p.Value)
+			if m == nil {
+				continue
+			}
+			spec, _, err := gen.ParseGenerate(m[1])
+			if spec.Kind != gen.KindPort {
+				continue
+			}
+			port := 49152
+			if err == nil && spec.PreferredPort() > 0 {
+				port = spec.PreferredPort()
+			}
+			proto := "tcp"
+			if _, pr, ok := strings.Cut(m[2], "/"); ok && strings.TrimSpace(pr) != "" {
+				proto = protoOf(strings.TrimSpace(pr))
+			}
+			counts[genPortKey{svc: sn.name, port: port, proto: proto}]++
+		}
+	}
+	return counts
 }
 
 // generateIssues reports keywords that are invalid, misplaced or still waiting for a save.

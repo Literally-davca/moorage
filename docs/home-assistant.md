@@ -39,3 +39,13 @@ Moorage publishes MQTT discovery payloads (`retain: true`) under `<prefix>/<comp
 ## Read-only V1
 
 Entities are read-only in V1 (no MQTT command buttons to restart/update stacks) so broker credentials never become remote code execution across Moorage hosts.
+
+## Command buttons (optional)
+
+Off by default. In **Settings > Add-ons > Home Assistant**, tick *Allow Restart and Update images buttons* and the stacks that should get them. Those stacks then show two `button` entities in Home Assistant: **Restart** and **Update images**.
+
+- Only those two actions exist (no Stop, no delete, no compose edits). Moorage's own stack and read-only hosts never get buttons.
+- A press publishes `PRESS` on `<prefix>/moorage/cmd/<secret>/<host>_<stack>/<action>`. Retained messages are ignored, a stack accepts one press per 10 seconds, and a busy stack refuses. The outcome is published on `<prefix>/moorage/stack/<host>_<stack>/last_command`.
+- Every press is written to the audit log as `mqtt.stack_restart` or `mqtt.stack_update`.
+- **The secret in the topic is not a password.** The discovery message that Home Assistant reads contains it, so anyone who can read your broker's topics sees it. It only stops someone who can publish but not read from guessing the topic. Give Moorage's broker user its own ACL (it needs write access to `<prefix>/moorage/#` and read access to `<prefix>/moorage/cmd/#`), and keep other clients away from the command topics.
+- *Make a new secret when saving* publishes the buttons again under new topics; old Home Assistant automations that use the old topics stop working.

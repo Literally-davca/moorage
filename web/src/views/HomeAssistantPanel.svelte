@@ -2,6 +2,7 @@
   import { api, type HomeAssistantConfig } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
   import SkeletonRows from '../lib/SkeletonRows.svelte';
+  import { app } from '../lib/state.svelte';
 
   let loading = $state(true);
   let busy = $state(false);
@@ -13,6 +14,27 @@
   let username = $state('');
   let password = $state('');
   let prefix = $state('homeassistant');
+  // Command buttons (Restart, Update images) for ticked stacks; off by default.
+  let commands = $state(false);
+  let commandStacks = $state<string[]>([]);
+  let newSecret = $state(false);
+  let hostStacks = $state<{ host: string; name: string; stacks: string[] }[]>([]);
+  async function loadStacks() {
+    const out: { host: string; name: string; stacks: string[] }[] = [];
+    for (const h of app.hosts.filter((x) => x.connected && !x.readOnly)) {
+      try {
+        const r = await api.stacks(h.id);
+        const names = r.stacks.filter((s) => s.managed && !s.self).map((s) => s.name);
+        if (names.length) out.push({ host: h.id, name: h.name, stacks: names });
+      } catch {
+        /* host unreachable: no buttons for it now */
+      }
+    }
+    hostStacks = out;
+  }
+  function toggleStack(key: string) {
+    commandStacks = commandStacks.includes(key) ? commandStacks.filter((k) => k !== key) : [...commandStacks, key];
+  }
 
   function fill(c: HomeAssistantConfig) {
     cfg = c;
@@ -20,6 +42,10 @@
     username = c.username ?? '';
     password = '';
     prefix = c.prefix || 'homeassistant';
+    commands = !!c.commands;
+    commandStacks = [...(c.commandStacks ?? [])];
+    newSecret = false;
+    if (commands) void loadStacks();
   }
 
   async function load() {
@@ -41,6 +67,9 @@
       username: username.trim(),
       password,
       prefix: prefix.trim() || 'homeassistant',
+      commands,
+      commandStacks,
+      newSecret,
     };
   }
 
@@ -148,6 +177,33 @@
         />
       </label>
 
+      <fieldset class="full cmds">
+        <legend class="meta">Command buttons</legend>
+        <label class="check">
+          <input type="checkbox" bind:checked={commands} onchange={() => commands && void loadStacks()} />
+          Allow Restart and Update images buttons in Home Assistant for the stacks ticked below
+        </label>
+        {#if commands}
+          <p class="meta">
+            Anyone who can publish to your broker can press them: give Moorage's broker user its own topic ACL (see docs/home-assistant.md).
+            Moorage's own stack and read-only hosts never get buttons. Every press is in the audit log.
+          </p>
+          {#each hostStacks as hs (hs.host)}
+            <div class="hs">
+              <strong class="meta">{hs.name}</strong>
+              {#each hs.stacks as name (name)}
+                <label class="check">
+                  <input type="checkbox" checked={commandStacks.includes(hs.host + '/' + name)} onchange={() => toggleStack(hs.host + '/' + name)} />
+                  {name}
+                </label>
+              {/each}
+            </div>
+          {/each}
+          <label class="check">
+            <input type="checkbox" bind:checked={newSecret} /> Make a new secret topic when saving (the buttons are published again)
+          </label>
+        {/if}
+      </fieldset>
       <div class="ractions full">
         <button type="submit" class="btn btn-primary" disabled={busy}>Save</button>
         <button type="button" class="btn" onclick={test} disabled={busy || !brokerUrl.trim()}>
@@ -158,7 +214,7 @@
         </button>
       </div>
       <p class="meta full">
-        Read-only in V1: exposes host, stack (via_device) and check sensors over MQTT discovery with LWT availability and retained cleanup on removal.
+        Exposes host, stack (via_device) and check sensors over MQTT discovery with LWT availability and retained cleanup on removal. Control buttons exist only when you turn them on above.
       </p>
     </form>
   {/if}
@@ -182,6 +238,19 @@
   .field-col {
     display: grid;
     gap: 4px;
+  }
+  .cmds {
+    display: grid;
+    gap: 6px;
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .hs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+    align-items: center;
   }
   .ractions {
     display: flex;

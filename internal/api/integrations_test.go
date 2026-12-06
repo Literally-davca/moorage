@@ -165,3 +165,99 @@ func TestWidgetTokenSummaryAndStatusBadge(t *testing.T) {
 		t.Fatalf("custom domain badge = %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func (f widgetFakeHost) RunAction(_ context.Context, name, action, _ string) (engine.OpInfo, error) {
+	return engine.OpInfo{}, nil
+}
+
+// The browser extension (separate repo) depends on this auth and on these JSON fields.
+func TestSummaryContractForExtension(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a, err := auth.New(db, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fh := widgetFakeHost{list: []engine.StackSummary{{Name: "web", Status: engine.StatusDown, Total: 1, Self: true}}}
+	srv := New(config.Config{}, a, db, host.NewRegistry(fh, "pi5", false, db), nil, nil, log, "test")
+	h := srv.Handler()
+	if _, err := db.SaveCheck(context.Background(), store.Check{Name: "site", Kind: "http", Target: "http://x", Interval: 60, Timeout: 5, Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(secret, role, scope string) *httptest.ResponseRecorder {
+		if _, err := db.CreateAPIToken(context.Background(), store.APIToken{Name: secret, TokenHash: hashAPIToken(secret), Role: role, Scopes: []string{scope}, CreatedBy: "admin"}); err != nil {
+			t.Fatal(err)
+		}
+		return call(h, "GET", "/api/integrations/summary", "", "", "127.0.0.1:1", map[string]string{"Authorization": "Bearer " + secret})
+	}
+	if w := get("viewer-read", "viewer", "read"); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer token = %d, want 403", w.Code)
+	}
+	if w := get("admin-read", "admin", "read"); w.Code != http.StatusOK {
+		t.Fatalf("admin read token = %d %s", w.Code, w.Body.String())
+	}
+	w := get("admin-deploy", "admin", "deploy")
+	if w.Code != http.StatusOK {
+		t.Fatalf("admin deploy token = %d %s", w.Code, w.Body.String())
+	}
+	var out struct {
+		Stacks []map[string]any `json:"stacks"`
+		Checks []map[string]any `json:"checks"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Stacks) != 1 || len(out.Checks) != 1 {
+		t.Fatalf("summary = %s (%v)", w.Body.String(), err)
+	}
+	for k, want := range map[string]any{"hostId": "local", "name": "web", "state": "stopped", "status": "down", "updateAvailable": false, "self": true, "readOnly": false} {
+		if got := out.Stacks[0][k]; got != want {
+			t.Errorf("stack %s = %v, want %v", k, got, want)
+		}
+	}
+	// Its buttons: a POST with an extension Origin and no CSRF header, allowed by scope only.
+	for secret, want := range map[string]int{"admin-deploy": http.StatusAccepted, "admin-read": http.StatusForbidden} {
+		w := call(h, "POST", "/api/hosts/local/stacks/web/actions/restart", "", "", "127.0.0.1:1",
+			map[string]string{"Authorization": "Bearer " + secret, "Origin": "chrome-extension://abc"})
+		if w.Code != want {
+			t.Errorf("restart with %s = %d %s, want %d", secret, w.Code, w.Body.String(), want)
+		}
+	}
+	// Without a monitor the check has no result: "unknown", not a real failure.
+	for k, want := range map[string]any{"name": "site", "status": "down", "monitorStatus": "unknown"} {
+		if got := out.Checks[0][k]; got != want {
+			t.Errorf("check %s = %v, want %v", k, got, want)
+		}
+	}
+}
+
+func TestWidgetSocketHandlerReadOnly(t *testing.T) {
+	db, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	a, err := auth.New(db, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fh := widgetFakeHost{list: []engine.StackSummary{{Name: "web", Status: "up", Running: 1, Total: 1, Managed: true}}}
+	reg := host.NewRegistry(fh, "pi5", false, db)
+	srv := New(config.Config{}, a, db, reg, nil, nil, log, "test")
+	h := srv.WidgetSocketHandler()
+
+	if w := call(h, "GET", "/api/integrations/summary", "", "", "unix", nil); w.Code != http.StatusOK {
+		t.Fatalf("GET /api/integrations/summary = %d %s, want 200", w.Code, w.Body.String())
+	}
+	if w := call(h, "POST", "/api/integrations/summary", "", "", "unix", nil); w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /api/integrations/summary = %d, want 405", w.Code)
+	}
+	for _, path := range []string{"/api/hosts", "/api/settings/widget-token", "/api/stacks", "/"} {
+		if w := call(h, "GET", path, "", "", "unix", nil); w.Code != http.StatusNotFound {
+			t.Fatalf("GET %s = %d, want 404", path, w.Code)
+		}
+	}
+}

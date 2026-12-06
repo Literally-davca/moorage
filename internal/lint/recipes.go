@@ -280,8 +280,15 @@ func useFreePort(t *textDoc, doc *yaml.Node, f Fix) error {
 	if ports == nil || ports.val.Kind != yaml.SequenceNode {
 		return ErrNoFix
 	}
+	alreadyGenerated := false
 	for _, p := range ports.val.Content {
 		if p.Kind != yaml.ScalarNode {
+			continue
+		}
+		if m := portKwRe.FindStringSubmatch(p.Value); m != nil {
+			if spec, _, err := gen.ParseGenerate(m[1]); err == nil && spec.Kind == gen.KindPort && (spec.PreferredPort() == 0 || spec.PreferredPort() == port) {
+				alreadyGenerated = true
+			}
 			continue
 		}
 		parts := strings.Split(p.Value, ":")
@@ -294,6 +301,9 @@ func useFreePort(t *textDoc, doc *yaml.Node, f Fix) error {
 			return ErrNoFix
 		}
 		t.replace(ln, s, e, quoteYAML(strings.Join(parts, ":")))
+		return nil
+	}
+	if alreadyGenerated {
 		return nil
 	}
 	return ErrNoFix

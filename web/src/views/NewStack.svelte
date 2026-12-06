@@ -914,6 +914,9 @@ CMD ["node", "server.js"]
     cursor: pointer;
   }
   .file-pick {
+    /* .field is 36 px high; the hint wraps on narrow screens and must stay inside */
+    height: auto;
+    min-height: 36px;
     display: flex;
     align-items: center;
     flex-wrap: wrap;

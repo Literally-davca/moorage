@@ -149,7 +149,13 @@ func NewSession(c Config, system, sessionCtx string, history []Message, tools []
 			return nil, &ProviderError{Code: CodeAuth, Msg: "add an Anthropic API key in the assistant settings"}
 		}
 		return newAnthropic(c, system, sessionCtx, history, tools), nil
-	case ProviderOpenAI, ProviderGemini, ProviderOllama, ProviderCompat:
+	case ProviderGemini:
+		if c.APIKey == "" {
+			return nil, &ProviderError{Code: CodeAuth, Msg: "add a Gemini API key in the assistant settings"}
+		}
+		c.BaseURL = BaseURL(c.Provider, c.BaseURL)
+		return newGemini(c, system+"\n\n"+sessionCtx, history, tools), nil
+	case ProviderOpenAI, ProviderOllama, ProviderCompat:
 		c.BaseURL = BaseURL(c.Provider, c.BaseURL)
 		if c.BaseURL == "" {
 			return nil, &ProviderError{Code: CodeUnreachable, Msg: "set the endpoint URL in the assistant settings"}
@@ -697,7 +703,9 @@ func ListModels(ctx context.Context, c Config) ([]ModelInfo, error) {
 }
 
 // nonChat marks Gemini models that can't answer a chat (M21A).
-var nonChat = []string{"tts", "image", "embedding", "veo", "imagen", "aqa"}
+// gemma takes no system instruction or tools through the Gemini API; live, audio, computer-use
+// and robotics models speak other protocols.
+var nonChat = []string{"tts", "image", "embedding", "veo", "imagen", "aqa", "gemma", "live", "audio", "computer-use", "robotics", "learnlm"}
 
 // ChatModel reports whether a model can be used in the chat. Only Gemini lists models that
 // can't; for other providers every listed model counts.

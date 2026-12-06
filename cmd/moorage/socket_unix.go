@@ -11,6 +11,11 @@ import (
 
 // listenLocalSocket opens a 0600 Unix domain socket for local CLI & TUI access.
 func listenLocalSocket(path string) (net.Listener, func(), error) {
+	return listenSocket(path, 0o600)
+}
+
+// listenSocket opens a Unix domain socket at path with the requested file mode.
+func listenSocket(path string, mode os.FileMode) (net.Listener, func(), error) {
 	if path == "" {
 		return nil, func() {}, nil
 	}
@@ -34,7 +39,7 @@ func listenLocalSocket(path string) (net.Listener, func(), error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("listen unix %s: %w", path, err)
 	}
-	if err := os.Chmod(path, 0o600); err != nil {
+	if err := os.Chmod(path, mode); err != nil {
 		_ = ln.Close()
 		_ = os.Remove(path)
 		return nil, nil, fmt.Errorf("chmod socket: %w", err)

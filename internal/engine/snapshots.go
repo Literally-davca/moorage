@@ -50,6 +50,8 @@ type SnapshotSource struct {
 	Users    []string `json:"users,omitempty"` // other services using it
 	External bool     `json:"external"`        // a bind mount outside the stack folder: off by default
 	Size     int64    `json:"size"`            // -1 = unknown
+	// Dump names the database engine whose dump replaces this source (nothing is copied).
+	Dump string `json:"dump,omitempty"`
 }
 
 // SnapshotPlan is what the dialog shows before taking a snapshot.
@@ -58,6 +60,9 @@ type SnapshotPlan struct {
 	Estimate  int64            `json:"estimate"`  // bytes, uncompressed
 	FreeBytes int64            `json:"freeBytes"` // -1 = unknown
 	FreePct   float64          `json:"freePct"`   // -1 = unknown
+	// Images are the stack's images an "Include images" snapshot would also save.
+	Images     []SnapshotImage `json:"images"`
+	ImagesSize int64           `json:"imagesSize"` // bytes, uncompressed
 }
 
 // SnapshotRequest starts a snapshot.
@@ -71,6 +76,8 @@ type SnapshotRequest struct {
 	Author     string   `json:"author,omitempty"`
 	MinFreePct int      `json:"minFreePct,omitempty"`
 	RetainAuto int      `json:"retainAuto,omitempty"`
+	// IncludeImages also stores the stack's images (docker save). Manual snapshots only.
+	IncludeImages bool `json:"includeImages,omitempty"`
 }
 
 // RestoreRequest restores a snapshot.
@@ -106,11 +113,16 @@ func (e *Engine) SnapshotPlan(ctx context.Context, stack, service string) (Snaps
 	}
 	plan.Sources = srcs
 	for _, s := range srcs {
-		if !s.External && s.Size > 0 {
+		if !s.External && s.Size > 0 && s.Dump == "" {
 			plan.Estimate += s.Size
 		}
 	}
 	plan.FreeBytes, plan.FreePct = diskFree(e.cfg.DataDir)
+	plan.Images = []SnapshotImage{}
+	if imgs, err := e.snapshotImages(ctx, stack, service); err == nil {
+		plan.Images = imgs
+		plan.ImagesSize = imagesSize(imgs)
+	}
 	return plan, nil
 }
 
@@ -179,6 +191,7 @@ func (e *Engine) snapshotSources(ctx context.Context, stack, service string) ([]
 			}
 		}
 	}
+	markDumped(out, st.Containers)
 	sort.SliceStable(out, func(i, j int) bool { return !out[i].External && out[j].External })
 	return out, nil
 }
@@ -371,6 +384,7 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 	var mounts []mount.Mount
 	dirs := map[string]string{}
 	var est int64
+	var replaced []stacksnap.Part // data replaced by a dump: stored empty, so a restore clears it
 	for i, s := range srcs {
 		if s.External && !extra[filepath.Clean(s.Source)] {
 			continue
@@ -378,6 +392,10 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 		name := fmt.Sprintf("binds/%d", i)
 		if s.Kind == "volume" {
 			name = "volumes/" + s.Source
+		}
+		if s.Dump != "" {
+			replaced = append(replaced, stacksnap.Part{Name: name, Kind: s.Kind, Source: s.Source, Target: s.Target, Service: s.Service, Engine: s.Dump})
+			continue
 		}
 		at := fmt.Sprintf("/src/%d", i)
 		typ := mount.TypeBind
@@ -391,6 +409,13 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 			est += s.Size
 		}
 	}
+	var images []SnapshotImage
+	if req.IncludeImages && req.Kind == stacksnap.KindManual {
+		if images, err = e.snapshotImages(ctx, stack, req.Service); err != nil {
+			return m, err
+		}
+		est += 2 * imagesSize(images) // the temporary copy next to the packed file
+	}
 	// configuration: compose.yaml and .env of the stack (also for a container snapshot,
 	// so a restore can show the diff)
 	snapDir, err := e.snapshotDir(stack)
@@ -400,6 +425,7 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 	if err := os.MkdirAll(snapDir, 0o700); err != nil {
 		return m, err
 	}
+	dumped := dumpedServices(srcs, extra)
 	free, pct := diskFree(e.cfg.DataDir)
 	minPct := req.MinFreePct
 	if minPct <= 0 {
@@ -419,6 +445,29 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 	}
 	defer os.RemoveAll(cfgDir)
 
+	dbDir := filepath.Join(snapDir, ".db-"+id)
+	if len(replaced) > 0 {
+		defer os.RemoveAll(dbDir)
+		emptyDir := filepath.Join(dbDir, "empty")
+		if err := os.MkdirAll(emptyDir, 0o700); err != nil {
+			return m, err
+		}
+		for _, p := range replaced {
+			parts = append(parts, p)
+			dirs[p.Name] = emptyDir
+		}
+	}
+	if len(images) > 0 {
+		imgDir := filepath.Join(snapDir, ".img-"+id)
+		defer os.RemoveAll(imgDir)
+		// saved before any pause: images don't change, and the pause stays as short as before
+		if err := e.saveSnapshotImages(ctx, op, images, imgDir); err != nil {
+			return m, err
+		}
+		parts = append(parts, stacksnap.Part{Name: imagesPart, Kind: stacksnap.PartImage, Source: "docker save"})
+		dirs[imagesPart] = imgDir
+	}
+
 	m = stacksnap.Manifest{ID: id, Stack: stack, Service: req.Service, Kind: req.Kind, Mode: req.Mode, Note: req.Note,
 		Time: time.Now().UTC(), Version: req.Version, Parts: parts, Images: map[string]string{}}
 	if vs, err := e.StackHistory(stack, 1); err == nil && len(vs) > 0 {
@@ -431,6 +480,9 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 			continue
 		}
 		m.Images[c.Service] = c.Image
+		if _, isDB := dumped[c.Service]; isDB {
+			continue // dumped while it runs: nothing of it is copied, so it is never paused or stopped
+		}
 		if c.State == "running" {
 			ids = append(ids, c.ID)
 		}
@@ -457,6 +509,19 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 			}
 			fmt.Fprintf(op, "Started %d containers again\n", len(ids))
 		}()
+	}
+
+	if len(dumped) > 0 {
+		// after the pause: the other services are quiet while the databases are dumped
+		dparts, ddirs, err := e.dumpDatabases(ctx, op, st.Containers, dumped, dbDir)
+		if err != nil {
+			return m, err
+		}
+		parts = append(parts, dparts...)
+		for k, v := range ddirs {
+			dirs[k] = v
+		}
+		m.Parts = parts
 	}
 
 	file := filepath.Join(snapDir, id+".tar.zst")
@@ -558,7 +623,7 @@ func (e *Engine) RecoverSnapshots(ctx context.Context) {
 		if err != nil {
 			return nil
 		}
-		if d.IsDir() && strings.HasPrefix(d.Name(), ".cfg-") {
+		if d.IsDir() && (strings.HasPrefix(d.Name(), ".cfg-") || strings.HasPrefix(d.Name(), ".img-") || strings.HasPrefix(d.Name(), ".db-")) {
 			_ = os.RemoveAll(p)
 			return filepath.SkipDir
 		}
@@ -752,7 +817,7 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 		var mounts []mount.Mount
 		dirs := map[string]string{}
 		for i, p := range m.Parts {
-			if p.Kind == stacksnap.PartConfig {
+			if p.Kind == stacksnap.PartConfig || p.Kind == stacksnap.PartImage || p.Kind == stacksnap.PartDump {
 				continue
 			}
 			at := fmt.Sprintf("/dst/%d", i)
@@ -787,6 +852,12 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 			}
 		}
 	}
+	if data && snapshotHasImages(m) {
+		fmt.Fprintln(op, "Loading the images saved in the snapshot…")
+		if err := e.restoreSnapshotImages(ctx, op, file); err != nil {
+			return err
+		}
+	}
 	if cfg {
 		compose, env, err := snapshotConfig(file)
 		if err != nil {
@@ -802,6 +873,14 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 			}
 			fmt.Fprintln(op, "Configuration saved as a new version")
 			cf = composeFile(dir)
+		}
+	}
+	if data && snapshotHasKind(m, stacksnap.PartDump) {
+		if cf == "" {
+			return errors.New("the stack has no compose file to start the database from")
+		}
+		if err := e.importDumps(ctx, op, stack, dir, cf, file, m); err != nil {
+			return err
 		}
 	}
 	if cf != "" {

@@ -34,3 +34,21 @@ Problems can be ignored per service (for example an intentional one-off job). Th
 - **Retention:** the newest 5 automatic snapshots per stack are kept; manual ones until you delete them (pin to keep any). A snapshot is refused when less than 10 % of the disk would stay free. Both limits can be changed in the Snapshots tab.
 
 Not available for Moorage's own stack (the `.mbk` backup covers it) or read-only hosts. Agents need an update to support snapshots. For long-term backups off this server use the `restic-backup` add-on.
+
+### Including images
+
+A manual snapshot has an **Include images (docker save)** box, off by default. It stores the images the stack's containers run, so a restore works even when the registry tag is gone or the host is offline. Automatic snapshots before updates never include images.
+
+- The images are first written to a temporary folder next to the snapshots and then packed, so the disk check counts them twice.
+- On restore, an image is loaded only when the engine lacks it or a tag now points to another image; loading brings the saved tags back before the stack starts.
+- Needs an agent that knows the option: with an older agent the box stays disabled.
+
+### Databases
+
+A service that runs an official **postgres** (also `postgis/postgis`), **mysql** or **mariadb** image is not copied as files. Moorage runs the engine's own dump tool inside the running container (`pg_dumpall`, `mysqldump` / `mariadb-dump`), so the database is never paused, and stores the SQL in the snapshot. Its data volume goes in empty. The tools read the password from the container's own environment (`POSTGRES_USER`, `MYSQL_ROOT_PASSWORD` or `MARIADB_ROOT_PASSWORD`); Moorage never sees it.
+
+- The consistency mode (pause, stop, live) applies only to the other services. They are quiet while the databases are dumped.
+- If a dump fails, the snapshot fails. Moorage does not fall back to copying live files that might not load. A database whose container is not running is copied like any other volume.
+- **Restore:** the stack stops, the database volume is cleared, only the database starts, and Moorage waits until it answers on TCP. Then the dump is imported and the rest of the stack starts. A fresh cluster already has its default role and database, so the import prints a few harmless errors; they are shown in the operation log.
+- Restore is refused when the service's image is now another engine than the dump. A different tag only gets a note, so check major versions yourself.
+- Other images (bitnami, linuxserver, Redis, Mongo...) and a volume shared with another service keep the file copy.

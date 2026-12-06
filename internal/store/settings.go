@@ -32,6 +32,8 @@ const (
 	SettingHomeAssistantLast = "home_assistant_mqtt_last"
 	// widget token (M23#17): SHA-256 hash of bearer token scoped strictly to /api/integrations/summary
 	SettingWidgetTokenHash = "widget_token_hash"
+	// the key Moorage uses to install agents over SSH (private key inside: never sent to the UI)
+	SettingSSHInstallKey = "ssh_install_key"
 )
 
 // HostIPKey and BaseDomainKey store per-host network overrides in app_settings.

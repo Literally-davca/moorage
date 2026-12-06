@@ -207,6 +207,14 @@ compromised hub can't install anything else on it.
 - `internal/tunnel/pairing_test.go`: `TestRedeemJoinTokenRetryUntilFirstConnect`, `TestReenrollAfterRemovalWithNewToken`
 - `internal/tunnel/watchdog_test.go`: `TestWatchdogPeerMTLSRejectsForeignCAAndRemovedAgent`
 - `internal/selfupdate/service_test.go`: `TestAgentRefusesUnsignedAndMismatchedArtifactsEvenFromHub`
+- `internal/api/ssh_install_test.go`: `TestSSHInstall` (host key confirmation, wrong fingerprint, refused key after regeneration, metadata addresses)
+
+SSH install: the hub keeps one ed25519 key in its settings (not encrypted: a master key would sit
+next to it). The authorized_keys line is `restrict,command="<install with token>"`, so the key runs
+only that install on a host and the client's own command is ignored. A leaked hub database
+therefore gives a repeatable agent install on hosts that still have the line, not a shell. The
+host's key fingerprint is confirmed by the admin before the first login, and hub-originated
+connections go through `netguard` (link-local and metadata addresses are refused).
 
 Residual risk: a compromised hub controls every agent's stacks (that is what a hub is for),
 but not the agents' Docker APIs beyond stack operations, and not their binaries.

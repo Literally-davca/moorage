@@ -18,6 +18,11 @@ the page ends it, and the server stores nothing of it. A chat holds 40 messages.
   your deployment names) and **Amazon Bedrock**
   (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1` with a Bedrock API key).
   API keys only: no IAM roles or Entra ID sign-in.
+  **Gemini** uses Google's native API (`POST …/v1beta/models/<model>:streamGenerateContent?alt=sse`,
+  key in the `x-goog-api-key` header), not the OpenAI-compatible layer. A busy model (503) and an
+  empty answer are asked again automatically. The model list shows only models that support
+  `generateContent` and leaves out TTS, image, embedding, Live, audio and Gemma models, which take
+  no tools or no system instruction.
 - **Models:** Ollama and OpenAI-compatible endpoints offer every model they report
   (**Load models**; Ollama models without tool support are marked "advise only"). For
   Anthropic, OpenAI and Gemini tick the models people may use – they differ in price.

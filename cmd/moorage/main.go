@@ -598,6 +598,27 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 		}
 	}
 
+	var widgetSockSrv *http.Server
+	if cfg.WidgetSocketPath != "" {
+		wLn, wCleanup, wErr := listenSocket(cfg.WidgetSocketPath, 0o660)
+		if wErr != nil {
+			log.Warn("widget socket unavailable, continuing without it", "socket", cfg.WidgetSocketPath, "err", wErr)
+			apiSrv.AddStartWarning("Widget socket unavailable: " + wErr.Error())
+		} else if wLn != nil {
+			defer wCleanup()
+			widgetSockSrv = &http.Server{
+				Handler:           apiSrv.WidgetSocketHandler(),
+				ReadHeaderTimeout: 10 * time.Second,
+			}
+			go func() {
+				log.Info("read-only widget socket listening", "socket", cfg.WidgetSocketPath)
+				if err := widgetSockSrv.Serve(wLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					log.Warn("widget socket stopped", "err", err)
+				}
+			}()
+		}
+	}
+
 	var srv *http.Server
 	if cfg.WebUI && cfg.Listen != "" {
 		srv = &http.Server{
@@ -649,6 +670,9 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	defer shutdownCancel()
 	if statusSrv != nil {
 		_ = statusSrv.Shutdown(shutdownCtx)
+	}
+	if widgetSockSrv != nil {
+		_ = widgetSockSrv.Shutdown(shutdownCtx)
 	}
 	if sockSrv != nil {
 		_ = sockSrv.Shutdown(shutdownCtx)

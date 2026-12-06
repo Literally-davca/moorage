@@ -19,6 +19,7 @@ import (
 // Widgets & external integrations summary (M23 item 17).
 // Dedicated Widget token (`mwg_...`, stored as SHA-256 hash) can read ONLY
 // GET /api/integrations/summary and has zero access to compose, .env or other API routes.
+// The browser extension reads these fields too: add fields, never rename or repurpose them.
 
 const widgetTokenPrefix = "mwg_"
 
@@ -51,9 +52,12 @@ type widgetSummaryStack struct {
 	HostName        string  `json:"hostName"`
 	Name            string  `json:"name"`
 	State           string  `json:"state"`
+	Status          string  `json:"status"` // up | degraded | down | stopped | inactive
 	UpdateAvailable bool    `json:"updateAvailable"`
 	CPUPercent      float64 `json:"cpuPercent"`
 	RAMMB           float64 `json:"ramMb"`
+	Self            bool    `json:"self"`
+	ReadOnly        bool    `json:"readOnly"`
 }
 
 type widgetSummaryCheck struct {
@@ -63,6 +67,8 @@ type widgetSummaryCheck struct {
 	HostName string `json:"hostName,omitempty"`
 	Stack    string `json:"stack,omitempty"`
 	Status   string `json:"status"` // up | down
+	// up | down | pending | paused | silenced | maintenance | unknown
+	MonitorStatus string `json:"monitorStatus"`
 }
 
 type widgetSummaryUpdate struct {
@@ -143,21 +149,31 @@ func (s *Server) revokeWidgetToken(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleIntegrationsSummary authenticates with either Bearer Widget token (never accepted
-// elsewhere) or an active admin session (for live preview in Settings -> Integrations).
+// handleIntegrationsSummary authenticates with the Bearer Widget token (never accepted
+// elsewhere), an admin API token (browser extension) or an admin session (live preview
+// in Settings -> Integrations).
 func (s *Server) handleIntegrationsSummary(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if authHdr := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(strings.ToLower(authHdr), "bearer ") {
 		tok := strings.TrimSpace(authHdr[len("bearer "):])
-		if !s.validWidgetToken(r.Context(), tok) {
+		if s.validWidgetToken(r.Context(), tok) {
+			s.serveIntegrationsSummary(w, r)
+			return
+		}
+		if strings.HasPrefix(tok, widgetTokenPrefix) {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="moorage widget"`)
 			writeErr(w, http.StatusUnauthorized, "Invalid or revoked widget token.")
 			return
 		}
-		s.serveIntegrationsSummary(w, r)
-		return
 	}
-	s.admin(s.serveIntegrationsSummary).ServeHTTP(w, r)
+	// s.user, not s.admin: admin routes refuse read and deploy scoped tokens.
+	s.user(func(w http.ResponseWriter, r *http.Request) {
+		if currentUser(r).Role != "admin" {
+			writeErr(w, http.StatusForbidden, "Only admins can do this.")
+			return
+		}
+		s.serveIntegrationsSummary(w, r)
+	}).ServeHTTP(w, r)
 }
 
 func (s *Server) serveIntegrationsSummary(w http.ResponseWriter, r *http.Request) {
@@ -219,9 +235,12 @@ func (s *Server) serveIntegrationsSummary(w http.ResponseWriter, r *http.Request
 			HostName:        st.HostName,
 			Name:            st.Name,
 			State:           st.State,
+			Status:          st.Status,
 			UpdateAvailable: st.UpdateAvailable,
 			CPUPercent:      roundPct1(st.CPUPercent),
 			RAMMB:           roundPct1(st.RAMMB),
+			Self:            st.Self,
+			ReadOnly:        st.ReadOnly,
 		})
 	}
 
@@ -235,12 +254,13 @@ func (s *Server) serveIntegrationsSummary(w http.ResponseWriter, r *http.Request
 			out.Summary.ChecksDown++
 		}
 		out.Checks = append(out.Checks, widgetSummaryCheck{
-			ID:       ch.ID,
-			Name:     ch.Name,
-			HostID:   ch.HostID,
-			HostName: ch.HostName,
-			Stack:    ch.Stack,
-			Status:   st,
+			ID:            ch.ID,
+			Name:          ch.Name,
+			HostID:        ch.HostID,
+			HostName:      ch.HostName,
+			Stack:         ch.Stack,
+			Status:        st,
+			MonitorStatus: ch.Status,
 		})
 	}
 

@@ -19,6 +19,7 @@ type Config struct {
 	WebUI            bool   // MOORAGE_WEB_UI, defaults to true when MOORAGE_LISTEN is set, else false (headless CLI mode)
 	WebUISet         bool   // true when MOORAGE_WEB_UI was explicitly set in env
 	SocketPath       string // MOORAGE_SOCKET, local Unix socket path (default <DataDir>/moorage.sock, "off" disables)
+	WidgetSocketPath string // MOORAGE_WIDGET_SOCKET, optional read-only Unix socket for /api/integrations/summary (empty disables)
 	DataDir            string // MOORAGE_DATA_DIR, default "/data"
 	StacksDir          string // MOORAGE_STACKS_DIR, default "/opt/stacks"
 	StacksDirSet       bool   // true when MOORAGE_STACKS_DIR was explicitly set
@@ -531,6 +532,11 @@ func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []st
 		default:
 			if c.SocketPath, err = filepath.Abs(sock); err != nil {
 				errs = append(errs, fmt.Sprintf("MOORAGE_SOCKET: %v", err))
+			}
+		}
+		if wsock, ok := get("MOORAGE_WIDGET_SOCKET"); ok && strings.TrimSpace(wsock) != "" && !strings.EqualFold(strings.TrimSpace(wsock), "off") {
+			if c.WidgetSocketPath, err = filepath.Abs(strings.TrimSpace(wsock)); err != nil {
+				errs = append(errs, fmt.Sprintf("MOORAGE_WIDGET_SOCKET: %v", err))
 			}
 		}
 	}

@@ -9,6 +9,7 @@
   import SystemUpdates from '../lib/SystemUpdates.svelte';
   import MultiSelect from '../lib/MultiSelect.svelte';
   import Select from '../lib/Select.svelte';
+  import AgentSshInstall from './AgentSshInstall.svelte';
   import { composeYaml, defaultFields, dockerRun, fieldError, installCommand, noScriptCommand, type AgentFields, type AgentRuntime } from '../lib/agentInstall';
   import TerminalPanel from './TerminalPanel.svelte';
   import HostPorts from './HostPorts.svelte';
@@ -454,6 +455,8 @@
           <pre class="snip" class:token={installTab === 'token'}>{tabText}</pre>
         {/if}
         {#if copied}<p class="meta ok" role="status">{copied}</p>{/if}
+
+        <AgentSshInstall command={fields ? installCommand(fields) : ''} disabled={!fields || !!fieldErr} />
 
         <p class="meta">Valid until {new Date(joined.expires).toLocaleString()}. The host appears above as connected once the agent starts.</p>
         <button class="btn" onclick={() => { joined = null; showAdd = false; }}>Done</button>

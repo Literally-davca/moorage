@@ -29,6 +29,7 @@ type fakeBroker struct {
 	msgs     []mqttMsg
 	retained map[string]string
 	conns    []net.Conn
+	subs     []string
 }
 
 func startFakeBroker(t *testing.T) *fakeBroker {
@@ -116,6 +117,25 @@ func (b *fakeBroker) serveConn(c net.Conn) {
 				binary.BigEndian.PutUint16(ack[2:], pktID)
 				_, _ = c.Write(ack[:])
 			}
+		case 8: // SUBSCRIBE: record the filters, grant QoS 1
+			if len(buf) < 5 {
+				return
+			}
+			ack := []byte{0x90, 0, buf[0], buf[1]}
+			pos := 2
+			for pos+3 <= len(buf) {
+				tl := int(binary.BigEndian.Uint16(buf[pos : pos+2]))
+				if pos+2+tl+1 > len(buf) {
+					return
+				}
+				b.mu.Lock()
+				b.subs = append(b.subs, string(buf[pos+2:pos+2+tl]))
+				b.mu.Unlock()
+				ack = append(ack, 0x01)
+				pos += 2 + tl + 1
+			}
+			ack[1] = byte(len(ack) - 2)
+			_, _ = c.Write(ack)
 		case 12: // PINGREQ
 			_, _ = c.Write([]byte{0xD0, 0x00})
 		case 14: // DISCONNECT

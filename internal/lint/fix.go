@@ -547,7 +547,8 @@ func Apply(compose, env string, f Fix) (Result, error) {
 	default:
 		return res, ErrNoFix
 	}
-	res.Compose, res.Changed = t.String(), true
+	res.Compose = t.String()
+	res.Changed = res.Compose != compose
 	return res, nil
 }
 

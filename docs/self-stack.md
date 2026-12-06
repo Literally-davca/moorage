@@ -40,3 +40,7 @@ docker compose up -d
 ```
 
 Check `<data>/self-stack-apply.log` and `<data>/self-stack-result.json` for what happened. The previous files of the last attempt are in `<data>/self-stack-prev/` until an apply succeeds. Common causes and fixes are in [Troubleshooting](troubleshooting.md).
+
+## Own builds (fork or own registry)
+
+Moorage updates install only the signed official release. For an image from another registry the image check still sees a newer digest; the self stack then shows **Pull + Apply & restart** instead of the link to Moorage updates. It asks for confirmation (old and new digest), pulls the image, then runs the usual Apply & restart with the saved files, so the helper and its rollback apply. Moorage cannot verify such an image: you trust your registry. Nothing happens automatically, and a host with `MOORAGE_SELF_UPDATE=false` refuses the pull.

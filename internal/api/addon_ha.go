@@ -30,7 +30,8 @@ func (s *Server) newHomeAssistantPublisher() *hamqtt.Publisher {
 				_ = s.store.SetSetting(ctx, store.SettingHomeAssistantLast, string(b))
 			}
 		},
-		Log: s.log,
+		Log:     s.log,
+		Command: s.haCommand,
 	}
 	if s.store != nil {
 		if raw, _ := s.store.GetSetting(context.Background(), store.SettingHomeAssistantLast); raw != "" {
@@ -175,9 +176,12 @@ func (s *Server) collectHASnapshot(ctx context.Context) (hamqtt.Snapshot, error)
 							HostName:        ent.Name,
 							Name:            sm.Name,
 							State:           state,
+							Status:          sm.Status,
 							UpdateAvailable: updatesByStack[ent.ID+"\x00"+sm.Name],
 							CPUPercent:      cpu,
 							RAMMB:           float64(ramBytes) / (1024 * 1024),
+							Self:            sm.Self,
+							ReadOnly:        ent.ReadOnly,
 						})
 					}
 				}
@@ -190,9 +194,9 @@ func (s *Server) collectHASnapshot(ctx context.Context) (hamqtt.Snapshot, error)
 	checks, err := s.store.Checks(ctx)
 	if err == nil {
 		for _, c := range checks {
-			up := false
+			status := monitor.StatusUnknown
 			if s.mon != nil {
-				up = s.mon.State(c.ID).Status == monitor.StatusUp
+				status = s.mon.State(c.ID).Status
 			}
 			snap.Checks = append(snap.Checks, hamqtt.CheckSnap{
 				ID:       c.ID,
@@ -200,7 +204,8 @@ func (s *Server) collectHASnapshot(ctx context.Context) (hamqtt.Snapshot, error)
 				HostID:   c.HostID,
 				HostName: hostNames[c.HostID],
 				Stack:    c.Stack,
-				Up:       up,
+				Up:       status == monitor.StatusUp,
+				Status:   status,
 			})
 		}
 	}
@@ -221,14 +226,17 @@ func stackRunState(sm engine.StackSummary) string {
 }
 
 type homeAssistantDTO struct {
-	Enabled     bool         `json:"enabled"`
-	Running     bool         `json:"running"`
-	BrokerURL   string       `json:"brokerUrl"`
-	Username    string       `json:"username"`
-	PasswordSet bool         `json:"passwordSet"`
-	Prefix      string       `json:"prefix"`
-	Broker      string       `json:"broker,omitempty"`
-	Last        *hamqtt.Last `json:"last,omitempty"`
+	Enabled     bool   `json:"enabled"`
+	Running     bool   `json:"running"`
+	BrokerURL   string `json:"brokerUrl"`
+	Username    string `json:"username"`
+	PasswordSet bool   `json:"passwordSet"`
+	Prefix      string `json:"prefix"`
+	// Command buttons (opt-in). The secret topic segment is never sent.
+	Commands      bool         `json:"commands"`
+	CommandStacks []string     `json:"commandStacks"`
+	Broker        string       `json:"broker,omitempty"`
+	Last          *hamqtt.Last `json:"last,omitempty"`
 }
 
 func (s *Server) getHomeAssistant(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +254,9 @@ func (s *Server) getHomeAssistant(w http.ResponseWriter, r *http.Request) {
 		PasswordSet: c.Password != "",
 		Prefix:      c.Prefix,
 		Broker:      c.Describe(),
+
+		Commands:      c.Commands,
+		CommandStacks: append([]string{}, c.CommandStacks...),
 	}
 	if dto.Prefix == "" {
 		dto.Prefix = hamqtt.DefaultPrefix
@@ -269,6 +280,7 @@ func (s *Server) homeAssistantInput(w http.ResponseWriter, r *http.Request) (ham
 		return in, false
 	}
 	in.Merge(saved)
+	in.CommandSecret = saved.CommandSecret // the secret is never taken from the client
 	if err := in.Normalize(); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return in, false
@@ -279,6 +291,10 @@ func (s *Server) homeAssistantInput(w http.ResponseWriter, r *http.Request) (ham
 func (s *Server) putHomeAssistant(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.homeAssistantInput(w, r)
 	if !ok {
+		return
+	}
+	if err := c.EnsureSecret(); err != nil {
+		s.engErr(w, err)
 		return
 	}
 	b, err := json.Marshal(c)

@@ -182,6 +182,22 @@ func TestRecipeFixAndFreePort(t *testing.T) {
 	if err != nil || !strings.Contains(r.Compose, `- "@generate(port, 8080):80"`) {
 		t.Fatalf("free port fix: %v\n%s", err, r.Compose)
 	}
+	// Idempotent: clicking the quick fix again while a debounced lint is still on screen must not error.
+	againFix, err := Apply(r.Compose, "", *taken.Fix)
+	if err != nil || againFix.Changed {
+		t.Fatalf("repeat free port fix: changed=%v err=%v", againFix.Changed, err)
+	}
+	// Re-linting after use-free-port must not report port-taken or schema errors; generate-pending stays.
+	afterCodes := map[string]int{}
+	for _, is := range Lint(context.Background(), r.Compose, "", Options{Name: "t", Running: []PortUse{{Port: 8080, Proto: "tcp", Owner: "jellyfin"}}}) {
+		afterCodes[is.Code]++
+		if is.Code == "port-taken" || is.Code == "port-reserved" || is.Code == "duplicate-port" || is.Code == "schema" {
+			t.Errorf("unexpected issue after use-free-port: %+v", is)
+		}
+	}
+	if afterCodes["generate-pending"] == 0 {
+		t.Errorf("expected generate-pending after use-free-port, got %v", afterCodes)
+	}
 	m, err := Materialize(r.Compose, "", GenOptions{FreePort: freePorts(8080)})
 	if err != nil {
 		t.Fatal(err)
@@ -239,5 +255,50 @@ func TestNetworkModePorts(t *testing.T) {
 	r, err := Apply(compose, "", *codes["ports-ignored"].Fix)
 	if err != nil || strings.Contains(r.Compose, "8080:5080") || !strings.Contains(r.Compose, "    restart: always") {
 		t.Fatalf("%v\n%s", err, r.Compose)
+	}
+}
+
+func TestLintGeneratedPortEdgeCases(t *testing.T) {
+	// Two services both using @generate(port, 8080) must not collide on duplicate-port;
+	// a DB target port still warns db-port-public; a literal 8080 alongside a generated 8080 still triggers port-taken.
+	compose := `services:
+  web:
+    image: nginx:1.27
+    ports:
+      - "@generate(port, 8080):80"
+  db:
+    image: postgres:17
+    ports:
+      - "@generate(port, 5432):5432"
+      - "@generate(port, 8080):8080"
+      - "8080:81"
+`
+	issues := Lint(context.Background(), compose, "", Options{
+		Name:    "t",
+		Running: []PortUse{{Port: 8080, Proto: "tcp", Owner: "other"}, {Port: 5432, Proto: "tcp", Owner: "pg"}},
+	})
+	var takenSvc []string
+	got := map[string]bool{}
+	for _, is := range issues {
+		got[is.Code+"/"+is.Service] = true
+		if is.Code == "port-taken" {
+			takenSvc = append(takenSvc, is.Service)
+		}
+		if is.Code == "duplicate-port" {
+			t.Errorf("unexpected duplicate-port: %+v", is)
+		}
+	}
+	if !got["db-port-public/db"] {
+		t.Errorf("expected db-port-public on db, got %v", got)
+	}
+	if len(takenSvc) != 1 || takenSvc[0] != "db" {
+		t.Errorf("expected exactly 1 port-taken for literal 8080:81 on db, got %v", takenSvc)
+	}
+
+	if got := DraftCompose("ports:\n  - \"@generate(port, 8090):8090\"\n  - \"@generate(port):80/udp\"\n"); !strings.Contains(got, "8090:8090") || !strings.Contains(got, "49152:80/udp") {
+		t.Errorf("DraftCompose: %s", got)
+	}
+	if got := StripGeneratedPorts("ports:\n  - \"@generate(port, 8090):8090\"\n  - \"8091:8091\"\n"); !strings.Contains(got, "\"8090\"") || !strings.Contains(got, "\"8091:8091\"") {
+		t.Errorf("StripGeneratedPorts: %s", got)
 	}
 }

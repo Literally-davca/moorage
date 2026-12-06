@@ -518,6 +518,38 @@
       ? 'Moorage did not come back within 3 minutes. Check the host; a failed change is rolled back automatically.'
       : 'Moorage kept running: nothing needed a restart.';
   }
+  // Own builds (fork, own registry): no signed release to verify, so Moorage updates cannot
+  // install them. Pull the newer image, then Apply & restart the saved files; the helper
+  // rolls back if Moorage does not come back. Admins can already edit the image by hand.
+  let pullApplyPending = $state(false);
+  function pullApplySelf(svc: ImageCheckRow) {
+    const short = (d?: string) => (d ? d.replace(/^sha256:/, '').slice(0, 12) : 'unknown');
+    confirmAction = {
+      title: 'Pull and restart Moorage?',
+      confirmLabel: 'Pull + Apply & restart',
+      body: `${svc.ref}: ${short(svc.localDigest)} → ${short(svc.remoteDigest)}. This image is not an official signed Moorage release, so Moorage cannot verify it. Moorage restarts from a helper; if it does not come back within 2 minutes, the previous configuration is put back.`,
+      fn: async () => {
+        pullApplyPending = true;
+        await run('pull');
+        if (actionError) pullApplyPending = false;
+      },
+    };
+    confirmActionOpen = true;
+  }
+  async function afterSelfPull(ok: boolean) {
+    pullApplyPending = false;
+    if (!ok) {
+      imgMsg = { ok: false, text: 'The pull failed, so Moorage was not restarted. See the operation log.' };
+      return;
+    }
+    try {
+      await api.selfApply(name, savedCompose, savedEnv);
+      if (ownHub) void waitForMoorage();
+      else selfMsg = 'Applying: the agent restarts and reconnects within a minute. A change that breaks it is rolled back.';
+    } catch (e) {
+      actionError = (e as Error).message;
+    }
+  }
   async function selfRestart() {
     await run('restart');
     if (!actionError && ownHub) void waitForMoorage();
@@ -560,7 +592,7 @@
       envConflicts = null;
       const saved = await api.save(name, draftCompose, draftEnv);
       generatedNote = saved?.generatedNote ?? '';
-      if (saved?.generatedNote) {
+      if (saved && typeof saved.compose === 'string') {
         draftCompose = saved.compose;
         draftEnv = saved.env;
       }
@@ -948,7 +980,7 @@
 
     {#if op}
       {#key op.id}
-        <OpPanel {op} onDone={() => { load(); loadImages(); setTimeout(loadImages, 2500); onChanged(); loadStats(); historyRefresh++; }} onClose={() => (op = null)} />
+        <OpPanel {op} onDone={(ok) => { load(); loadImages(); setTimeout(loadImages, 2500); onChanged(); loadStats(); historyRefresh++; if (pullApplyPending) void afterSelfPull(ok); }} onClose={() => (op = null)} />
       {/key}
     {/if}
 
@@ -996,6 +1028,7 @@
         onCheckImages={() => void checkImagesNow()}
         onUpdateImages={() => void updateImagesNow()}
         onUpdateMoorage={() => void updateMoorage()}
+        onPullApplySelf={(svc) => pullApplySelf(svc)}
         onChangeTag={(svc, tag) => void changeTagTo(svc, tag)}
         onRollbackUpdate={(upd) => void rollbackUpdate(upd)}
       />

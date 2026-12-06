@@ -86,11 +86,8 @@ func (s *Server) materializeStack(ctx context.Context, hostID string, h host.Hos
 
 // lintDeclared lists the literal host ports compose publishes (keywords excluded).
 func lintDeclared(ctx context.Context, name, compose, env string) []int {
-	if strings.Contains(compose, "@generate(") {
-		return nil // keywords in ports: the loader can't read the draft yet
-	}
 	var out []int
-	for _, d := range engine.DeclaredPorts(ctx, name, compose, env) {
+	for _, d := range engine.DeclaredPorts(ctx, name, lint.StripGeneratedPorts(compose), env) {
 		out = append(out, d.Port)
 	}
 	return out

@@ -1145,7 +1145,9 @@ export interface StackProblems {
 /** Stack snapshots (M18F). */
 export interface SnapshotPart {
   name: string;
-  kind: 'volume' | 'bind' | 'config';
+  kind: 'volume' | 'bind' | 'config' | 'image' | 'dump';
+  /** database engine of a dump, and of the data part it replaced */
+  engine?: string;
   source: string;
   target?: string;
   service?: string;
@@ -1176,12 +1178,16 @@ export interface SnapshotSource {
   users?: string[];
   external: boolean;
   size: number;
+  /** a database engine: its dump replaces this source, nothing is copied */
+  dump?: string;
 }
 export interface SnapshotPlan {
   sources: SnapshotSource[];
   estimate: number;
   freeBytes: number;
   freePct: number;
+  images: { id: string; refs: string[]; services: string[]; size: number }[];
+  imagesSize: number;
 }
 export interface SnapshotSettings {
   beforeUpdates: boolean;
@@ -1357,6 +1363,10 @@ export interface HomeAssistantInput {
   username: string;
   password: string;
   prefix: string;
+  commands?: boolean;
+  commandStacks?: string[];
+  /** ask for a new secret topic segment (buttons are published again) */
+  newSecret?: boolean;
 }
 export interface HomeAssistantConfig {
   enabled: boolean;
@@ -1365,8 +1375,21 @@ export interface HomeAssistantConfig {
   username: string;
   passwordSet: boolean;
   prefix: string;
+  commands?: boolean;
+  commandStacks?: string[];
   broker?: string;
   last?: HomeAssistantLast;
+}
+export interface SshKeyInfo {
+  exists: boolean;
+  publicKey?: string;
+  fingerprint?: string;
+}
+export interface SshInstallStatus {
+  done: boolean;
+  ok: boolean;
+  error: string;
+  output: string;
 }
 export interface IntegrationSummary {
   generatedAt: string;
@@ -2152,7 +2175,7 @@ export const api = {
   snapshots: (name: string) => request<{ snapshots: SnapshotManifest[]; settings: SnapshotSettings }>('GET', `${H()}/stacks/${enc(name)}/snapshots`),
   snapshotPlan: (name: string, service = '') =>
     request<SnapshotPlan>('GET', `${H()}/stacks/${enc(name)}/snapshots/plan?service=${enc(service)}`),
-  createSnapshot: (name: string, req: { mode: string; service?: string; extraBinds?: string[]; note?: string }) =>
+  createSnapshot: (name: string, req: { mode: string; service?: string; extraBinds?: string[]; note?: string; includeImages?: boolean }) =>
     request<Op>('POST', `${H()}/stacks/${enc(name)}/snapshots`, req),
   saveSnapshotSettings: (name: string, s: SnapshotSettings) =>
     request<SnapshotSettings>('PUT', `${H()}/stacks/${enc(name)}/snapshots/settings`, s),
@@ -2532,6 +2555,12 @@ export const api = {
   saveStatusSnapshot: (c: StatusSnapshotInput) => request<StatusSnapshot>('PUT', '/api/addons/status-snapshot/config', c),
   testStatusSnapshot: (c: StatusSnapshotInput) => request<{ ok: boolean; target: string }>('POST', '/api/addons/status-snapshot/test', c),
   publishStatusSnapshot: () => request<StatusSnapshotLast>('POST', '/api/addons/status-snapshot/publish'),
+  sshKey: () => request<SshKeyInfo>('GET', '/api/agents/ssh-key'),
+  createSshKey: (regenerate = false) => request<SshKeyInfo>('POST', '/api/agents/ssh-key', { regenerate }),
+  deleteSshKey: () => request<void>('DELETE', '/api/agents/ssh-key'),
+  sshInstall: (req: { host: string; port: number; user: string; hostKey: string }) =>
+    request<{ id: string }>('POST', '/api/agents/ssh-install', req),
+  sshInstallStatus: (id: string) => request<SshInstallStatus>('GET', `/api/agents/ssh-install/${encodeURIComponent(id)}`),
   homeAssistant: () => request<HomeAssistantConfig>('GET', '/api/addons/home-assistant'),
   saveHomeAssistant: (c: HomeAssistantInput) => request<HomeAssistantConfig>('PUT', '/api/addons/home-assistant', c),
   testHomeAssistant: (c: HomeAssistantInput) => request<{ ok: boolean; broker: string }>('POST', '/api/addons/home-assistant/test', c),

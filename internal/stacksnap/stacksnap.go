@@ -43,6 +43,8 @@ const (
 	PartVolume = "volume" // named or anonymous volume
 	PartBind   = "bind"   // bind mount
 	PartConfig = "config" // compose.yaml + .env
+	PartImage  = "image"  // docker save of the stack's images (optional)
+	PartDump   = "dump"   // SQL dump of a database service (replaces its data volume)
 )
 
 // Part is one directory in the snapshot.
@@ -55,6 +57,7 @@ type Part struct {
 	Users   []string `json:"users,omitempty"`   // other services sharing it
 	Size    int64    `json:"size"`              // bytes before compression
 	SHA256  string   `json:"sha256,omitempty"`  // of the part's tar stream
+	Engine  string   `json:"engine,omitempty"`  // database engine: set on a dump and on the data part it replaced
 }
 
 // Manifest describes a snapshot.

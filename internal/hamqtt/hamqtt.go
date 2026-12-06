@@ -1,6 +1,7 @@
 // Package hamqtt publishes Moorage host, stack and check state to Home Assistant via MQTT
-// discovery (M23 item 16). Publishing runs on the hub only (read-only V1, no command topics)
-// and reconnects with exponential backoff when the broker is temporarily unreachable.
+// discovery (M23 item 16). Publishing runs on the hub only and reconnects with exponential
+// backoff when the broker is temporarily unreachable. Command buttons (Restart, Update
+// images) exist only when an admin turns them on and lists the stacks (commands.go).
 package hamqtt
 
 import (
@@ -34,6 +35,14 @@ type Config struct {
 	Username  string `json:"username,omitempty"`
 	Password  string `json:"password,omitempty"`
 	Prefix    string `json:"prefix"`
+
+	// Commands turns on the Restart / Update images buttons for CommandStacks ("hostID/stack").
+	// CommandSecret is a random segment of the command topics; it is never sent to the UI and
+	// NewSecret (input only) asks for a fresh one.
+	Commands      bool     `json:"commands,omitempty"`
+	CommandStacks []string `json:"commandStacks,omitempty"`
+	CommandSecret string   `json:"commandSecret,omitempty"`
+	NewSecret     bool     `json:"newSecret,omitempty"`
 }
 
 // Merge preserves the existing password when the form submits an empty password for the same broker.
@@ -67,6 +76,9 @@ func (c *Config) Normalize() error {
 	}
 	if strings.ContainsAny(c.Prefix, "/#+$ \t\r\n") || len(c.Prefix) > 64 {
 		return errors.New("discovery prefix must be a single path segment without MQTT wildcards (for example homeassistant)")
+	}
+	if err := c.normalizeCommands(); err != nil {
+		return err
 	}
 	if c.BrokerURL == "" {
 		return nil
@@ -132,9 +144,12 @@ type StackSnap struct {
 	HostName        string
 	Name            string
 	State           string // running | partial | stopped
+	Status          string // engine status: up | degraded | down | stopped | inactive
 	UpdateAvailable bool
 	CPUPercent      float64
 	RAMMB           float64
+	Self            bool // Moorage's own stack: never gets command buttons
+	ReadOnly        bool // read-only host: never gets command buttons
 }
 
 // CheckSnap is the current state of one monitor check.
@@ -145,6 +160,7 @@ type CheckSnap struct {
 	HostName string
 	Stack    string
 	Up       bool
+	Status   string // monitor status; Up is true only for "up"
 }
 
 // Snapshot is the state published on one tick.
@@ -183,6 +199,11 @@ type Publisher struct {
 	lastStates       map[string]string // stateTopic -> payload
 	pendingClears    []string          // explicit discovery topics to wipe
 	currentPrefix    string
+
+	// Command runs a pressed button (action "restart" or "update"); nil = commands off.
+	Command      func(ctx context.Context, hostID, stack, action string) error
+	lastCommand  map[string]time.Time // stack key -> last accepted press
+	buttonClears map[string]bool      // button topics already wiped on this connection
 }
 
 // Kick triggers an immediate publish cycle.
@@ -364,7 +385,7 @@ func (p *Publisher) publishCycle(ctx context.Context, forceState bool) error {
 	if fresh {
 		forceState = true
 	}
-	nEntities, err := p.syncSnapshot(cl, cfg.Prefix, snap, fresh || forceState)
+	nEntities, err := p.syncSnapshot(cl, cfg, snap, fresh || forceState)
 	if err != nil {
 		p.disconnect(false)
 		p.recordLast(Last{At: time.Now(), Status: "error", Error: err.Error(), Broker: cfg.Describe()})
@@ -390,7 +411,7 @@ func (p *Publisher) recordLast(l Last) {
 }
 
 func (p *Publisher) ensureConnected(cfg Config) (mqtt.Client, bool, error) {
-	sig := cfg.BrokerURL + "\x00" + cfg.Username + "\x00" + cfg.Password + "\x00" + cfg.Prefix
+	sig := cfg.BrokerURL + "\x00" + cfg.Username + "\x00" + cfg.Password + "\x00" + cfg.Prefix + "\x00" + cfg.commandSig()
 	p.mu.Lock()
 	if p.client != nil && p.connSig == sig && p.client.IsConnectionOpen() {
 		cl := p.client
@@ -422,8 +443,13 @@ func (p *Publisher) ensureConnected(cfg Config) (mqtt.Client, bool, error) {
 	p.connSig = sig
 	p.publishedConfigs = map[string]string{}
 	p.lastStates = map[string]string{}
+	p.buttonClears = map[string]bool{}
 	p.currentPrefix = cfg.Prefix
 	p.mu.Unlock()
+	if err := p.subscribeCommands(cl, cfg); err != nil {
+		p.disconnect(false)
+		return nil, false, err
+	}
 	return cl, true, nil
 }
 
@@ -527,7 +553,9 @@ type entitySpec struct {
 	discJSON  string
 }
 
-func (p *Publisher) syncSnapshot(cl mqtt.Client, prefix string, snap Snapshot, forceState bool) (int, error) {
+func (p *Publisher) syncSnapshot(cl mqtt.Client, cfg Config, snap Snapshot, forceState bool) (int, error) {
+	prefix := cfg.Prefix
+	targets := cfg.commandTargets()
 	desiredDisc := make(map[string]string)
 	desiredState := make(map[string]string)
 
@@ -663,6 +691,7 @@ func (p *Publisher) syncSnapshot(cl mqtt.Client, prefix string, snap Snapshot, f
 			"availability_topic": avail,
 			"device":             dev,
 		})
+		p.addCommandButtons(desiredDisc, cfg, targets, st, dev, avail)
 		addDisc(desiredDisc, discoveryTopic(prefix, "binary_sensor", stackObjID(hid, sid, "update")), map[string]any{
 			"name":               st.Name + " Update Available",
 			"unique_id":          stackObjID(hid, sid, "update"),
@@ -751,6 +780,8 @@ func (p *Publisher) syncSnapshot(cl mqtt.Client, prefix string, snap Snapshot, f
 	clears := p.pendingClears
 	p.pendingClears = nil
 	p.mu.Unlock()
+
+	clears = append(clears, p.staleButtonTopics(prefix, targets, snap)...)
 
 	// Clear any removed discovery topics (either disappeared from snapshot or explicitly deleted).
 	clearSet := map[string]struct{}{}
@@ -864,6 +895,8 @@ func StackDiscoveryTopics(prefix, hostID, stack string) []string {
 		discoveryTopic(prefix, "binary_sensor", stackObjID(hid, sid, "update")),
 		discoveryTopic(prefix, "sensor", stackObjID(hid, sid, "cpu")),
 		discoveryTopic(prefix, "sensor", stackObjID(hid, sid, "ram")),
+		discoveryTopic(prefix, "button", stackObjID(hid, sid, "restart")),
+		discoveryTopic(prefix, "button", stackObjID(hid, sid, "update_images")),
 	}
 }
 

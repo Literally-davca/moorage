@@ -12,6 +12,13 @@ Returns live host, stack, check, image update and host-metric summaries (never C
 - Only its SHA-256 digest is persisted.
 - Pass it via `Authorization: Bearer <token>`.
 - Widget tokens can read **only** `GET /api/integrations/summary` and are rejected on all other API endpoints.
+- An API token with the `admin` role (any scope) or an admin session can read it too. Viewers cannot.
+
+### Status Fields
+
+- `stacks[].state` is `running`, `partial` or `stopped`; `stacks[].status` is the precise `up`, `degraded` (partly running or unhealthy), `down` (exited with an error), `stopped` or `inactive`.
+- `checks[].status` is `up` or `down`, where `down` means "not up"; `checks[].monitorStatus` tells a real failure (`down`) from `pending`, `paused`, `silenced`, `maintenance` and `unknown`.
+- `stacks[].self` marks Moorage's own stack and `stacks[].readOnly` a stack on a read-only host.
 
 ## Supported Integrations
 
