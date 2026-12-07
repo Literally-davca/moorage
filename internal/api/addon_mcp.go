@@ -503,7 +503,7 @@ func mcpToolSchemas() []map[string]any {
 			"inputSchema": map[string]any{
 				"type":       "object",
 				"properties": props,
-				"required":   req,
+				"required":   append([]string{}, req...), // null makes strict clients drop every tool
 			},
 		}
 	}

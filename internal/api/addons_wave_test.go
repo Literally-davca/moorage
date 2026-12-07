@@ -108,6 +108,13 @@ func TestRegistryWebhookHMACAndParsing(t *testing.T) {
 	}
 }
 
+func TestMCPToolSchemasHaveArrays(t *testing.T) {
+	b, err := json.Marshal(append(mcpToolSchemas(), mcpM19ToolSchemas()...))
+	if err != nil || strings.Contains(string(b), `"required":null`) {
+		t.Fatalf("MCP clients need \"required\" to be an array: %v %s", err, b)
+	}
+}
+
 func TestMCPServerSafetyAndDrafts(t *testing.T) {
 	ctx := context.Background()
 	db, err := store.Open(t.TempDir())

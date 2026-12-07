@@ -20,7 +20,7 @@ import (
 
 func mcpM19ToolSchemas() []map[string]any {
 	t := func(name, desc string, props map[string]any, req ...string) map[string]any {
-		return map[string]any{"name": name, "description": desc, "inputSchema": map[string]any{"type": "object", "properties": props, "required": req}}
+		return map[string]any{"name": name, "description": desc, "inputSchema": map[string]any{"type": "object", "properties": props, "required": append([]string{}, req...)}}
 	}
 	hs := map[string]any{"hostId": map[string]string{"type": "string"}, "stack": map[string]string{"type": "string"}}
 	return []map[string]any{
