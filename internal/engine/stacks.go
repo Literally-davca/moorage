@@ -269,19 +269,19 @@ func friendlyComposeError(msg string) string {
 // SaveStack writes compose and .env after validation and records the result as
 // a version by author. create=true refuses to overwrite.
 func (e *Engine) SaveStack(ctx context.Context, name, compose, env, author string, create bool) error {
-	return e.saveStack(ctx, name, "", compose, env, author, create, "")
+	return e.saveStack(ctx, name, "", compose, env, author, create, "", false)
 }
 
 // CreateStackNoted creates a stack like SaveStack(create=true) and uses note as the
 // message of its first version (e.g. "Created from template postgres (bundled)").
 func (e *Engine) CreateStackNoted(ctx context.Context, name, compose, env, author, note string) error {
-	return e.saveStack(ctx, name, "", compose, env, author, true, CleanNote(note))
+	return e.saveStack(ctx, name, "", compose, env, author, true, CleanNote(note), false)
 }
 
 // SaveStackInDir creates or updates a stack inside a specific managed stacks folder
 // (empty targetDir picks the primary stacks folder).
 func (e *Engine) SaveStackInDir(ctx context.Context, name, targetDir, compose, env, author string, create bool, note string) error {
-	return e.saveStack(ctx, name, targetDir, compose, env, author, create, CleanNote(note))
+	return e.saveStack(ctx, name, targetDir, compose, env, author, create, CleanNote(note), false)
 }
 
 // CleanNote makes a version note safe for a commit message: one line, no control
@@ -307,7 +307,7 @@ func CleanNote(note string) string {
 	return strings.TrimSpace(b.String())
 }
 
-func (e *Engine) saveStack(ctx context.Context, name, targetDir, compose, env, author string, create bool, note string) error {
+func (e *Engine) saveStack(ctx context.Context, name, targetDir, compose, env, author string, create bool, note string, locked bool) error {
 	var dir string
 	var err error
 	if create {
@@ -360,10 +360,12 @@ func (e *Engine) saveStack(ctx context.Context, name, targetDir, compose, env, a
 	if err := e.ValidateSelfCompose(ctx, name, compose, env); err != nil {
 		return err
 	}
-	if !e.lock(name) {
-		return ErrBusy
+	if !locked { // a snapshot restore already holds the stack
+		if !e.lock(name) {
+			return ErrBusy
+		}
+		defer e.unlock(name)
 	}
-	defer e.unlock(name)
 
 	existing := composeFile(dir)
 	if create && existing != "" {

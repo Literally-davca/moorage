@@ -709,7 +709,7 @@ CMD ["node", "server.js"]
     justify-items: start;
     padding: 14px;
     border: 0;
-    border-radius: var(--r-lg);
+    border-radius: var(--r-card);
     background: var(--pier-raised);
     box-shadow: inset 0 0 0 1px var(--rope-strong);
     color: var(--foam);
@@ -957,8 +957,8 @@ CMD ["node", "server.js"]
     align-items: center;
     padding: 8px 12px;
     border-radius: var(--r-md);
-    background: var(--moor-wash);
-    color: var(--moor-text);
+    background: var(--afloat-wash);
+    color: var(--afloat-text);
     font-size: 13px;
   }
 </style>

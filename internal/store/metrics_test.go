@@ -61,6 +61,7 @@ func TestMetricsMigrationV37ToV38(t *testing.T) {
 	if _, err := db.Exec(`
 		CREATE TABLE schema_version (v INTEGER NOT NULL);
 		INSERT INTO schema_version (v) VALUES (37);
+		CREATE TABLE checks (id INTEGER PRIMARY KEY); -- altered by a later migration
 		CREATE TABLE metric_samples (
 			host_id TEXT NOT NULL,
 			stack TEXT NOT NULL DEFAULT '',
@@ -83,7 +84,8 @@ func TestMetricsMigrationV37ToV38(t *testing.T) {
 			mem_pct_max REAL NOT NULL DEFAULT 0,
 			disk_pct_max REAL NOT NULL DEFAULT 0,
 			PRIMARY KEY (host_id, stack, hour)
-		);`); err != nil {
+		);
+		CREATE TABLE stack_update_policies (host_id TEXT NOT NULL, stack TEXT NOT NULL);`); err != nil {
 		t.Fatal(err)
 	}
 

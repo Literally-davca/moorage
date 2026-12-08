@@ -51,6 +51,7 @@ func (s *Server) lintStackInfo(ctx context.Context, hostID string, h host.Host, 
 		isSelf = true
 		o.Self = s.selfLint(hostID, st) // M19B, M19D
 	}
+	o.PublicPorts = &lint.PublicPorts{VPN: s.vpnAddress(ctx, hostID), Hidden: s.hiddenPorts(ctx, hostID)}
 	issues := lint.Lint(ctx, compose, env, o)
 	if issues == nil {
 		issues = []lint.Issue{}

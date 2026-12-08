@@ -36,13 +36,14 @@ var auditActions = map[string]string{
 	"PUT /api/hosts/{host}/stacks/{name}/strategy":            "stack.strategy",
 	"POST /api/hosts/{host}/containers/{id}/actions/{action}": "container.{action}",
 	"POST /api/hosts/{host}/external/{name}/actions/{action}": "external.{action}",
-	"POST /api/convert":              auditSkip,
-	"POST /api/image-lookup":         auditSkip, // reads registries, changes nothing
-	"POST /api/terminal/ticket":      auditSkip, // the terminal it opens is audited (terminal.open)
-	"POST /api/checks/test":          auditSkip, // a one-off probe, nothing is stored
-	"POST /api/channels/preview":     auditSkip, // renders a sample message, sends nothing
-	"POST /api/status-pages/preview": auditSkip,
-	"POST /api/templates/render":     auditSkip, // fills variables, writes nothing; the create is audited
+	"POST /api/convert":                          auditSkip,
+	"POST /api/image-lookup":                     auditSkip, // reads registries, changes nothing
+	"POST /api/terminal/ticket":                  auditSkip, // the terminal it opens is audited (terminal.open)
+	"POST /api/checks/test":                      auditSkip, // a one-off probe, nothing is stored
+	"POST /api/channels/preview":                 auditSkip, // renders a sample message, sends nothing
+	"POST /api/status-pages/preview":             auditSkip,
+	"POST /api/hosts/{host}/template-sets/check": auditSkip, // writes nothing; each create is audited
+	"POST /api/templates/render":                 auditSkip, // fills variables, writes nothing; the create is audited
 
 	"POST /api/hosts/{host}/stacks":                               "stack.create",
 	"POST /api/hosts/{host}/stacks/zip":                           "stack.zip_upload",
@@ -50,6 +51,7 @@ var auditActions = map[string]string{
 	"POST /api/hosts/{host}/stacks/{name}/self-apply":             "stack.self_apply",
 	"PUT /api/hosts/{host}/stacks/{name}/links":                   "stack.link_set",
 	"POST /api/hosts/{host}/stacks/{name}/ports/fix":              "stack.port_fix",
+	"PUT /api/hosts/{host}/ports/hidden":                          "host.port_warning",
 	"PUT /api/hosts/{host}/stacks/{name}/files/content":           "stack.file_save",
 	"POST /api/hosts/{host}/tailscale/serve":                      "host.tailscale_serve",
 	"DELETE /api/hosts/{host}/tailscale/serve/{port}":             "host.tailscale_stop",
@@ -61,6 +63,10 @@ var auditActions = map[string]string{
 	"DELETE /api/hosts/{host}/stacks/{name}/git":                  "stack.git_detach",
 	"POST /api/hosts/{host}/stacks/{name}/git/{action}":           "stack.git_{action}",
 	"POST /api/hosts/{host}/stacks/{name}/move":                   "stack.move",
+	"PUT /api/history-backup":                                     "settings.history_backup",
+	"POST /api/history-backup/push":                               "history_backup.push",
+	"PUT /api/self-image-key":                                     "settings.self_image_key",
+	"POST /api/hosts/{host}/stacks/{name}/move/cleanup":           "stack.move_cleanup",
 	"PUT /api/hosts/{host}/tunnel":                                "tunnel.set",
 	"DELETE /api/hosts/{host}/tunnel":                             "tunnel.remove",
 	"POST /api/hosts/{host}/tunnel/public":                        "tunnel.public",
@@ -82,7 +88,18 @@ var auditActions = map[string]string{
 	"POST /api/checks":                                            "check.create",
 	"PUT /api/checks/{id}":                                        "check.save",
 	"DELETE /api/checks/{id}":                                     "check.delete",
+	"POST /api/checks/{id}/rotate-token":                          "check.rotate_token",
+	"POST /api/tls-cas":                                           "tls_ca.add",
+	"PUT /api/reports/sla/schedule":                               "report.schedule",
+	"POST /api/addons/home-assistant/approvals/{id}/approve":      "mqtt.command_approved",
+	"POST /api/addons/home-assistant/approvals/{id}/reject":       "mqtt.command_rejected",
+	"DELETE /api/tls-cas/{id}":                                    "tls_ca.delete",
 	"POST /api/checks/{id}/incidents/{incidentId}/rollback":       "incident.rollback_verify",
+	"POST /api/standby/code":                                      "standby.code",
+	"DELETE /api/standby":                                         "standby.remove",
+	"POST /api/plugins":                                           "plugin.upload",
+	"PUT /api/plugins/{name}":                                     "plugin.save",
+	"DELETE /api/plugins/{name}":                                  "plugin.delete",
 	"POST /api/channels":                                          "channel.create",
 	"POST /api/channels/test":                                     "channel.test",
 	"PUT /api/channels/{id}":                                      "channel.save",
@@ -115,6 +132,7 @@ var auditActions = map[string]string{
 	"PUT /api/templates/sources/{id}":                             "template_source.save",
 	"DELETE /api/templates/sources/{id}":                          "template_source.delete",
 	"POST /api/templates/sources/{id}/refresh":                    "template_source.refresh",
+	"PUT /api/hosts/{host}/addons/restic-snapshots":               "addon.restic_snapshots",
 	"POST /api/addons/install":                                    "addon.install",
 	"POST /api/addons/custom":                                     "addon.custom_create",
 	"PUT /api/addons/custom/{id}":                                 "addon.custom_save",

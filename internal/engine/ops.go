@@ -19,7 +19,7 @@ import (
 // "rolling" and "rolling-update" deploy service by service with an automatic rollback
 // (rolling.go); both pull first.
 // down-volumes (M21J) is Remove of a trial stack: down and its volumes too.
-var Actions = map[string]bool{"up": true, "down": true, "down-volumes": true, "stop": true, "restart": true, "pull": true, "update": true, "rolling": true, "rolling-update": true}
+var Actions = map[string]bool{"up": true, "up-prune": true, "down": true, "down-volumes": true, "stop": true, "restart": true, "pull": true, "update": true, "rolling": true, "rolling-update": true}
 
 // opTimeout bounds one compose operation (large image pulls on a Pi can be slow).
 const opTimeout = 30 * time.Minute
@@ -215,7 +215,7 @@ func (e *Engine) runCompose(ctx context.Context, op *Op, name, dir, file, action
 
 	// M21B: build: sections are built first (rollback "up-local" uses what's built already)
 	switch action {
-	case "up", "update", "rolling", "rolling-update":
+	case "up", "up-prune", "create", "update", "rolling", "rolling-update":
 		if bs := buildServices(project); len(bs) > 0 {
 			if e.isPodman(ctx) {
 				return podmanBuildUnsupportedErr(bs)
@@ -231,6 +231,8 @@ func (e *Engine) runCompose(ctx context.Context, op *Op, name, dir, file, action
 	switch action {
 	case "up":
 		return svc.Up(ctx, project, api.UpOptions{Start: api.StartOptions{Project: project}})
+	case "up-prune": // up that also removes the containers of services no longer in the file
+		return svc.Up(ctx, project, api.UpOptions{Create: api.CreateOptions{RemoveOrphans: true}, Start: api.StartOptions{Project: project}})
 	case "up-local": // rollback: use the images that are local now, never pull
 		for n, sc := range project.Services {
 			if sc.Build == nil {
@@ -239,6 +241,8 @@ func (e *Engine) runCompose(ctx context.Context, op *Op, name, dir, file, action
 			}
 		}
 		return svc.Up(ctx, project, api.UpOptions{Start: api.StartOptions{Project: project}})
+	case "create": // before a data restore: containers and volumes, nothing starts
+		return svc.Create(ctx, project, api.CreateOptions{Recreate: api.RecreateNever, RecreateDependencies: api.RecreateNever})
 	case "down":
 		return svc.Down(ctx, name, api.DownOptions{Project: project})
 	case "down-volumes":

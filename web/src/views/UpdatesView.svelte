@@ -198,7 +198,8 @@
       <h1 class="title">Image updates</h1>
       <p class="meta">
         Check compose services for rebuilt image digests and newer version tags. Auto-update applies same-tag digest
-        updates inside the apply window; version tag changes are notify-only.
+        updates inside the apply window; newer version tags are only reported unless a stack turns on
+        patch or minor updates under “Newer version tags” on its page.
       </p>
     </div>
     {#if isAdmin()}

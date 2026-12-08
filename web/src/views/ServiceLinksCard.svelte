@@ -20,6 +20,7 @@
     reason?: string;
     note?: string;
     ports?: string[];
+    reach?: string;
   };
   type Row = { stack: string; status: string; managed: boolean; self?: boolean; links: Link[] };
 
@@ -216,9 +217,10 @@
             </a>
             <div class="svc-urls">
               {#each r.links.filter((l) => l.url) as l (l.service + l.url)}
-                <a class="svc-url" href={l.url} target="_blank" rel="noopener noreferrer" title={`${l.service} · ${l.url} (${l.source === 'manual' ? 'set in Moorage' : l.source === 'tailscale' ? 'Tailscale Serve' : l.source})`}>
+                <a class="svc-url" href={l.url} target="_blank" rel="noopener noreferrer" title={`${l.service} · ${l.url} (${l.source === 'manual' ? 'set in Moorage' : l.source === 'tailscale' ? 'Tailscale Serve' : l.source})${l.reach ? ' · ' + l.reach : ''}`}>
                   <Icon name="external" /> <span>{shortUrl(l.url ?? '')}</span>
                 </a>
+                {#if l.reach?.startsWith('not')}<span class="meta">{l.reach}</span>{/if}
                 <QrLink url={l.url ?? ''} />
                 <AltUrls urls={l.alternatives} compact />
                 {#if isAdmin() && r.managed && !r.self}

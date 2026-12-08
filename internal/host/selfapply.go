@@ -3,6 +3,8 @@ package host
 import (
 	"context"
 	"net/http"
+
+	"moorage/internal/engine"
 )
 
 // SelfApplyInfo is implemented by hosts that report the helper's log of the last
@@ -11,6 +13,33 @@ import (
 type SelfApplyInfo interface {
 	AckSelfResult(ctx context.Context) error
 	SelfApplyLog(ctx context.Context) (string, error)
+}
+
+// VerifiedPuller is implemented by hosts that can pull the image of Moorage's own stack
+// only when its cosign signature matches. An older agent answers 404 (IsUnsupported).
+type VerifiedPuller interface {
+	PullVerified(ctx context.Context, stack, publicKey string) (engine.OpInfo, error)
+}
+
+type pullVerifiedReq struct {
+	PublicKey string `json:"publicKey"`
+}
+
+func (l Local) PullVerified(ctx context.Context, stack, publicKey string) (engine.OpInfo, error) {
+	if l.ReadOnly {
+		return engine.OpInfo{}, ErrHostReadOnly
+	}
+	op, err := l.E.PullVerified(ctx, stack, publicKey)
+	if err != nil {
+		return engine.OpInfo{}, err
+	}
+	return op.Info(), nil
+}
+
+func (rm *Remote) PullVerified(ctx context.Context, stack, publicKey string) (engine.OpInfo, error) {
+	var op engine.OpInfo
+	err := rm.call(ctx, http.MethodPost, p(stack)+"/pull-verified", pullVerifiedReq{publicKey}, &op)
+	return op, err
 }
 
 func (l Local) AckSelfResult(context.Context) error { return l.E.AckSelfResult() }

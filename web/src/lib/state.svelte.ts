@@ -12,6 +12,7 @@ export type SettingsTab =
   | 'users'
   | 'templates'
   | 'addons'
+  | 'addon'
   | 'integrations'
   | 'import'
   | 'proxy';
@@ -25,10 +26,10 @@ export type Route =
   | { page: 'templates' }
   | { page: 'template'; source: string; id: string }
   | { page: 'stack'; name: string; tab?: 'history'; at?: number }
-  | { page: 'settings'; tab: SettingsTab }
+  | { page: 'settings'; tab: SettingsTab; addon?: string }
   | { page: 'monitoring'; tab: MonitoringTab }
   | { page: 'check'; id: number }
-  | { page: 'checkForm'; id: number | null; host?: string; stack?: string }
+  | { page: 'checkForm'; id: number | null; host?: string; stack?: string; kind?: 'tls' | 'domain'; target?: string }
   | { page: 'statusPageForm'; id: number | null }
   | { page: 'updates' }
   | { page: 'account' }
@@ -54,6 +55,8 @@ function parse(hash: string): { route: Route; host?: string } {
   if (path === 'settings/users' || path === 'users') return { route: { page: 'settings', tab: 'users' } };
   if (path === 'settings/templates' || path === 'template-sources') return { route: { page: 'settings', tab: 'templates' } };
   if (path === 'settings/addons') return { route: { page: 'settings', tab: 'addons' } };
+  const am = /^settings\/addon\/([^/]+)$/.exec(path);
+  if (am) return { route: { page: 'settings', tab: 'addon', addon: decodeURIComponent(am[1]) } };
   if (path === 'settings/integrations') return { route: { page: 'settings', tab: 'integrations' } };
   if (path === 'settings/import' || path === 'import') return { route: { page: 'settings', tab: 'import' } };
   if (path === 'settings/proxy') return { route: { page: 'settings', tab: 'proxy' } };
@@ -71,7 +74,9 @@ function parse(hash: string): { route: Route; host?: string } {
   const sm = /^status-pages\/(\d+)(\/edit)?$/.exec(path);
   if (sm) return { route: { page: 'statusPageForm', id: Number(sm[1]) } };
   if (path === 'checks/new') {
-    return { route: { page: 'checkForm', id: null, host: q.get('host') ?? undefined, stack: q.get('stack') ?? undefined } };
+    const k = q.get('kind');
+    const kind = k === 'tls' || k === 'domain' ? k : undefined;
+    return { route: { page: 'checkForm', id: null, host: q.get('host') ?? undefined, stack: q.get('stack') ?? undefined, kind, target: q.get('target') ?? undefined } };
   }
   const cm = /^checks\/(\d+)(\/edit)?$/.exec(path);
   if (cm) return { route: cm[2] ? { page: 'checkForm', id: Number(cm[1]) } : { page: 'check', id: Number(cm[1]) } };

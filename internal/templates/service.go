@@ -70,6 +70,7 @@ type SourceInfo struct {
 // Catalog is every template of every source.
 type Catalog struct {
 	Templates []Entry      `json:"templates"`
+	Sets      []SetEntry   `json:"sets"`
 	Sources   []SourceInfo `json:"sources"`
 	LocalDir  string       `json:"localDir,omitempty"`
 }
@@ -211,6 +212,9 @@ func (s *Service) RefreshNow(ctx context.Context, id int64) error {
 	if err := s.st.TemplateFetchOK(context.WithoutCancel(ctx), id, src.URL, now, idx.Name, cached); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return fmt.Errorf("store index: %w", err)
 	}
+	if err := s.saveSets(context.WithoutCancel(ctx), id, idx.Sets); err != nil {
+		return fmt.Errorf("store template sets: %w", err)
+	}
 	return nil
 }
 
@@ -232,7 +236,7 @@ func urlHost(raw string) string {
 
 // List returns every template of every source. Broken templates are listed with their error.
 func (s *Service) List(ctx context.Context) (Catalog, error) {
-	c := Catalog{Templates: []Entry{}, Sources: []SourceInfo{}, LocalDir: s.dir}
+	c := Catalog{Templates: []Entry{}, Sets: []SetEntry{}, Sources: []SourceInfo{}, LocalDir: s.dir}
 	c.add(SourceInfo{Key: SourceBundled, Kind: "bundled", Label: "Bundled"}, s.bundled, nil)
 	if s.dir != "" {
 		items, err := loadFolders(os.DirFS(s.dir), false)
@@ -265,6 +269,9 @@ func (s *Service) List(ctx context.Context) (Catalog, error) {
 			info.Error = "Not fetched yet."
 		}
 		c.add(info, bySource[src.ID], nil)
+		for _, set := range s.sets(ctx, src.ID) {
+			c.Sets = append(c.Sets, SetEntry{Source: info.Key, SourceLabel: info.Label, Set: set})
+		}
 	}
 	return c, nil
 }
@@ -462,7 +469,10 @@ func (s *Service) DeleteSource(ctx context.Context, id int64) error {
 	if errors.Is(err, store.ErrNotFound) {
 		return ErrNotFound
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return s.saveSets(ctx, id, nil)
 }
 
 // RefreshSource checks the index exists and fetches it in the background.

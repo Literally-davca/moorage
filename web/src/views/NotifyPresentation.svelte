@@ -109,7 +109,8 @@
     {#if view}
       <div class="preview {statusClass(view.status)}" aria-live="polite">
         <div class="sender">
-          <img src={view.iconUrl} alt="" width="20" height="20" loading="lazy" referrerpolicy="no-referrer" />
+          <!-- through Moorage: the CSP allows only its own images -->
+          <img src={`/api/notifications/logo?role=${view.senderRole || 'hub'}`} alt="" width="20" height="20" loading="lazy" />
           <span>{view.sender}</span>
         </div>
         <div class="ptitle">{view.title}</div>

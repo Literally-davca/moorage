@@ -42,6 +42,14 @@ type Hub struct {
 	// MaintenanceUntil returns the end of a running planned maintenance window that covers
 	// everything (zero if none). It extends the watchdog pause pushed to the agents.
 	MaintenanceUntil func(now time.Time) time.Time
+
+	// Standby hub (standby.go).
+	Version   string
+	Epoch     int // promotions this hub's data went through
+	OnFenced  func(epoch int)
+	Snapshot  func(ctx context.Context, w io.Writer, password string) error
+	standbyMu sync.Mutex
+	fenceOnce sync.Once
 }
 
 // SetPublicURL updates the hub public URL live and pushes updated watchdog links to agents.
@@ -116,6 +124,9 @@ func (h *Hub) handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /enroll", h.enroll)
 	mux.HandleFunc("GET /connect", h.connect)
+	mux.HandleFunc("POST /standby/enroll", h.standbyEnroll)
+	mux.HandleFunc("GET /standby/copy", h.standbyCopy)
+	mux.HandleFunc("POST /standby/fence", h.fence)
 	return mux
 }
 
@@ -190,6 +201,24 @@ func (h *Hub) connect(w http.ResponseWriter, r *http.Request) {
 		h.Log.Warn("connection from removed agent refused", "agent", id, "remote", r.RemoteAddr)
 		http.Error(w, "this agent was removed from the hub; pair it again", http.StatusForbidden)
 		return
+	}
+	if n := VerifyEpoch(h.CA.Cert, r.Header.Get(headerEpoch)); n > h.Epoch {
+		http.Error(w, "this hub was replaced", http.StatusServiceUnavailable)
+		h.fenced(n)
+		return
+	}
+	solo := "yes"
+	if r.Header.Get(headerHubs) > "1" {
+		solo = "no"
+	}
+	h.St.SetSetting(r.Context(), SettingOneAddress+id, solo) //nolint:errcheck
+	if h.Epoch > 0 {
+		token, err := h.CA.SignEpoch(h.Epoch)
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set(headerEpoch, token)
 	}
 	// The agent proved it holds its certificate: its join token can't be used again.
 	if err := h.St.ConfirmAgentPaired(r.Context(), id); err != nil {

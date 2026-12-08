@@ -36,16 +36,14 @@ Moorage publishes MQTT discovery payloads (`retain: true`) under `<prefix>/<comp
 - Moorage configures MQTT Last Will & Testament on `<prefix>/moorage/status` (`offline` on disconnect, `online` while connected).
 - When a stack, host or check is deleted in Moorage, empty retained discovery payloads (`""`, `retain: true`) are published automatically so stale entities disappear from Home Assistant.
 
-## Read-only V1
-
-Entities are read-only in V1 (no MQTT command buttons to restart/update stacks) so broker credentials never become remote code execution across Moorage hosts.
-
 ## Command buttons (optional)
 
-Off by default. In **Settings > Add-ons > Home Assistant**, tick *Allow Restart and Update images buttons* and the stacks that should get them. Those stacks then show two `button` entities in Home Assistant: **Restart** and **Update images**.
+Off by default: without them every entity is read-only, so broker credentials never become control over your hosts. In **Settings > Add-ons > Home Assistant**, tick *Allow Home Assistant to control the stacks ticked below* and the stacks.
 
-- Only those two actions exist (no Stop, no delete, no compose edits). Moorage's own stack and read-only hosts never get buttons.
-- A press publishes `PRESS` on `<prefix>/moorage/cmd/<secret>/<host>_<stack>/<action>`. Retained messages are ignored, a stack accepts one press per 10 seconds, and a busy stack refuses. The outcome is published on `<prefix>/moorage/stack/<host>_<stack>/last_command`.
-- Every press is written to the audit log as `mqtt.stack_restart` or `mqtt.stack_update`.
+- Default actions are **Restart** and **Update images**. **Start** and **Stop** are opt-in, either as two buttons or as one **Power** switch that mirrors whether the stack runs. Start does what Start in the web UI does (`compose up`), so it also applies saved but not yet deployed changes. There is no delete and no compose editing. Moorage's own stack and read-only hosts never get buttons.
+- *Different rules for single stacks* overrides the defaults per stack and action: off, allowed, or needs approval.
+- With approval, a press waits up to 15 minutes in the same settings panel (and is announced through your notification channels); repeated presses don't pile up.
+- A press publishes `PRESS` on `<prefix>/moorage/cmd/<secret>/<host>_<stack>/<action>` (the switch publishes `ON` or `OFF` on `.../power`). Retained messages are ignored, a stack accepts one press per 10 seconds, and a busy stack refuses. The outcome is published on `<prefix>/moorage/stack/<host>_<stack>/last_command` (`"status":"pending_approval"` while it waits).
+- Every press is written to the audit log (`mqtt.stack_restart`, `mqtt.stack_update`, `mqtt.stack_start`, `mqtt.stack_stop`, `mqtt.command_queued`, `mqtt.command_expired`).
 - **The secret in the topic is not a password.** The discovery message that Home Assistant reads contains it, so anyone who can read your broker's topics sees it. It only stops someone who can publish but not read from guessing the topic. Give Moorage's broker user its own ACL (it needs write access to `<prefix>/moorage/#` and read access to `<prefix>/moorage/cmd/#`), and keep other clients away from the command topics.
 - *Make a new secret when saving* publishes the buttons again under new topics; old Home Assistant automations that use the old topics stop working.

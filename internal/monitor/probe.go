@@ -23,6 +23,7 @@ import (
 	"golang.org/x/net/ipv4"
 	"golang.org/x/net/ipv6"
 
+	"moorage/internal/certcheck"
 	"moorage/internal/engine"
 	"moorage/internal/host"
 	"moorage/internal/netguard"
@@ -40,13 +41,15 @@ const (
 )
 
 // Kinds lists the supported check kinds.
-var Kinds = map[string]bool{KindHTTP: true, KindTCP: true, KindPing: true, KindDNS: true, KindStack: true, KindLog: true, KindResources: true}
+var Kinds = map[string]bool{KindHTTP: true, KindTCP: true, KindPing: true, KindDNS: true, KindStack: true, KindLog: true, KindResources: true, KindPush: true, KindTLS: true, KindDomain: true, KindPlugin: true}
 
 // KindResources watches a host's disk and memory (M19M); Target is the host id.
 const KindResources = "resources"
 
 // Settings are the kind-specific options of a check (stored as JSON).
 type Settings struct {
+	// Critical checks alert even during a channel's quiet hours.
+	Critical       bool   `json:"critical,omitempty"`
 	Method         string `json:"method,omitempty"`        // http: GET or HEAD
 	Status         string `json:"status,omitempty"`        // http: accepted codes, e.g. "200-299" or "200,301"
 	Keyword        string `json:"keyword,omitempty"`       // http: text that must appear in the body
@@ -75,6 +78,22 @@ type Settings struct {
 	DiskWarnPct int `json:"diskWarnPct,omitempty"`
 	DiskCritPct int `json:"diskCritPct,omitempty"`
 	MemCritPct  int `json:"memCritPct,omitempty"`
+	// Push: how late a heartbeat may be, an optional cron schedule instead of the interval,
+	// and how long a run announced with /start may take (seconds).
+	Grace      int    `json:"grace,omitempty"`
+	Cron       string `json:"cron,omitempty"`
+	TZ         string `json:"tz,omitempty"`
+	MaxRuntime int    `json:"maxRuntime,omitempty"`
+	// Expiry (http, tls, domain): days before the end at which to warn, e.g. 14,7,3,1.
+	WarnDays []int `json:"warnDays,omitempty"`
+	// TLS trust (http, tls): a CA from Settings or a pinned certificate; tls also an SNI name.
+	CAID       string `json:"caId,omitempty"`
+	CertPin    string `json:"certPin,omitempty"`
+	ServerName string `json:"serverName,omitempty"`
+	// CAPEM is filled in from CAID right before a probe and never stored.
+	CAPEM string `json:"caPem,omitempty"`
+	// Plugin is the name of the module that answers a plugin check.
+	Plugin string `json:"plugin,omitempty"`
 }
 
 // LogFilter builds the host filter for a log check.
@@ -109,6 +128,9 @@ func ParseSettings(s string) Settings {
 
 // Outcome is the result of one probe.
 type Outcome struct {
+	Body    string           `json:"-"` // push: output the failing job sent
+	Expiry  *Expiry          `json:"expiry,omitempty"`
+	Warn    string           `json:"warn,omitempty"` // up, but something needs attention
 	OK      bool             `json:"ok"`
 	Paused  bool             `json:"paused,omitempty"` // stack intentionally stopped: no alert
 	Latency time.Duration    `json:"-"`
@@ -157,6 +179,10 @@ func Probe(ctx context.Context, c store.Check, reg *host.Registry) Outcome {
 		out = probeLogTail(ctx, reg, c.HostID, c.Stack, c.Target, st)
 	case KindResources:
 		out = probeResources(ctx, reg, c.Target, st)
+	case KindTLS:
+		out = probeTLS(ctx, c.Target, st, timeout)
+	case KindPlugin:
+		out = probePlugin(ctx, c.Target, st)
 	default:
 		out = Outcome{Msg: "unknown check type " + c.Kind}
 	}
@@ -201,9 +227,13 @@ func probeHTTP(ctx context.Context, target string, st Settings, timeout time.Dur
 	if st.Method == http.MethodHead && st.Keyword == "" && st.JSONPath == "" {
 		method = http.MethodHead
 	}
+	tlsCfg := &tls.Config{InsecureSkipVerify: st.IgnoreTLS} //nolint:gosec // opt-in per check
+	if !st.IgnoreTLS && (st.CAPEM != "" || st.CertPin != "") {
+		tlsCfg = certcheck.ClientConfig("", certcheck.Trust{CAPEM: st.CAPEM, Pin: st.CertPin})
+	}
 	tr := &http.Transport{
 		DialContext:           netguard.DialContext(timeout, st.AllowLinkLocal),
-		TLSClientConfig:       &tls.Config{InsecureSkipVerify: st.IgnoreTLS}, //nolint:gosec // opt-in per check
+		TLSClientConfig:       tlsCfg,
 		TLSHandshakeTimeout:   timeout,
 		ResponseHeaderTimeout: timeout,
 		DisableKeepAlives:     true,
@@ -231,6 +261,12 @@ func probeHTTP(ctx context.Context, target string, st Settings, timeout time.Dur
 	}
 	defer resp.Body.Close()
 	latency := time.Since(start)
+	// The expiry comes from the connection just made: no second handshake.
+	var expiry *Expiry
+	if len(st.WarnDays) > 0 && resp.TLS != nil && len(resp.TLS.PeerCertificates) > 0 {
+		leaf := resp.TLS.PeerCertificates[0]
+		expiry = &Expiry{At: leaf.NotAfter, Issuer: certcheck.IssuerName(leaf), What: "Certificate of " + u.Hostname()}
+	}
 	if !statusOK(resp.StatusCode, st.Status) {
 		return Outcome{Latency: latency, Msg: fmt.Sprintf("HTTP %d", resp.StatusCode)}
 	}
@@ -258,7 +294,7 @@ func probeHTTP(ctx context.Context, target string, st Settings, timeout time.Dur
 			}
 		}
 	}
-	return Outcome{OK: true, Latency: latency, Msg: fmt.Sprintf("HTTP %d", resp.StatusCode)}
+	return Outcome{OK: true, Latency: latency, Msg: fmt.Sprintf("HTTP %d", resp.StatusCode), Expiry: expiry}
 }
 
 // statusOK matches a code against "200-299,301" (empty = 200-399).

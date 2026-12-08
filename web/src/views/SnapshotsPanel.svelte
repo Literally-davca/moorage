@@ -318,6 +318,12 @@
           <input type="checkbox" bind:checked={settings.beforeUpdates} onchange={saveSettings} />
           Snapshot before updates (an update waits if the snapshot fails)
         </label>
+        {#if settings.beforeUpdates}
+          <label class="check">
+            <input type="checkbox" bind:checked={settings.updateImages} onchange={saveSettings} />
+            Also save the images in it (a rollback then works even if the tag is gone; needs much more disk)
+          </label>
+        {/if}
         <label class="num">
           <span class="meta">Keep automatic snapshots</span>
           <input class="field" type="number" min="1" max="100" bind:value={settings.retainAuto} onchange={saveSettings} />
@@ -411,12 +417,12 @@
     white-space: pre;
   }
   .del {
-    color: var(--danger);
+    color: var(--adrift-text);
   }
   .add {
     color: var(--afloat-text);
   }
   .warn-text {
-    color: var(--degraded-text, var(--warning));
+    color: var(--signal-text);
   }
 </style>

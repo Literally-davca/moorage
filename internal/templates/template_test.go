@@ -456,3 +456,17 @@ func TestSiblingMoorageTemplatesRepo(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanSets(t *testing.T) {
+	got := cleanSets([]Set{
+		{ID: "media", Templates: []string{"a", "b"}},
+		{ID: "media", Templates: []string{"a", "c"}},
+		{ID: "one", Templates: []string{"a"}},
+		{ID: "unknown", Templates: []string{"a", "zz"}},
+		{ID: "twice", Templates: []string{"a", "a"}},
+		{ID: "../x", Templates: []string{"a", "b"}},
+	}, map[string]bool{"a": true, "b": true, "c": true})
+	if len(got) != 1 || got[0].ID != "media" || got[0].Name != "media" || got[0].Templates[1] != "b" {
+		t.Fatalf("%+v", got)
+	}
+}

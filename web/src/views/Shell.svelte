@@ -159,13 +159,29 @@
     { href: link('deps'), label: 'Dependencies', icon: 'hierarchy', current: app.route.page === 'deps' },
     { href: '#/updates', label: 'Image updates', icon: 'cloudDown', current: app.route.page === 'updates', badge: updatesBadge() },
     {
-      // with MCP drafts waiting, Settings leads to them (M20G); else to the first section
-      // with a problem (M21D), else General
-      href: app.nav?.mcpDrafts ? '#/settings/addons?open=mcp-server' : settingsHref(),
+      // with MCP drafts or HA MQTT commands waiting, Settings leads straight to them; else
+      // to the first section with a problem (M21D), else General
+      href: app.nav?.mcpDrafts
+        ? '#/settings/addon/mcp-server'
+        : app.nav?.mqttApprovals
+          ? '#/settings/addon/home-assistant-mqtt'
+          : settingsHref(),
       label: 'Settings',
       icon: 'settings',
       current: app.route.page === 'settings',
-      badge: app.nav?.mcpDrafts ? { n: app.nav.mcpDrafts, tone: 'blue', title: `${app.nav.mcpDrafts} MCP drafts awaiting approval` } : undefined,
+      badge:
+        (app.nav?.mcpDrafts ?? 0) + (app.nav?.mqttApprovals ?? 0) > 0
+          ? {
+              n: (app.nav?.mcpDrafts ?? 0) + (app.nav?.mqttApprovals ?? 0),
+              tone: 'blue',
+              title: [
+                app.nav?.mcpDrafts ? `${app.nav.mcpDrafts} MCP drafts awaiting approval` : '',
+                app.nav?.mqttApprovals ? `${app.nav.mqttApprovals} Home Assistant commands awaiting approval` : '',
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            }
+          : undefined,
     },
   ]);
   // M23 (C13/C2/C17): badge bump on count increase, sidebar status flash, 120 ms route transition
@@ -798,13 +814,13 @@
     {#key routeAnimKey}
       <div class="route-enter">
     {#if app.route.page === 'settings'}
-      <SettingsView tab={app.route.tab} onHostsChanged={loadHosts} />
+      <SettingsView tab={app.route.tab} addon={app.route.addon} onHostsChanged={loadHosts} />
     {:else if app.route.page === 'monitoring'}
       <MonitoringView tab={app.route.tab} />
     {:else if app.route.page === 'check'}
       {#key app.route.id}<CheckDetail id={app.route.id} />{/key}
     {:else if app.route.page === 'checkForm'}
-      {#key JSON.stringify(app.route)}<CheckForm id={app.route.id} host={app.route.host} stack={app.route.stack} />{/key}
+      {#key JSON.stringify(app.route)}<CheckForm id={app.route.id} host={app.route.host} stack={app.route.stack} kind={app.route.kind} target={app.route.target} />{/key}
     {:else if app.route.page === 'statusPageForm'}
       {#key app.route.id}<StatusPageForm id={app.route.id} />{/key}
     {:else if app.route.page === 'maintenanceForm'}
@@ -1453,7 +1469,7 @@
     flex-wrap: wrap;
     padding: 10px 14px;
     margin-bottom: 12px;
-    box-shadow: inset 0 0 0 1px var(--danger);
+    box-shadow: inset 0 0 0 1px var(--adrift);
   }
   .self-acts {
     display: flex;

@@ -24,6 +24,7 @@ import (
 // the global retention and free space limits (Settings → General).
 type snapshotSettings struct {
 	BeforeUpdates bool     `json:"beforeUpdates"`
+	UpdateImages  bool     `json:"updateImages"` // the pre-update snapshot stores images too
 	ExtraBinds    []string `json:"extraBinds"`
 	RetainAuto    int      `json:"retainAuto"`
 	MinFreePct    int      `json:"minFreePct"`
@@ -271,8 +272,9 @@ func (s *Server) putSnapshotSettings(w http.ResponseWriter, r *http.Request) {
 	hostID, stack := r.PathValue("host"), r.PathValue("name")
 	per, _ := json.Marshal(struct {
 		BeforeUpdates bool     `json:"beforeUpdates"`
+		UpdateImages  bool     `json:"updateImages"`
 		ExtraBinds    []string `json:"extraBinds"`
-	}{req.BeforeUpdates, req.ExtraBinds})
+	}{req.BeforeUpdates, req.UpdateImages, req.ExtraBinds})
 	for k, v := range map[string]string{
 		stackSnapKey(hostID, stack): string(per),
 		settingSnapRetain:           strconv.Itoa(req.RetainAuto),
@@ -295,18 +297,23 @@ func (s *Server) SnapshotBeforeUpdate(ctx context.Context, hostID, stack string)
 	if !set.BeforeUpdates || s.reg == nil {
 		return "", false, nil
 	}
+	id, err = s.updateSnapshot(ctx, hostID, stack, set)
+	return id, true, err
+}
+
+func (s *Server) updateSnapshot(ctx context.Context, hostID, stack string, set snapshotSettings) (id string, err error) {
 	h, _, err := s.reg.Get(ctx, hostID)
 	if err != nil {
-		return "", true, err
+		return "", err
 	}
 	sn, ok := h.(host.Snapshotter)
 	if !ok {
-		return "", true, fmt.Errorf("the host doesn't support snapshots")
+		return "", fmt.Errorf("the host doesn't support snapshots")
 	}
 	op, err := sn.CreateSnapshot(ctx, stack, engine.SnapshotRequest{Mode: stacksnap.ModePause, Kind: stacksnap.KindAuto,
-		ExtraBinds: set.ExtraBinds, Version: s.version, Note: "before update", MinFreePct: set.MinFreePct, RetainAuto: set.RetainAuto})
+		ExtraBinds: set.ExtraBinds, Version: s.version, Note: "before update", IncludeImages: set.UpdateImages, MinFreePct: set.MinFreePct, RetainAuto: set.RetainAuto})
 	if err != nil {
-		return "", true, err
+		return "", err
 	}
 	var opErr string
 	if ferr := h.FollowOp(ctx, op.ID, func(ev host.OpEvent) error {
@@ -315,14 +322,14 @@ func (s *Server) SnapshotBeforeUpdate(ctx context.Context, hostID, stack string)
 		}
 		return nil
 	}); ferr != nil {
-		return "", true, ferr
+		return "", ferr
 	}
 	if opErr != "" {
-		return "", true, fmt.Errorf("%s", opErr)
+		return "", fmt.Errorf("%s", opErr)
 	}
 	list, _ := sn.ListSnapshots(ctx, stack)
 	if len(list) > 0 {
 		id = list[0].ID
 	}
-	return id, true, nil
+	return id, nil
 }

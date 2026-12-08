@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"moorage/internal/netguard"
+	"moorage/internal/wasmplug"
 )
 
 // Kinds of channels.
@@ -39,6 +41,7 @@ var Kinds = map[string]bool{
 	"gotify":   true,
 	"pushover": true,
 	"matrix":   true,
+	"plugin":   true, // an uploaded WASM module (Config.Plugin)
 }
 
 // Config is the kind-specific configuration of a channel.
@@ -63,6 +66,30 @@ type Config struct {
 
 	// Mentions (M19L, Discord and Slack): who to ping and when. Empty = nobody.
 	Mentions []MentionRule `json:"mentions,omitempty"`
+
+	// Quiet hours in the hub's time zone ("22:00"–"07:00", both empty = off) and how often
+	// to repeat a lasting outage (0 = never).
+	QuietFrom   string `json:"quietFrom,omitempty"`
+	QuietTo     string `json:"quietTo,omitempty"`
+	RemindHours int    `json:"remindHours,omitempty"`
+
+	// Plugin is the module of a plugin channel; it also gets url, token and chatId.
+	Plugin string `json:"plugin,omitempty"`
+}
+
+// QuietAt reports whether t falls in the channel's quiet hours.
+func (c Config) QuietAt(t time.Time) bool {
+	from, err1 := time.Parse("15:04", c.QuietFrom)
+	to, err2 := time.Parse("15:04", c.QuietTo)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	t = t.Local()
+	at, a, b := t.Hour()*60+t.Minute(), from.Hour()*60+from.Minute(), to.Hour()*60+to.Minute()
+	if a <= b {
+		return at >= a && at < b
+	}
+	return at >= a || at < b // over midnight
 }
 
 // Event kinds a channel can subscribe to (Config.Events).
@@ -109,7 +136,7 @@ func secretFields(kind string) []string {
 		return []string{"url"} // the webhook URL is the secret
 	case "slack":
 		return []string{"url"}
-	case "gotify", "pushover", "matrix":
+	case "gotify", "pushover", "matrix", "plugin":
 		return []string{"token"}
 	case "smtp":
 		return []string{"password"}
@@ -153,6 +180,16 @@ func Validate(kind string, c Config) error {
 	if err := validatePresentation(c); err != nil {
 		return err
 	}
+	if c.QuietFrom != "" || c.QuietTo != "" {
+		_, err1 := time.Parse("15:04", c.QuietFrom)
+		_, err2 := time.Parse("15:04", c.QuietTo)
+		if err1 != nil || err2 != nil || c.QuietFrom == c.QuietTo {
+			return errors.New("quiet hours need two different times such as 22:00 and 07:00")
+		}
+	}
+	if c.RemindHours < 0 || c.RemindHours > 168 {
+		return errors.New("reminders can be at most 168 hours apart")
+	}
 	if err := validateMentions(kind, c.Mentions); err != nil {
 		return err
 	}
@@ -164,6 +201,10 @@ func Validate(kind string, c Config) error {
 		return nil
 	}
 	switch kind {
+	case "plugin":
+		if c.Plugin == "" {
+			return errors.New("pick the plugin that sends the message")
+		}
 	case "webhook":
 		return httpURL(c.URL, "The webhook URL")
 	case "ntfy":
@@ -253,10 +294,39 @@ func Send(ctx context.Context, kind string, c Config, m Message) error {
 	if err != nil {
 		return err
 	}
-	if req.Method == "SMTP" {
+	switch req.Method {
+	case "SMTP":
 		return sendSMTP(ctx, c, req.Body)
+	case "PLUGIN":
+		return sendPlugin(ctx, c, req.Body)
 	}
 	return do(ctx, req)
+}
+
+// sendPlugin gives the module the message and the channel's own settings.
+func sendPlugin(ctx context.Context, c Config, body []byte) error {
+	var in map[string]any
+	if err := json.Unmarshal(body, &in); err != nil {
+		return err
+	}
+	in["config"] = map[string]string{"url": c.URL, "token": c.Token, "chatId": c.ChatID}
+	out, err := wasmplug.Invoke(ctx, c.Plugin, in)
+	if err != nil {
+		return err
+	}
+	var res struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+	}
+	switch {
+	case json.Unmarshal(out, &res) != nil:
+		return errors.New("the plugin didn't answer with JSON")
+	case res.Error != "":
+		return errors.New(res.Error)
+	case !res.OK:
+		return errors.New(`the plugin didn't confirm with {"ok":true}`)
+	}
+	return nil
 }
 
 func do(ctx context.Context, r Request) error {

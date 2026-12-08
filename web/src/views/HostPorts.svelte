@@ -4,6 +4,7 @@
   // host's own listening sockets. Read on request, no background polling.
   import { untrack } from 'svelte';
   import Icon from '../lib/Icon.svelte';
+  import { isAdmin } from '../lib/state.svelte';
   import { hostnet, netModeNote, portOwner, type PortEntry, type PortReport, type PortSource } from '../lib/hostnet';
 
   let { hostId, hostName, onClose }: { hostId: string; hostName: string; onClose: () => void } = $props();
@@ -38,6 +39,41 @@
     void hostId;
     untrack(() => load());
   });
+
+  // ports Docker opens on every address get past ufw and friends
+  const key = (p: PortEntry) => `${p.port}/${p.proto}`;
+  const open = (p: PortEntry) => !p.ip && p.source !== 'host';
+  const warned = $derived((report?.ports ?? []).filter((p) => open(p) && !report?.hidden.includes(key(p))));
+
+  let move = $state<{ p: PortEntry; mode: 'local' | 'vpn'; diff: string } | null>(null);
+  let busy = $state(false);
+
+  async function act(fn: () => Promise<void>) {
+    busy = true;
+    error = '';
+    try {
+      await fn();
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+  const call = (p: PortEntry, mode: 'local' | 'vpn', confirm: boolean) =>
+    hostnet.movePort(hostId, p.stack ?? '', p.service ?? '', `${p.port}:${p.target}/${p.proto}`, mode, confirm);
+  const preview = (p: PortEntry, mode: 'local' | 'vpn') => act(async () => void (move = { p, mode, diff: (await call(p, mode, false)).diff }));
+  const apply = () =>
+    act(async () => {
+      if (!move) return;
+      await call(move.p, move.mode, true);
+      move = null;
+      await load(true);
+    });
+  const hide = (p: PortEntry, hidden: boolean) =>
+    act(async () => {
+      await hostnet.hidePort(hostId, p.port, p.proto, hidden);
+      await load();
+    });
 
   const counts = $derived.by(() => {
     const c: Record<string, number> = { all: report?.ports.length ?? 0 };
@@ -96,6 +132,20 @@
       </span>
     </p>
 
+    {#if warned.length}
+      <p class="meta note warn" role="status">
+        <Icon name="info" />
+        <span>{warned.length} {warned.length === 1 ? 'port is' : 'ports are'} open on every address. Docker publishes past ufw and similar host firewalls.</span>
+      </p>
+    {/if}
+    {#if move}
+      <div class="move">
+        <pre class="mono">{move.diff}</pre>
+        <button type="button" class="btn btn-sm btn-primary" onclick={apply} disabled={busy}>Save &amp; deploy {move.p.stack}</button>
+        <button type="button" class="btn btn-sm btn-ghost" onclick={() => (move = null)}>Cancel</button>
+      </div>
+    {/if}
+
     <div class="tools">
       <div class="chips" role="radiogroup" aria-label="Filter by source">
         {#each sources as s (s.k)}
@@ -130,7 +180,23 @@
                   {p.port}<span class="proto">/{p.proto}</span>
                   {#if p.target && p.target !== p.port}<span class="target">→ {p.target}</span>{/if}
                 </td>
-                <td class="mono">{p.ip || 'All interfaces'}</td>
+                <td>
+                  <span class="mono">{p.ip || 'All interfaces'}</span>
+                  {#if open(p)}
+                    {#if report.hidden.includes(key(p))}
+                      {#if isAdmin()}<button type="button" class="link-btn" onclick={() => hide(p, false)} disabled={busy}>Warn again</button>{/if}
+                    {:else}
+                      <span class="open">open</span>
+                      {#if isAdmin()}
+                        {#if p.source === 'stack' && p.state === 'running' && p.target && report.fixable.includes(p.stack ?? '')}
+                          <button type="button" class="link-btn" onclick={() => preview(p, 'local')} disabled={busy}>This machine only</button>
+                          {#if report.vpn}<button type="button" class="link-btn" onclick={() => preview(p, 'vpn')} disabled={busy}>VPN only</button>{/if}
+                        {/if}
+                        <button type="button" class="link-btn" onclick={() => hide(p, true)} disabled={busy}>Hide</button>
+                      {/if}
+                    {/if}
+                  {/if}
+                </td>
                 <td>
                   {#if p.stack}
                     <a href={'#/h/' + encodeURIComponent(hostId) + '/stacks/' + encodeURIComponent(p.stack)}>{portOwner(p)}</a>
@@ -171,6 +237,39 @@
     gap: 8px;
     align-items: flex-start;
     text-wrap: pretty;
+  }
+  .warn,
+  .open {
+    color: var(--signal-text);
+  }
+  .open {
+    font-size: 12px;
+    margin: 0 6px;
+  }
+  td .link-btn {
+    margin-right: 8px;
+  }
+  .move {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .move pre {
+    flex-basis: 100%;
+    margin: 0;
+    overflow-x: auto;
+    font-size: 12px;
+  }
+  .link-btn {
+    border: 0;
+    padding: 0;
+    background: none;
+    color: var(--buoy-text);
+    font: 500 12px var(--font);
+    cursor: pointer;
+  }
+  .link-btn:hover {
+    text-decoration: underline;
   }
   .tools {
     display: flex;

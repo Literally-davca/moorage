@@ -785,6 +785,55 @@ var migrations = []string{
 		template_id TEXT NOT NULL,
 		PRIMARY KEY (host_id, stack)
 	);`,
+	// Push (heartbeat) checks: the URL secret and what the last pings said.
+	`ALTER TABLE checks ADD COLUMN push_token TEXT NOT NULL DEFAULT '';
+	ALTER TABLE checks ADD COLUMN push_last INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE checks ADD COLUMN push_started INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE checks ADD COLUMN push_body TEXT NOT NULL DEFAULT '';
+	CREATE UNIQUE INDEX checks_push_token ON checks(push_token) WHERE push_token != '';`,
+	// Expiry warnings: which milestone of which certificate or domain was already announced.
+	`ALTER TABLE checks ADD COLUMN expiry_warned TEXT NOT NULL DEFAULT '';`,
+	// Alert deliveries: history, retries and alerts held by quiet hours.
+	`CREATE TABLE deliveries (
+		id INTEGER PRIMARY KEY,
+		channel_id INTEGER NOT NULL,
+		created_at INTEGER NOT NULL,
+		updated_at INTEGER NOT NULL,
+		next_at INTEGER NOT NULL DEFAULT 0,
+		status TEXT NOT NULL,
+		attempts INTEGER NOT NULL DEFAULT 0,
+		critical INTEGER NOT NULL DEFAULT 0,
+		key TEXT NOT NULL DEFAULT '',
+		title TEXT NOT NULL DEFAULT '',
+		error TEXT NOT NULL DEFAULT '',
+		payload TEXT NOT NULL DEFAULT ''
+	);
+	CREATE INDEX deliveries_status ON deliveries(status, next_at);
+	CREATE INDEX deliveries_channel ON deliveries(channel_id, key);`,
+	// Home Assistant commands waiting for an admin.
+	`CREATE TABLE mqtt_approvals (
+		id INTEGER PRIMARY KEY,
+		host_id TEXT NOT NULL,
+		stack TEXT NOT NULL,
+		action TEXT NOT NULL,
+		status TEXT NOT NULL,
+		created_at INTEGER NOT NULL,
+		expires_at INTEGER NOT NULL,
+		decided_by TEXT NOT NULL DEFAULT ''
+	);`,
+	// Automatic version tag changes: "", "patch" or "minor".
+	`ALTER TABLE stack_update_policies ADD COLUMN tag_level TEXT NOT NULL DEFAULT '';`,
+	// Uploaded WASM plugins (notification channels and checks).
+	`CREATE TABLE plugins (
+		id INTEGER PRIMARY KEY,
+		name TEXT NOT NULL UNIQUE,
+		sha256 TEXT NOT NULL,
+		wasm BLOB NOT NULL,
+		allow TEXT NOT NULL DEFAULT '[]',
+		enabled INTEGER NOT NULL DEFAULT 0,
+		created_at INTEGER NOT NULL,
+		created_by TEXT NOT NULL DEFAULT ''
+	);`,
 }
 
 // Open opens (and migrates) moorage.db in dataDir.

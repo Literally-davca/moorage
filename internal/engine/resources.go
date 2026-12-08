@@ -3,6 +3,7 @@ package engine
 import (
 	"bufio"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -14,6 +15,13 @@ type HostResources struct {
 	MemTotal     int64   `json:"memTotal,omitempty"`
 	MemAvailable int64   `json:"memAvailable,omitempty"`
 	MemUsedPct   float64 `json:"memUsedPct,omitempty"`
+	// Counters since boot; the hub turns two readings into a rate. 0 = unknown.
+	CPUBusy  uint64 `json:"cpuBusy,omitempty"`
+	CPUTotal uint64 `json:"cpuTotal,omitempty"`
+	// NetRx and NetTx are set only where the host's own interfaces are visible
+	// (native or host network).
+	NetRx uint64 `json:"netRx,omitempty"`
+	NetTx uint64 `json:"netTx,omitempty"`
 }
 
 // DiskUse is one file system.
@@ -76,10 +84,57 @@ func (e *Engine) Resources() *HostResources {
 			r.MemUsedPct = float64(r.MemTotal-r.MemAvailable) / float64(r.MemTotal) * 100
 		}
 	}
+	if b, err := os.ReadFile("/proc/stat"); err == nil {
+		r.CPUBusy, r.CPUTotal = parseProcStat(string(b))
+	}
+	if m := e.NetMode(); m == NetModeNative || m == NetModeHost {
+		if b, err := os.ReadFile("/proc/net/dev"); err == nil {
+			r.NetRx, r.NetTx = parseNetDev(string(b))
+		}
+	}
 	if len(r.Disks) == 0 && r.MemTotal == 0 {
 		return nil
 	}
 	return r
+}
+
+// parseProcStat reads the "cpu" line: jiffies spent busy and in total.
+func parseProcStat(s string) (busy, total uint64) {
+	line, _, _ := strings.Cut(s, "\n")
+	f := strings.Fields(line)
+	if len(f) < 6 || f[0] != "cpu" {
+		return 0, 0
+	}
+	// user nice system idle iowait irq softirq steal; guest time is already in user
+	for i, v := range f[1:min(len(f), 9)] {
+		n, _ := strconv.ParseUint(v, 10, 64)
+		total += n
+		if i != 3 && i != 4 {
+			busy += n
+		}
+	}
+	return busy, total
+}
+
+// parseNetDev sums the traffic of real interfaces: bridges, veth pairs and tunnels
+// would count the same bytes again.
+func parseNetDev(s string) (rx, tx uint64) {
+	for _, line := range strings.Split(s, "\n") {
+		name, rest, ok := strings.Cut(line, ":")
+		f := strings.Fields(rest)
+		if !ok || len(f) < 9 {
+			continue
+		}
+		name = strings.TrimSpace(name)
+		if name == "lo" || slices.ContainsFunc([]string{"veth", "docker", "br-", "virbr", "tun", "wg", "tailscale", "podman", "cni"},
+			func(p string) bool { return strings.HasPrefix(name, p) }) {
+			continue
+		}
+		r, _ := strconv.ParseUint(f[0], 10, 64)
+		t, _ := strconv.ParseUint(f[8], 10, 64)
+		rx, tx = rx+r, tx+t
+	}
+	return rx, tx
 }
 
 // DiskFreePct is the free share of the system disk, -1 when unknown (Problems).

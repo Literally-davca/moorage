@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,6 +37,8 @@ type Agent struct {
 	WatchdogListen string         // optional MOORAGE_WATCHDOG_LISTEN address for peer mTLS
 	WatchdogAddr   string         // optional MOORAGE_WATCHDOG_ADDR advertised to the hub
 	Watchdog       *AgentWatchdog // optional custom watchdog (created automatically if nil)
+
+	hubs []string // MOORAGE_HUB may list the standby too: "hub:5081,standby:5081"
 }
 
 // errRejected means the hub refused this agent; retrying soon won't help.
@@ -77,13 +81,32 @@ func CleanHubAddr(s string) string {
 	return s
 }
 
+// hubList splits MOORAGE_HUB into cleaned addresses.
+func hubList(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		if a := CleanHubAddr(part); a != "" && !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// nextHub makes Hub the next address on the list.
+func (a *Agent) nextHub() {
+	if len(a.hubs) > 1 {
+		a.Hub = a.hubs[(slices.Index(a.hubs, a.Hub)+1)%len(a.hubs)]
+	}
+}
+
 // Run pairs the agent if needed and then stays connected until ctx ends.
 func (a *Agent) Run(ctx context.Context) error {
-	if clean := CleanHubAddr(a.Hub); clean != a.Hub {
-		if a.Log != nil {
+	a.hubs = hubList(a.Hub)
+	if len(a.hubs) > 0 {
+		if clean := strings.Join(a.hubs, ","); clean != a.Hub && a.Log != nil {
 			a.Log.Info("using cleaned-up hub address", "MOORAGE_HUB", a.Hub, "hub", clean)
 		}
-		a.Hub = clean
+		a.Hub = a.hubs[0]
 	}
 	if err := os.MkdirAll(a.Dir, 0o700); err != nil {
 		return err
@@ -163,6 +186,7 @@ func (a *Agent) Run(ctx context.Context) error {
 			wait = time.Minute
 		}
 		a.Log.Warn("hub connection lost, retrying", "hub", a.Hub, "err", err, "in", wait)
+		a.nextHub()
 		select {
 		case <-ctx.Done():
 			return nil
@@ -178,14 +202,25 @@ func (a *Agent) path(name string) string { return filepath.Join(a.Dir, name) }
 // session runs one connection: dial, then serve hub requests until it breaks.
 func (a *Agent) session(ctx context.Context, tlsCfg *tls.Config) error {
 	dctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	header := http.Header{headerHubs: {strconv.Itoa(len(a.hubs))}}
+	known := ""
+	if b, err := os.ReadFile(a.path("epoch")); err == nil {
+		known = strings.TrimSpace(string(b))
+		header.Set(headerEpoch, known)
+	}
 	c, resp, err := websocket.Dial(dctx, "wss://"+a.Hub+"/connect", &websocket.DialOptions{
 		HTTPClient: &http.Client{Transport: &http.Transport{TLSClientConfig: tlsCfg}},
+		HTTPHeader: header,
 	})
 	cancel()
 	if err != nil {
 		if resp != nil && (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized) {
 			return fmt.Errorf("%w: this agent was removed on the hub; set a new MOORAGE_JOIN_TOKEN to pair it again (or delete %s)", errRejected, a.Dir)
 		}
+		return err
+	}
+	if err := a.checkEpoch(known, resp.Header.Get(headerEpoch)); err != nil {
+		c.CloseNow() //nolint:errcheck
 		return err
 	}
 	c.SetReadLimit(maxFrame)
@@ -224,6 +259,23 @@ func (a *Agent) session(ctx context.Context, tlsCfg *tls.Config) error {
 	return err
 }
 
+// checkEpoch refuses a hub that is older than one this agent already followed and
+// remembers a newer one.
+func (a *Agent) checkEpoch(known, offered string) error {
+	ca, err := readCert(a.path("ca.crt"))
+	if err != nil {
+		return err
+	}
+	mine, theirs := VerifyEpoch(ca, known), VerifyEpoch(ca, offered)
+	switch {
+	case theirs < mine:
+		return fmt.Errorf("%s is an old hub (epoch %d, a newer one is %d)", a.Hub, theirs, mine)
+	case theirs > mine:
+		return os.WriteFile(a.path("epoch"), []byte(offered), 0o600)
+	}
+	return nil
+}
+
 // tokenForOtherHub reports whether MOORAGE_JOIN_TOKEN names another hub CA than the
 // stored ca.crt. A malformed token or an unreadable CA is not a reason to pair again.
 func (a *Agent) tokenForOtherHub() bool {
@@ -258,6 +310,7 @@ func (a *Agent) enrollRetry(ctx context.Context) error {
 			return err
 		}
 		a.Log.Warn("pairing with the hub failed, retrying", "hub", a.Hub, "attempt", attempt, "err", err, "in", wait)
+		a.nextHub()
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -284,16 +337,7 @@ func (a *Agent) enroll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pinned := &tls.Config{
-		MinVersion:         tls.VersionTLS13,
-		InsecureSkipVerify: true, // replaced by the fingerprint check below
-		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
-			if err := verifyPinned(raw, fp); err != nil {
-				return permanentError{err}
-			}
-			return nil
-		},
-	}
+	pinned := pinnedTLS(fp)
 	body, _ := json.Marshal(enrollReq{Secret: secret, CSR: csr, Hostname: hostname})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+a.Hub+"/enroll", bytes.NewReader(body))
 	if err != nil {
@@ -334,6 +378,20 @@ func (a *Agent) enroll(ctx context.Context) error {
 	return nil
 }
 
+// pinnedTLS trusts exactly the CA a pairing code names.
+func pinnedTLS(fp string) *tls.Config {
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		InsecureSkipVerify: true, // replaced by the fingerprint check below
+		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
+			if err := verifyPinned(raw, fp); err != nil {
+				return permanentError{err}
+			}
+			return nil
+		},
+	}
+}
+
 // verifyPinned accepts the hub only if its chain ends in the CA named by fp.
 func verifyPinned(raw [][]byte, fp string) error {
 	if len(raw) == 0 {
@@ -359,11 +417,15 @@ func verifyPinned(raw [][]byte, fp string) error {
 }
 
 func (a *Agent) clientTLS() (*tls.Config, error) {
-	cert, err := tls.LoadX509KeyPair(a.path("agent.crt"), a.path("agent.key"))
+	return clientTLS(a.path("agent.crt"), a.path("agent.key"), a.path("ca.crt"))
+}
+
+func clientTLS(certPath, keyPath, caPath string) (*tls.Config, error) {
+	cert, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
 		return nil, err
 	}
-	ca, err := readCert(a.path("ca.crt"))
+	ca, err := readCert(caPath)
 	if err != nil {
 		return nil, err
 	}

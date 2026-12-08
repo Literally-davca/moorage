@@ -16,6 +16,7 @@ import (
 	"moorage/internal/host"
 	"moorage/internal/incident"
 	"moorage/internal/notify"
+	"moorage/internal/rdap"
 	"moorage/internal/store"
 )
 
@@ -58,6 +59,9 @@ type LastProbe struct {
 	Status    string    `json:"status"`
 	LatencyMS int       `json:"latencyMs"`
 	Msg       string    `json:"msg"`
+	// Expiry of the certificate or domain the last run saw; Warn says why it needs attention.
+	Expiry *Expiry `json:"expiry,omitempty"`
+	Warn   string  `json:"warn,omitempty"`
 }
 
 type state struct {
@@ -124,6 +128,9 @@ type Monitor struct {
 	rollbackVerify  *incident.RollbackVerify
 	containers      *containerRecorder
 
+	push pushRuntime
+	rdap *rdap.Client
+
 	// send is replaceable in tests.
 	send func(ctx context.Context, ch store.Channel, m notify.Message) error
 }
@@ -154,6 +161,7 @@ func New(st *store.Store, reg *host.Registry, log *slog.Logger, publicURL string
 	m.timelineBuilder = incident.NewTimelineBuilder(st, hosts, log)
 	m.rollbackVerify = incident.NewRollbackVerify(st, hosts, m, log)
 	m.containers = newContainerRecorder()
+	m.rdap = rdap.New(st)
 	return m
 }
 
@@ -182,6 +190,12 @@ func (m *Monitor) Start(ctx context.Context) error {
 			// failure count, so it still alerts once if it is down after the window.
 			s.status, s.since, s.fails = StatusMaintenance, at, max(c.Retries, 1)
 		}
+		// A heartbeat may be days apart: show the last known "up" instead of "unknown".
+		if c.Kind == KindPush && s.status == StatusUnknown {
+			if p, err := m.st.PushState(ctx, c.ID); err == nil && !p.Last.IsZero() {
+				s.status, s.since = StatusUp, p.Last
+			}
+		}
 		m.states[c.ID] = s
 	}
 	m.mu.Unlock()
@@ -193,6 +207,7 @@ func (m *Monitor) Start(ctx context.Context) error {
 		}
 	}
 	go m.prune(ctx)
+	go m.deliveryLoop(ctx)
 	go m.watchAgents(ctx)
 	go m.recordContainers(ctx)
 	m.rollbackVerify.Start(ctx)
@@ -311,6 +326,10 @@ func (m *Monitor) silenced(c store.Check, at time.Time) bool {
 
 // Test runs a check definition once without storing anything.
 func (m *Monitor) Test(ctx context.Context, c store.Check) Outcome {
+	c = m.withTrust(ctx, c)
+	if c.Kind == KindDomain {
+		return m.probeDomain(ctx, c, time.Now())
+	}
 	if MultiTarget(c) {
 		return m.probeTargets(ctx, c, time.Now())
 	}
@@ -344,6 +363,10 @@ func (m *Monitor) startRunner(c store.Check) {
 	if w != nil {
 		go m.watchLog(ctx, c, w)
 	}
+	if c.Kind == KindPush {
+		go m.runPush(ctx, c, kick)
+		return
+	}
 	go m.run(ctx, c, kick)
 }
 
@@ -369,7 +392,10 @@ func (m *Monitor) run(ctx context.Context, c store.Check, kick <-chan struct{}) 
 		}
 		now := time.Now()
 		var out Outcome
+		c := m.withTrust(ctx, c)
 		switch {
+		case c.Kind == KindDomain:
+			out = m.probeDomain(ctx, c, now)
 		case c.Kind == KindLog:
 			out = m.probeLog(ctx, c, now)
 		case MultiTarget(c):
@@ -426,7 +452,7 @@ func (m *Monitor) handle(c store.Check, out Outcome, now time.Time) {
 		s = &state{status: StatusUnknown}
 		m.states[c.ID] = s
 	}
-	s.last = &LastProbe{At: now, Status: status, LatencyMS: r.LatencyMS, Msg: out.Msg}
+	s.last = &LastProbe{At: now, Status: status, LatencyMS: r.LatencyMS, Msg: out.Msg, Expiry: out.Expiry, Warn: out.warning(c, now)}
 	s.locs = out.Locations
 	s.targets = out.Targets
 	s.chk = &c
@@ -511,6 +537,9 @@ func (m *Monitor) handle(c store.Check, out Outcome, now time.Time) {
 		}
 		m.log.Info("check recovered", "check", c.Name, "status", status)
 	}
+	if status == StatusUp {
+		m.expiryNotice(c, out, now)
+	}
 	if changed && statusHook != nil {
 		statusHook(c.ID) // after the incident is opened or closed, so a rebuild sees it
 	}
@@ -537,6 +566,12 @@ func (m *Monitor) openIncident(c store.Check, out Outcome, now time.Time) {
 			actx.Cause = cause
 		}
 		cancel()
+	}
+	if out.Body != "" {
+		if actx == nil {
+			actx = &AlertContext{}
+		}
+		actx.Body = out.Body
 	}
 	b, _ := json.Marshal(actx)
 	id, err := m.st.OpenIncident(context.Background(), c.ID, now, out.Msg, string(b))
@@ -737,6 +772,8 @@ type AlertContext struct {
 	Changes []string `json:"changes,omitempty"`
 	// Cause is the likely cause from the container diagnosis (M18F).
 	Cause string `json:"cause,omitempty"`
+	// Body is the output a failing push job sent; admins only, never part of an alert.
+	Body string `json:"body,omitempty"`
 }
 
 // hasStackInfo reports whether the context says anything besides the location breakdown.
@@ -970,10 +1007,10 @@ func (m *Monitor) deliverCascade(group []alert, info *cascadeInfo) {
 		if !hostAlert && json.Unmarshal([]byte(ch.Config), &cfg) == nil && !cfg.WantsEvent(notify.EventChecks) {
 			continue
 		}
-		err := m.send(ctx, ch, msg)
-		m.countAlert(ch.Kind, err == nil)
-		if err != nil {
-			m.log.Error("notification failed", "channel", ch.Name, "kind", ch.Kind, "err", err)
+		// A host that went offline is never held back; check alerts only when one is critical.
+		critical := hostAlert || slices.ContainsFunc(group, func(a alert) bool { return ParseSettings(a.check.Settings).Critical })
+		if err := m.Deliver(ctx, ch, msg, critical); err != nil {
+			m.log.Warn("notification failed", "channel", ch.Name, "kind", ch.Kind, "err", redact(ch, err))
 		} else {
 			m.log.Info("notification sent", "channel", ch.Name, "status", msg.Status)
 		}
@@ -1212,6 +1249,9 @@ func checkSummary(c store.Check) string {
 		}
 		return "log " + c.Stack
 	}
+	if c.Kind == KindPush {
+		return "heartbeat " + c.Name
+	}
 	return kindLabel(c.Kind) + " " + c.Target
 }
 
@@ -1229,6 +1269,12 @@ func kindLabel(k string) string {
 		return "stack"
 	case KindLog:
 		return "log"
+	case KindPush:
+		return "heartbeat"
+	case KindTLS:
+		return "TLS"
+	case KindDomain:
+		return "domain"
 	}
 	return k
 }
@@ -1262,6 +1308,7 @@ func (m *Monitor) prune(ctx context.Context) {
 		if n, err := m.st.PruneLocationResults(ctx, time.Now().Add(-Retention)); err == nil && n > 0 {
 			m.log.Info("old per-location results pruned", "rows", n)
 		}
+		_ = m.st.PruneDeliveries(ctx, time.Now().Add(-deliveryHistory))
 		_ = m.st.PruneImageUpdates(ctx, time.Now().Add(-90*24*time.Hour))
 		_ = m.st.PruneTerminalSessions(ctx, time.Now().Add(-365*24*time.Hour))
 		_ = m.st.PruneAudit(ctx, time.Now().Add(-365*24*time.Hour))

@@ -62,6 +62,7 @@ type ServiceImage struct {
 	Error        string `json:"error,omitempty"`
 	NewerTag     string `json:"newerTag,omitempty"`
 	NewerMajor   string `json:"newerMajor,omitempty"`
+	NewerPatch   string `json:"newerPatch,omitempty"` // highest newer tag of the same major.minor
 }
 
 // RunningImage describes the local and running image of a service before/after an update.
@@ -92,7 +93,7 @@ type RegistryCreds struct {
 type ImageBackend interface {
 	InspectLocal(ctx context.Context, ref string) (id string, repoDigests []string, found bool, err error)
 	InspectRemote(ctx context.Context, ref string, creds RegistryCreds) (digest string, err error)
-	SelectRemoteTags(ctx context.Context, ref, currentTag string, creds RegistryCreds) (sameMajor, newerMajor string, err error)
+	SelectRemoteTags(ctx context.Context, ref, currentTag string, creds RegistryCreds) (sameMajor, newerMajor, samePatch string, err error)
 	PullImage(ctx context.Context, ref string, creds RegistryCreds) error
 	TagImage(ctx context.Context, sourceID, targetRef string) error
 	RunningContainers(ctx context.Context, stack string) ([]Container, error)
@@ -104,6 +105,7 @@ type cachedRemoteImage struct {
 	err        string
 	newerTag   string
 	newerMajor string
+	newerPatch string
 }
 
 type mobyImageBackend struct {
@@ -147,7 +149,7 @@ func (m mobyImageBackend) InspectRemote(ctx context.Context, ref string, creds R
 	return d, nil
 }
 
-func (m mobyImageBackend) SelectRemoteTags(ctx context.Context, ref, currentTag string, creds RegistryCreds) (string, string, error) {
+func (m mobyImageBackend) SelectRemoteTags(ctx context.Context, ref, currentTag string, creds RegistryCreds) (string, string, string, error) {
 	return SelectNewerTagsFromRegistry(ctx, ref, currentTag, creds, nil)
 }
 
@@ -356,6 +358,7 @@ func (e *Engine) checkService(ctx context.Context, b ImageBackend, sp stackServi
 	si.RemoteDigest = rem.digest
 	si.NewerTag = rem.newerTag
 	si.NewerMajor = rem.newerMajor
+	si.NewerPatch = rem.newerPatch
 
 	if found && hasMatchingDigest(repoDigests, rem.digest) {
 		si.LocalDigest = rem.digest
@@ -456,11 +459,12 @@ func (e *Engine) fetchRemoteImage(ctx context.Context, b ImageBackend, ref strin
 	if _, _, tag := ParseImageRef(ref); tag != "" {
 		if _, ok := ParseVersionTag(tag); ok {
 			tctx, tcancel := context.WithTimeout(ctx, imageReqTimeout)
-			same, major, terr := b.SelectRemoteTags(tctx, ref, tag, creds)
+			same, major, patch, terr := b.SelectRemoteTags(tctx, ref, tag, creds)
 			tcancel()
 			if terr == nil {
 				res.newerTag = same
 				res.newerMajor = major
+				res.newerPatch = patch
 			}
 		}
 	}
@@ -994,6 +998,7 @@ type TagCandidateUpdater struct {
 	ok        bool
 	bestSame  *VersionTag
 	bestMajor *VersionTag
+	bestPatch *VersionTag
 }
 
 // NewTagCandidateUpdater initializes a streaming candidate selector for currentTag.
@@ -1020,6 +1025,12 @@ func (u *TagCandidateUpdater) Consider(tag string) {
 	if compareVersionParts(cand.Parts, u.cur.Parts) <= 0 {
 		return
 	}
+	if len(cand.Parts) == 3 && cand.Parts[0] == u.cur.Parts[0] && cand.Parts[1] == u.cur.Parts[1] {
+		if u.bestPatch == nil || compareVersionParts(cand.Parts, u.bestPatch.Parts) > 0 {
+			c := cand
+			u.bestPatch = &c
+		}
+	}
 	if cand.Parts[0] == u.cur.Parts[0] {
 		if u.bestSame == nil || compareVersionParts(cand.Parts, u.bestSame.Parts) > 0 {
 			c := cand
@@ -1042,6 +1053,14 @@ func (u *TagCandidateUpdater) Result() (sameMajor, newerMajor string) {
 		newerMajor = u.bestMajor.Raw
 	}
 	return sameMajor, newerMajor
+}
+
+// Patch is the highest newer tag of the same major.minor ("" for tags without a patch part).
+func (u *TagCandidateUpdater) Patch() string {
+	if u.bestPatch == nil {
+		return ""
+	}
+	return u.bestPatch.Raw
 }
 
 // SelectNewerTags returns the highest same-major and newer-major candidates for currentTag from tags.
@@ -1097,10 +1116,10 @@ var registryHTTPClient = &http.Client{
 // SelectNewerTagsFromRegistry lists tags via Registry HTTP API v2 (streaming JSON, pagination up to 10,000 tags,
 // Bearer token auth, and netguard SSRF protection) and returns the best same-major and newer-major tag.
 // If clientOverride is nil, the netguard-protected registryHTTPClient is used.
-func SelectNewerTagsFromRegistry(ctx context.Context, ref, currentTag string, creds RegistryCreds, clientOverride *http.Client) (string, string, error) {
+func SelectNewerTagsFromRegistry(ctx context.Context, ref, currentTag string, creds RegistryCreds, clientOverride *http.Client) (string, string, string, error) {
 	upd := NewTagCandidateUpdater(currentTag)
 	if !upd.ok {
-		return "", "", nil
+		return "", "", "", nil
 	}
 	cl := registryHTTPClient
 	if clientOverride != nil {
@@ -1124,7 +1143,7 @@ func SelectNewerTagsFromRegistry(ctx context.Context, ref, currentTag string, cr
 			resp, err = doRegistryGet(ctx, cl, fullURL, creds, bearerToken)
 		}
 		if err != nil {
-			return "", "", err
+			return "", "", "", err
 		}
 
 		if resp.StatusCode == http.StatusUnauthorized && bearerToken == "" {
@@ -1132,26 +1151,26 @@ func SelectNewerTagsFromRegistry(ctx context.Context, ref, currentTag string, cr
 			resp.Body.Close()
 			tok, terr := fetchBearerToken(ctx, cl, challenge, creds)
 			if terr != nil {
-				return "", "", terr
+				return "", "", "", terr
 			}
 			bearerToken = tok
 			resp, err = doRegistryGet(ctx, cl, fullURL, creds, bearerToken)
 			if err != nil {
-				return "", "", err
+				return "", "", "", err
 			}
 		}
 
 		if resp.StatusCode != http.StatusOK {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 			resp.Body.Close()
-			return "", "", fmt.Errorf("registry answered %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+			return "", "", "", fmt.Errorf("registry answered %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 		}
 
 		linkNext := parseNextLink(resp.Header.Get("Link"))
 		seenInPage, perr := streamTagsResponse(resp.Body, maxRemoteTags-totalSeen, upd.Consider)
 		resp.Body.Close()
 		if perr != nil {
-			return "", "", perr
+			return "", "", "", perr
 		}
 		totalSeen += seenInPage
 		if seenInPage == 0 || linkNext == "" || linkNext == nextPath {
@@ -1161,7 +1180,7 @@ func SelectNewerTagsFromRegistry(ctx context.Context, ref, currentTag string, cr
 	}
 
 	same, major := upd.Result()
-	return same, major, nil
+	return same, major, upd.Patch(), nil
 }
 
 // LatestStableTagFromRegistry queries the registry HTTP API v2 tag list for ref and returns

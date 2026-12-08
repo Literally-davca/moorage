@@ -192,6 +192,9 @@ func (s *Store) SaveCheck(ctx context.Context, c Check) (int64, error) {
 			return 0, ErrNotFound
 		}
 	}
+	if err := syncPush(ctx, tx, c); err != nil {
+		return 0, err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM check_channels WHERE check_id = ?`, c.ID); err != nil {
 		return 0, err
 	}
@@ -513,6 +516,9 @@ func (s *Store) SaveChannel(ctx context.Context, c Channel) (int64, error) {
 // DeleteChannel removes a channel and its links to checks and update settings.
 func (s *Store) DeleteChannel(ctx context.Context, id int64) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM channels WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM deliveries WHERE channel_id = ?`, id); err != nil {
 		return err
 	}
 	if st, err := s.UpdateSettings(ctx); err == nil && len(st.Channels) > 0 {

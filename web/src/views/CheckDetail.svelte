@@ -5,6 +5,7 @@
   import { isAdmin, stackLabel } from '../lib/state.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import Strip from '../lib/Strip.svelte';
+  import PushCard from './PushCard.svelte';
   import Confirm from '../lib/Confirm.svelte';
   import { ago, duration, kindName, multiLocation, pct, quorumText, statusText, targetStatus, toInput, voteText } from '../lib/checks';
   import type { LocationResult, Quorum } from '../lib/api';
@@ -173,7 +174,7 @@
               </a>
             {/if}
             <span class="meta">
-              {kindName[check.kind]} · <span class="mono">{check.kind === 'log' ? check.settings.pattern : (check.kind === 'stack' ? (check.targetDisplayName || stackLabel(check.hostId, check.target)) : check.target)}</span>
+              {kindName[check.kind]}{check.kind === 'push' ? '' : ' · '}<span class="mono">{check.kind === 'log' ? check.settings.pattern : (check.kind === 'stack' ? (check.targetDisplayName || stackLabel(check.hostId, check.target)) : check.target)}</span>
               {#if check.kind === 'log' && check.target}<span>in <span class="mono">{check.target}</span></span>{/if}
             </span>
             {#if stackHref}<a class="meta" href={stackHref}>Stack {stackLabel(check.hostId, check.stack, check.targetDisplayName)}{check.hostName ? ` on ${check.hostName}` : ''}</a>{/if}
@@ -192,6 +193,14 @@
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
     </section>
 
+    {#if check.push}<PushCard {check} />{/if}
+    {#if check.state.last?.expiry || check.state.last?.warn}
+      {@const e = check.state.last.expiry}
+      <section class="card card-pad expiry" class:soon={!!check.state.last.warn} role="status">
+        {#if e}<p><b>{e.what}</b> ends {new Date(e.at).toLocaleDateString()} ({Math.floor((Date.parse(e.at) - Date.now()) / 86400000)} days){e.issuer ? ` · ${e.issuer}` : ''}</p>{/if}
+        {#if check.state.last.warn}<p>{check.state.last.warn}</p>{/if}
+      </section>
+    {/if}
     <section class="card card-pad sounding">
       <div class="hero">
         <span class="hero-label">Uptime 24 h</span>
@@ -282,6 +291,12 @@
                 {/if}
               {/each}
               {#if inc.context.note}<p class="meta">{inc.context.note}</p>{/if}
+            {#if inc.context.body}
+              <details>
+                <summary class="meta">Output the job sent</summary>
+                <pre class="logs">{inc.context.body}</pre>
+              </details>
+            {/if}
               {#if inc.context.targets?.length}
                 <ul class="inc-locs">
                   {#each inc.context.targets as t (t.target)}
@@ -435,6 +450,13 @@
   }
   .strip-col {
     min-width: 0;
+  }
+  .expiry {
+    font-size: 13px;
+  }
+  .expiry.soon {
+    background: var(--signal-wash);
+    color: var(--signal-text);
   }
   .last {
     margin-top: 10px;

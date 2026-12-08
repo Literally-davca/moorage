@@ -314,7 +314,7 @@
     white-space: pre;
   }
   .del {
-    color: var(--down-text, var(--danger));
+    color: var(--adrift-text);
   }
   .add {
     color: var(--afloat-text);

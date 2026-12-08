@@ -44,7 +44,7 @@
     <button type="button" class="btn btn-ghost btn-sm" onclick={() => history.back()}><Icon name="minimize" /> Back to the panel</button>
   </header>
   {#if chat.info && !chat.info.enabled}
-    <p class="meta">The assistant add-on is off. An admin turns it on in <a href="#/settings/addons">Settings → Add-ons</a>.</p>
+    <p class="meta">The assistant add-on is off. An admin turns it on in <a href="#/settings/addon/assistant">Settings → Add-on settings → AI Assistant</a>.</p>
   {:else}
     <div class="card card-pad chatbox"><AssistantChat /></div>
     <details class="card card-pad cmds">

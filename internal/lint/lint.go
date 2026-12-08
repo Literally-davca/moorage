@@ -46,6 +46,7 @@ type Issue struct {
 	Line     int    `json:"line,omitempty"` // 1-based line in compose.yaml, 0 = unknown
 	Message  string `json:"message"`
 	Fix      *Fix   `json:"fix,omitempty"`
+	Alt      *Fix   `json:"alt,omitempty"` // a second way to fix it
 }
 
 // Fix is a quick fix the UI can apply with POST .../lint/fix.
@@ -83,6 +84,14 @@ type Options struct {
 	Recipes []Recipe
 	// Self turns on the rules for the stack Moorage runs from (M19B).
 	Self *SelfLint
+	// PublicPorts warns about ports open on every address; nil turns the rule off.
+	PublicPorts *PublicPorts
+}
+
+// PublicPorts tunes the public-port warning of one host.
+type PublicPorts struct {
+	VPN    string          // the host's VPN address, "" = none
+	Hidden map[string]bool // "8080/tcp" the user asked not to be warned about
 }
 
 // Blocking reports whether issues stop a save (deploy=false) or a deploy (deploy=true).
@@ -280,6 +289,18 @@ func Lint(ctx context.Context, compose, env string, o Options) []Issue {
 						}
 					}
 				}
+			}
+			_, isDB := dbPorts[int(p.Target)]
+			if key := fmt.Sprintf("%d/%s", lo, protoOf(p.Protocol)); o.PublicPorts != nil && !isDB && lo > 0 && (p.HostIP == "" || p.HostIP == "0.0.0.0" || p.HostIP == "::") && !o.PublicPorts.Hidden[key] {
+				is := Issue{Severity: Warning, Code: "public-port", Service: name, Line: ln,
+					Message: fmt.Sprintf("Port %s of %s is open on every address: Docker publishes it past ufw and similar host firewalls.", p.Published+"/"+protoOf(p.Protocol), name)}
+				if o.Self == nil && lo == hi && canBind(doc, name, key) {
+					is.Fix = &Fix{Kind: "bind-address", Label: "This machine only", Service: name, Line: ln, Keys: []string{key}, Value: "127.0.0.1"}
+					if o.PublicPorts.VPN != "" {
+						is.Alt = &Fix{Kind: "bind-address", Label: "VPN only", Service: name, Line: ln, Keys: []string{key}, Value: o.PublicPorts.VPN}
+					}
+				}
+				add(is)
 			}
 			if what, isDB := dbPorts[int(p.Target)]; isDB && !isLoopback(p.HostIP) {
 				add(Issue{Severity: Warning, Code: "db-port-public", Service: name, Line: ln,

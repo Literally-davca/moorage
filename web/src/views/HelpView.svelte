@@ -120,7 +120,7 @@
         <Icon name="wand" /> Ask AI for a quick check
       </button>
     {:else if isAdmin()}
-      <a class="btn btn-sm" href="#/settings/addons"><Icon name="wand" /> Set up AI</a>
+      <a class="btn btn-sm" href="#/settings/addon/assistant"><Icon name="wand" /> Set up AI</a>
     {/if}
   </header>
 
@@ -139,7 +139,7 @@
               <Icon name="wand" /> Ask AI
             </button>
           {:else if isAdmin()}
-            <a class="btn btn-ghost btn-sm" href="#/settings/addons">Set up AI</a>
+            <a class="btn btn-ghost btn-sm" href="#/settings/addon/assistant">Set up AI</a>
           {/if}
         </div>
       </section>

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, type TemplateCatalog, type TemplateEntry } from '../lib/api';
+  import { api, type TemplateCatalog, type TemplateEntry, type TemplateSet } from '../lib/api';
+  import TemplateSetDeploy from './TemplateSetDeploy.svelte';
   import { isAdmin, link } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
   import SkeletonCards from '../lib/SkeletonCards.svelte';
@@ -37,6 +38,7 @@
   });
   const problems = $derived((catalog?.sources ?? []).filter((s) => s.error));
 
+  let openSet = $state<TemplateSet | null>(null);
   const href = (t: TemplateEntry) => link(`templates/${encodeURIComponent(t.source)}/${encodeURIComponent(t.id)}`);
 </script>
 
@@ -91,6 +93,20 @@
     >
       <span></span>
     </AddonGate>
+  {/if}
+
+  {#if openSet}
+    <TemplateSetDeploy set={openSet} onClose={() => (openSet = null)} />
+  {:else if isAdmin() && catalog?.sets?.length && !query && !category}
+    <div class="grid">
+      {#each catalog.sets as s (s.source + '/' + s.id)}
+        <button type="button" class="card tpl set" onclick={() => (openSet = s)}>
+          <span class="top"><span class="name">{s.name}</span><span class="badge">Set of {s.templates.length}</span></span>
+          <span class="desc">{s.description}</span>
+          <span class="meta src">{s.sourceLabel}</span>
+        </button>
+      {/each}
+    </div>
   {/if}
 
   <div class="filters">
@@ -271,6 +287,19 @@
     font-size: 13px;
     color: var(--mist);
     overflow-wrap: anywhere;
+  }
+  button.set {
+    border: 0;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  button.set:hover {
+    box-shadow: 0 0 0 1px var(--rope-stronger);
+  }
+  button.set:focus-visible {
+    outline: 2px solid var(--buoy);
+    outline-offset: 1px;
   }
   .broken .desc {
     color: var(--adrift-text);

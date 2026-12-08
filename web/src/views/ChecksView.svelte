@@ -5,6 +5,7 @@
   import Icon from '../lib/Icon.svelte';
   import Strip from '../lib/Strip.svelte';
   import SkeletonRows from '../lib/SkeletonRows.svelte';
+  import SlaReport from './SlaReport.svelte';
   import { checkStatusLabel, kindName, pct, targetCount } from '../lib/checks';
   import { untilText } from '../lib/maintenance';
 
@@ -95,6 +96,7 @@
   {:else}
     <section class="card card-pad" aria-busy="true"><SkeletonRows rows={5} /></section>
   {/if}
+  {#if checks?.length}<SlaReport />{/if}
 </div>
 
 <style>

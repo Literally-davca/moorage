@@ -10,7 +10,7 @@ import (
 // the structured parts below let each channel render a rich message and let a channel's
 // preset decide what is shown (M17B). Text stays the plain-text body for compatibility.
 type Message struct {
-	Status string   `json:"status"` // down | up | test
+	Status string   `json:"status"` // down | up | warn | test
 	Title  string   `json:"title"`
 	Text   string   `json:"text"`
 	Logs   []string `json:"logs,omitempty"`

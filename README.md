@@ -238,7 +238,7 @@ Moorage detects Podman's Docker-compatible API and adapts stats, logs, health an
 - rootful: `systemctl enable --now podman.socket`, `DOCKER_HOST=unix:///run/podman/podman.sock`;
 - rootless: `systemctl --user enable --now podman.socket`, `loginctl enable-linger $USER`, `DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock`; leave `MOORAGE_PUID`/`MOORAGE_PGID` unset; ports below 1024 need `net.ipv4.ip_unprivileged_port_start`.
 
-Verified on 2026-11-27 with Podman 5.4.2 on Debian 13 (WSL 2, cgroup v2):
+Verified on 2026-12-08 with Podman 5.4.2 on Debian 13 (WSL 2, cgroup v2):
 
 | Feature | Rootful | Rootless | Notes |
 | --- | --- | --- | --- |
@@ -246,7 +246,7 @@ Verified on 2026-11-27 with Podman 5.4.2 on Debian 13 (WSL 2, cgroup v2):
 | Logs over WebSocket, stats | ✓ | ✓ | |
 | Web terminal (exec) | ✓ | ✓ | needs `MOORAGE_TERMINAL=true` |
 | Down, delete stack | ✓ | ✓ | |
-| Moorage in a container: own stack detected, Saved not applied, Apply & restart through the helper | – | ✓ | `scripts/dev/podman-selfstack.sh`, started with `podman compose` (podman-compose 1.3) |
+| Moorage in a container: own stack detected, Saved not applied, Apply & restart through the helper | ✓ | ✓ | `scripts/dev/podman-selfstack.sh`, started with `podman compose` (podman-compose 1.3) |
 
 Limits: with rootless Podman the Apply & restart helper can't join the host's network, so it checks Moorage from the container network (and says so when it could only see Moorage's own health mark); `network_mode: host` for Moorage itself gets a warning there. Without systemd lingering (`loginctl enable-linger`) rootless containers stop when you log out. Fully qualified image names (`docker.io/library/…`) avoid Podman's short-name prompt.
 
@@ -294,7 +294,8 @@ Every variable with its default and possible values is also in [compose.yaml](co
 | `MOORAGE_STATUS_PUBLIC_URL` | – | hub: public address of that listener, used in links to status pages; *UI* |
 | `MOORAGE_AGENT_LISTEN` | `:5081` | hub: TLS port agents connect to; `off` disables pairing |
 | `MOORAGE_AGENT_PUBLIC_ADDR` | – | hub: `host:port` agents dial, prefills `MOORAGE_HUB` in the generated agent compose; *UI* |
-| `MOORAGE_HUB` | – | agent: `host:port` of the hub's agent port |
+| `MOORAGE_HUB` | – | agent: `host:port` of the hub's agent port; add a standby after a comma ([docs/standby.md](docs/standby.md)) |
+| `MOORAGE_STANDBY_OF` | – | run as a passive [standby](docs/standby.md) of the hub at this `host:port` |
 | `MOORAGE_JOIN_TOKEN` | – | agent: one-time token from the hub, first start only |
 | `MOORAGE_READ_ONLY` | `false` | host lock: refuse every change on this host (enforced by the agent itself); wins over the other locks |
 | `MOORAGE_HOST_TERMINAL` | `false` | host lock: admins can open a shell on the host itself (in a short-lived helper container) |

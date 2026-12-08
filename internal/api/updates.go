@@ -29,6 +29,7 @@ type stackImagesDTO struct {
 	Status         string                `json:"status"`
 	Running        int                   `json:"running"`
 	Policy         string                `json:"policy"`
+	TagLevel       string                `json:"tagLevel"`
 	AutoReason     string                `json:"autoReason,omitempty"`
 	CheckedAt      time.Time             `json:"checkedAt,omitzero"`
 	Services       []store.ImageCheckRow `json:"services"`
@@ -258,6 +259,7 @@ func (s *Server) getStackImages(w http.ResponseWriter, r *http.Request) {
 		Status:     st.Status,
 		Running:    st.Running,
 		Policy:     pol.Policy,
+		TagLevel:   pol.TagLevel,
 		AutoReason: autoDisabledReason(he.ReadOnly, st.Managed),
 		CheckedAt:  checkedAt,
 		Services:   rows,
@@ -278,15 +280,25 @@ func (s *Server) saveStackImagePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Policy string `json:"policy"`
+		Policy   string  `json:"policy"`
+		TagLevel *string `json:"tagLevel"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
 	switch req.Policy {
 	case store.PolicyOff, store.PolicyNotify, store.PolicyAuto:
+	case "":
+		if req.TagLevel != nil {
+			break
+		}
+		fallthrough
 	default:
 		writeErr(w, http.StatusBadRequest, "Pick a policy: off, notify or auto.")
+		return
+	}
+	if l := req.TagLevel; l != nil && *l != "" && *l != store.TagPatch && *l != store.TagMinor {
+		writeErr(w, http.StatusBadRequest, "Pick version updates: off, patch or minor.")
 		return
 	}
 	ctx := r.Context()
@@ -297,7 +309,7 @@ func (s *Server) saveStackImagePolicy(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
-	if req.Policy == store.PolicyAuto {
+	if req.Policy == store.PolicyAuto || (req.TagLevel != nil && *req.TagLevel != "") {
 		if reason := autoDisabledReason(he.ReadOnly, st.Managed); reason != "" {
 			writeErr(w, http.StatusForbidden, reason)
 			return
@@ -306,7 +318,12 @@ func (s *Server) saveStackImagePolicy(w http.ResponseWriter, r *http.Request) {
 	cur, _ := s.store.StackUpdatePolicy(ctx, hostID, name)
 	cur.HostID = hostID
 	cur.Stack = name
-	cur.Policy = req.Policy
+	if req.Policy != "" {
+		cur.Policy = req.Policy
+	}
+	if req.TagLevel != nil {
+		cur.TagLevel = *req.TagLevel
+	}
 	// If the user explicitly switches back to Auto, clear skipped digests so they can opt back in.
 	if req.Policy == store.PolicyAuto {
 		cur.SkippedDigests = map[string]string{}
@@ -315,8 +332,8 @@ func (s *Server) saveStackImagePolicy(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
-	s.log.Info("stack image policy saved", "host", hostID, "stack", name, "policy", req.Policy, "user", currentUser(r).Username)
-	writeJSON(w, http.StatusOK, map[string]string{"policy": req.Policy})
+	s.log.Info("stack image policy saved", "host", hostID, "stack", name, "policy", cur.Policy, "versions", cur.TagLevel, "user", currentUser(r).Username)
+	writeJSON(w, http.StatusOK, map[string]string{"policy": cur.Policy, "tagLevel": cur.TagLevel})
 }
 
 func (s *Server) checkStackImagesNow(w http.ResponseWriter, r *http.Request) {

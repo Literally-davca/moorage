@@ -85,7 +85,7 @@ func TestParseKuma(t *testing.T) {
 		}
 	}
 
-	want := []string{"Website", "API health", "Postgres", "Router", "DNS", "Status JSON", "Website (2)"}
+	want := []string{"Website", "API health", "Postgres", "Router", "DNS", "Backup job", "Status JSON", "Website (2)"}
 	if got := checkNames(p); !reflect.DeepEqual(got, want) {
 		t.Fatalf("checks: got %v want %v", got, want)
 	}
@@ -112,8 +112,11 @@ func TestParseKuma(t *testing.T) {
 	if c := checkByName(t, p, "Website (2)"); c.Settings.Method != "HEAD" || c.Key != "check:11" {
 		t.Errorf("duplicate name: %+v", c)
 	}
-	if got := skippedNames(p, "check"); !reflect.DeepEqual(got, []string{"Containers", "Nginx container", "Backup job", "Admin panel", "Postgres DB"}) {
+	if got := skippedNames(p, "check"); !reflect.DeepEqual(got, []string{"Containers", "Nginx container", "Admin panel", "Postgres DB"}) {
 		t.Errorf("skipped checks: %v", got)
+	}
+	if job := checkByName(t, p, "Backup job"); job.Kind != monitor.KindPush || job.Interval != 3600 || len(job.Warnings) != 1 {
+		t.Errorf("push: %+v", job)
 	}
 }
 

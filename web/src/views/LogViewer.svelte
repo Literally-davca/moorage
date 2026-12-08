@@ -756,7 +756,7 @@
     color: var(--foam);
   }
   .ctr.tone-5 {
-    background: var(--hull);
+    background: var(--well);
     color: var(--mist);
     box-shadow: inset 0 0 0 1px var(--rope-strong);
   }
@@ -850,7 +850,7 @@
     margin: 4px 14px 8px 36px;
     padding: 8px 12px;
     border-radius: var(--r-md);
-    background: var(--hull);
+    background: var(--well);
     box-shadow: inset 0 0 0 1px var(--rope);
     display: grid;
     gap: 4px;

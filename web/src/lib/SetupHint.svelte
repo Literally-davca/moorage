@@ -60,7 +60,7 @@
     border-left: 3px solid var(--buoy);
   }
   .hint.warn {
-    border-left-color: var(--warn);
+    border-left-color: var(--signal);
   }
   .hint-head {
     display: flex;
@@ -74,7 +74,7 @@
     flex-shrink: 0;
   }
   .hint.warn .hint-icon {
-    color: var(--warn);
+    color: var(--signal-text);
   }
   .hint-copy {
     flex: 1;

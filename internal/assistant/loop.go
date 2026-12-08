@@ -39,6 +39,7 @@ type Link struct {
 	URL     string `json:"url"`
 	Label   string `json:"label,omitempty"`
 	Primary bool   `json:"primary,omitempty"`
+	Down    bool   `json:"down,omitempty"` // did not answer the hub
 }
 
 // Choice is a question with buttons (ask_choice, M19E).

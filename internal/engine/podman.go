@@ -224,6 +224,7 @@ func podmanStat(id string, first, second container.StatsResponse) Stat {
 	s := Stat{ID: id}
 	s.CPU, s.CPUNote = podmanCPU(first, second)
 	memStat(&s, second.MemoryStats)
+	netStat(&s, second)
 	return s
 }
 

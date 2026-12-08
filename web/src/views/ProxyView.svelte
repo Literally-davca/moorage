@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, type ProxyCert, type ProxyConfig, type ProxyInfo } from '../lib/api';
+  import { api, type Check, type ProxyCert, type ProxyConfig, type ProxyInfo } from '../lib/api';
   import { app, currentHost, link } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
   import Confirm from '../lib/Confirm.svelte';
@@ -13,13 +13,29 @@
   let busy = $state(false);
   let saved = $state('');
   let form = $state<ProxyConfig>({ kind: 'caddy', challenge: 'http' });
-  let dnsToken = $state('');
+  let dns = $state<Record<string, string>>({});
+  const providers: Record<string, { label: string; fields: { name: string; label: string; secret?: boolean; optional?: boolean }[] }> = {
+    cloudflare: { label: 'Cloudflare', fields: [{ name: 'CF_DNS_API_TOKEN', label: 'API token (Zone · DNS · Edit)', secret: true }] },
+    desec: { label: 'deSEC', fields: [{ name: 'DESEC_TOKEN', label: 'API token', secret: true }] },
+    hetzner: { label: 'Hetzner', fields: [{ name: 'HETZNER_API_TOKEN', label: 'Hetzner Cloud API token (read & write)', secret: true }] },
+    route53: {
+      label: 'Route 53',
+      fields: [
+        { name: 'AWS_ACCESS_KEY_ID', label: 'Access key ID' },
+        { name: 'AWS_SECRET_ACCESS_KEY', label: 'Secret access key', secret: true },
+        { name: 'AWS_REGION', label: 'Region', optional: true },
+        { name: 'AWS_HOSTED_ZONE_ID', label: 'Hosted zone ID', optional: true },
+      ],
+    },
+  };
   let tunnelToken = $state('');
   let confirmRemove = $state(false);
   let confirmPublic = $state(false);
   let publicDomain = $state('');
   // Certificate state per domain, checked on demand (each check dials the domain).
   let certs = $state<Record<string, ProxyCert | 'loading' | { failed: string }>>({});
+  let checks = $state<Check[]>([]);
+  void api.checks().then((r) => (checks = r)).catch(() => {});
   async function checkCert(domain: string, fresh = false) {
     certs[domain] = 'loading';
     try {
@@ -49,8 +65,8 @@
     error = '';
     saved = '';
     try {
-      await api.setProxy({ ...form, dnsToken: dnsToken.trim() || undefined });
-      dnsToken = '';
+      await api.setProxy({ ...form, dns });
+      dns = {};
       saved = form.kind === 'external' ? 'Saved. Moorage writes labels for your proxy.' : 'The proxy is running.';
       await load();
     } catch (e) {
@@ -116,7 +132,7 @@
       <p class="warn"><Icon name="alert" /> Ports {info.portsTaken.join(', ')} are in use. Pick External to keep that proxy, or stop it first.</p>
     {/if}
     <div class="kinds" role="radiogroup" aria-label="Proxy">
-      {#each [{ k: 'caddy', t: 'Caddy', d: 'Simplest; certificates by itself (HTTP challenge).' }, { k: 'traefik', t: 'Traefik', d: 'HTTP or DNS challenge (Cloudflare), wildcards, no open ports needed for certificates.' }, { k: 'external', t: 'External', d: 'Your own proxy (NPM, Traefik, Caddy…): Moorage only writes labels.' }] as o (o.k)}
+      {#each [{ k: 'caddy', t: 'Caddy', d: 'Simplest; certificates by itself (HTTP challenge).' }, { k: 'traefik', t: 'Traefik', d: 'HTTP or DNS challenge, wildcards, no open ports needed for certificates.' }, { k: 'external', t: 'External', d: 'Your own proxy (NPM, Traefik, Caddy…): Moorage only writes labels.' }] as o (o.k)}
         <label class="kind" class:on={form.kind === o.k}>
           <input type="radio" name="kind" value={o.k} bind:group={form.kind} />
           <strong>{o.t}</strong><span class="meta">{o.d}</span>
@@ -141,14 +157,23 @@
         {#if form.kind === 'traefik'}
           <label>Certificates
             <Select label="Certificates" value={form.challenge} onchange={(v) => (form.challenge = v as 'http' | 'dns')}
-              items={[{ value: 'http', label: 'HTTP challenge (ports 80/443 open to the internet)' }, { value: 'dns', label: 'DNS challenge – Cloudflare (no open ports, wildcards)' }]} />
+              items={[{ value: 'http', label: 'HTTP challenge (ports 80/443 open to the internet)' }, { value: 'dns', label: 'DNS challenge (no open ports, wildcards)' }]} />
           </label>
         {/if}
       </div>
       {#if form.kind === 'traefik' && form.challenge === 'dns'}
-        <label>Cloudflare API token <span class="meta">(Zone · DNS · Edit; stored in the add-ons .env, never in compose)</span>
-          <input class="field mono" type="password" bind:value={dnsToken} placeholder={form.dnsTokenSet ? '•••••••• (kept)' : ''} autocomplete="off" />
+        {@const provider = form.dnsProvider || 'cloudflare'}
+        {@const kept = !!info.config?.dnsTokenSet && (info.config.dnsProvider || 'cloudflare') === provider}
+        <label>DNS provider
+          <Select label="DNS provider" value={provider} onchange={(v) => ((form.dnsProvider = v), (dns = {}))}
+            items={Object.entries(providers).map(([value, p]) => ({ value, label: p.label }))} />
         </label>
+        {#each providers[provider]?.fields ?? [] as f (f.name)}
+          <label>{f.label} {#if f.optional}<span class="meta">(optional)</span>{/if}
+            <input class="field mono" type={f.secret ? 'password' : 'text'} bind:value={() => dns[f.name] ?? '', (v) => (dns[f.name] = v)} placeholder={kept && !f.optional ? '•••••••• (kept)' : ''} autocomplete="off" spellcheck="false" />
+          </label>
+        {/each}
+        <p class="meta">Stored in the add-ons .env, never in compose.</p>
       {/if}
       <p class="meta">Domains ending in .lan, .home.arpa or .internal get a certificate from the proxy's own CA; browsers warn about it.</p>
     {/if}
@@ -170,6 +195,8 @@
     {:else}
       <ul class="rows">
         {#each info.domains as d (d.domain)}
+          {@const watched = checks.find((c) => c.kind === 'tls' && (c.target === d.domain || c.target === d.domain + ':443'))}
+          {@const reg = checks.find((c) => c.kind === 'domain' && (d.domain === c.target || d.domain.endsWith('.' + c.target)))}
           <li>
             <a class="mono" href={'https://' + d.domain} target="_blank" rel="noopener noreferrer">{d.domain}</a>
             <a class="meta" href={link('stacks/' + encodeURIComponent(d.stack))}>{d.stack} · {d.service}</a>
@@ -181,6 +208,8 @@
                 <button type="button" class="btn btn-sm" onclick={() => ((publicDomain = d.domain), (confirmPublic = true))}>Public via tunnel…</button>
               {/if}
             {/if}
+            <a class="btn btn-sm btn-ghost" href={watched ? `#/checks/${watched.id}` : '#/checks/new?kind=tls&target=' + encodeURIComponent(d.domain)}>{watched ? 'Certificate watched' : 'Watch expiry'}</a>
+            <a class="btn btn-sm btn-ghost" href={reg ? `#/checks/${reg.id}` : '#/checks/new?kind=domain&target=' + encodeURIComponent(d.domain)}>{reg ? 'Registration watched' : 'Watch registration'}</a>
             {#if certs[d.domain] === undefined}
               <button type="button" class="btn btn-sm btn-ghost" onclick={() => checkCert(d.domain)}>Check certificate</button>
             {:else if certs[d.domain] === 'loading'}

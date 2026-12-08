@@ -2,7 +2,9 @@ package api
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -31,6 +33,13 @@ func startTestSSHServer(t *testing.T, authorized ssh.PublicKey) (addr, hostFP st
 		}
 		return nil, errors.New("denied")
 	}}
+	// a real sshd offers several host keys: the confirmed one must be the ed25519 one
+	ec, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	ecSigner, err := ssh.NewSignerFromKey(ec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AddHostKey(ecSigner)
 	cfg.AddHostKey(signer)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

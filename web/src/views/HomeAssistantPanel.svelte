@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { api, type HomeAssistantConfig } from '../lib/api';
+  import { api, type HaAction, type HaApproval, type HaRule, type HomeAssistantConfig, type HomeAssistantInput } from '../lib/api';
+  import Select from '../lib/Select.svelte';
   import Icon from '../lib/Icon.svelte';
   import SkeletonRows from '../lib/SkeletonRows.svelte';
   import { app } from '../lib/state.svelte';
@@ -14,7 +15,44 @@
   let username = $state('');
   let password = $state('');
   let prefix = $state('homeassistant');
-  // Command buttons (Restart, Update images) for ticked stacks; off by default.
+  // Command buttons for ticked stacks; off by default.
+  const actions: { id: HaAction; label: string }[] = [
+    { id: 'restart', label: 'Restart' },
+    { id: 'update', label: 'Update images' },
+    { id: 'start', label: 'Start' },
+    { id: 'stop', label: 'Stop' },
+  ];
+  const ruleItems = [
+    { value: '', label: 'Default' },
+    { value: 'off', label: 'Off' },
+    { value: 'allow', label: 'Allowed' },
+    { value: 'approve', label: 'Needs approval' },
+  ];
+  let commandActions = $state<HaAction[]>(['restart', 'update']);
+  let requireApproval = $state(false);
+  let asSwitch = $state(false);
+  let rules = $state<NonNullable<HomeAssistantInput['commandRules']>>({});
+  let approvals = $state<HaApproval[]>([]);
+  function toggleAction(a: HaAction) {
+    commandActions = commandActions.includes(a) ? commandActions.filter((x) => x !== a) : [...commandActions, a];
+  }
+  async function loadApprovals() {
+    approvals = await api.haApprovals().catch(() => []);
+  }
+  $effect(() => {
+    void loadApprovals();
+    const t = setInterval(() => !document.hidden && void loadApprovals(), 10000);
+    return () => clearInterval(t);
+  });
+  const decide = (id: number, decision: 'approve' | 'reject') =>
+    run(async () => {
+      try {
+        await api.decideHaApproval(id, decision);
+        message = decision === 'approve' ? 'Approved. The command is running.' : 'Rejected.';
+      } finally {
+        await loadApprovals();
+      }
+    });
   let commands = $state(false);
   let commandStacks = $state<string[]>([]);
   let newSecret = $state(false);
@@ -45,6 +83,10 @@
     commands = !!c.commands;
     commandStacks = [...(c.commandStacks ?? [])];
     newSecret = false;
+    commandActions = [...(c.commandActions ?? ['restart', 'update'])];
+    requireApproval = !!c.commandRequireApproval;
+    asSwitch = !!c.commandSwitch;
+    rules = { ...(c.commandRules ?? {}) };
     if (commands) void loadStacks();
   }
 
@@ -69,6 +111,10 @@
       prefix: prefix.trim() || 'homeassistant',
       commands,
       commandStacks,
+      commandActions,
+      commandRequireApproval: requireApproval,
+      commandSwitch: asSwitch,
+      commandRules: rules,
       newSecret,
     };
   }
@@ -129,6 +175,20 @@
       </p>
     {/if}
 
+    {#if approvals.length}
+      <section class="approvals" aria-label="Commands waiting for approval">
+        <strong>Waiting for your approval</strong>
+        {#each approvals as a (a.id)}
+          <div class="approval">
+            <span>{actions.find((x) => x.id === a.action)?.label} <span class="mono">{a.stack}</span> on {app.hosts.find((h) => h.id === a.hostId)?.name ?? a.hostId}</span>
+            <span class="meta">until {new Date(a.expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+            <button type="button" class="btn btn-sm btn-primary" disabled={busy} onclick={() => decide(a.id, 'approve')}>Approve</button>
+            <button type="button" class="btn btn-sm btn-ghost" disabled={busy} onclick={() => decide(a.id, 'reject')}>Reject</button>
+          </div>
+        {/each}
+      </section>
+    {/if}
+
     <form class="ha-form" onsubmit={save}>
       <label class="full field-col">
         <span class="meta">MQTT broker URL</span>
@@ -181,13 +241,21 @@
         <legend class="meta">Command buttons</legend>
         <label class="check">
           <input type="checkbox" bind:checked={commands} onchange={() => commands && void loadStacks()} />
-          Allow Restart and Update images buttons in Home Assistant for the stacks ticked below
+          Allow Home Assistant to control the stacks ticked below
         </label>
         {#if commands}
           <p class="meta">
             Anyone who can publish to your broker can press them: give Moorage's broker user its own topic ACL (see docs/home-assistant.md).
             Moorage's own stack and read-only hosts never get buttons. Every press is in the audit log.
           </p>
+          <div class="hs">
+            <strong class="meta">By default</strong>
+            {#each actions as a (a.id)}
+              <label class="check"><input type="checkbox" checked={commandActions.includes(a.id)} onchange={() => toggleAction(a.id)} /> {a.label}</label>
+            {/each}
+          </div>
+          <label class="check"><input type="checkbox" bind:checked={requireApproval} /> Require admin approval (a request lasts 15 minutes)</label>
+          <label class="check"><input type="checkbox" bind:checked={asSwitch} /> Show Start and Stop as one switch</label>
           {#each hostStacks as hs (hs.host)}
             <div class="hs">
               <strong class="meta">{hs.name}</strong>
@@ -199,6 +267,22 @@
               {/each}
             </div>
           {/each}
+          {#if commandStacks.length}
+            <details>
+              <summary class="meta">Different rules for single stacks</summary>
+              {#each commandStacks as key (key)}
+                <div class="hs rule">
+                  <span class="mono">{app.hosts.find((h) => key.startsWith(h.id + '/'))?.name ?? ''} / {key.slice(key.indexOf('/') + 1)}</span>
+                  {#each actions as a (a.id)}
+                    <span class="meta rule-cell">{a.label}
+                      <Select label={`${a.label} for ${key}`} value={rules[key]?.[a.id] ?? ''} items={ruleItems}
+                        onchange={(v) => (rules[key] = { ...rules[key], [a.id]: v as HaRule })} />
+                    </span>
+                  {/each}
+                </div>
+              {/each}
+            </details>
+          {/if}
           <label class="check">
             <input type="checkbox" bind:checked={newSecret} /> Make a new secret topic when saving (the buttons are published again)
           </label>
@@ -224,7 +308,6 @@
   .bpanel {
     display: grid;
     gap: 10px;
-    padding: 10px 0;
   }
   .ha-form {
     display: grid;
@@ -250,6 +333,27 @@
     display: flex;
     flex-wrap: wrap;
     gap: 4px 14px;
+    align-items: center;
+  }
+  .approvals {
+    display: grid;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--signal-wash);
+  }
+  .approval {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .rule {
+    padding: 4px 0;
+  }
+  .rule-cell {
+    display: inline-flex;
+    gap: 4px;
     align-items: center;
   }
   .ractions {

@@ -85,3 +85,20 @@ func must(t *testing.T, err error) {
 		t.Fatal(err)
 	}
 }
+
+func TestSingleFileMount(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "app.conf")
+	must(t, os.WriteFile(src, []byte("listen 80"), 0o644))
+	m := Manifest{ID: "x", Parts: []Part{{Name: "binds/0", Kind: PartBind}}}
+	var buf bytes.Buffer
+	must(t, Write(&buf, &m, map[string]string{"binds/0": src}))
+	if !m.Parts[0].File {
+		t.Fatal("not marked as a file")
+	}
+	dst := filepath.Join(t.TempDir(), "app.conf")
+	must(t, os.WriteFile(dst, nil, 0o600))
+	must(t, Extract(&buf, map[string]string{"binds/0": dst}))
+	if b, _ := os.ReadFile(dst); string(b) != "listen 80" {
+		t.Fatalf("restored %q", b)
+	}
+}

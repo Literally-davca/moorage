@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -27,6 +28,8 @@ type navSummaryDTO struct {
 	Failing []navFailingCheck `json:"failing"`
 	// MCPDrafts is the number of pending MCP drafts waiting for human approval.
 	MCPDrafts int `json:"mcpDrafts"`
+	// MQTTApprovals is the number of Home Assistant commands waiting for an admin.
+	MQTTApprovals int `json:"mqttApprovals"`
 	// Settings: one-line state per Settings section for the side list (M21D, admins only).
 	Settings map[string]navSectionState `json:"settings,omitempty"`
 	// StartWarnings: non-fatal startup configuration warnings (M22, admins only).
@@ -106,6 +109,10 @@ func (s *Server) navSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	if currentUser(r).Role == "admin" {
 		out.Settings = s.settingsStates(ctx)
+		if list, err := s.pendingHAApprovals(ctx); err == nil && len(list) > 0 {
+			out.MQTTApprovals = len(list)
+			out.Settings["addons"] = navSectionState{fmt.Sprintf("%d to approve", len(list)), "warn"}
+		}
 		sw := s.startWarnings()
 		sw = append(sw, s.selfEnvWarnings(ctx)...)
 		out.StartWarnings = sw

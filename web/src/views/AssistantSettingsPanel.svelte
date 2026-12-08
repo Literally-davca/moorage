@@ -334,7 +334,6 @@
   .apanel {
     display: grid;
     gap: 10px;
-    padding: 10px 0;
   }
   .apanel h4 {
     margin: 8px 0 0;

@@ -41,6 +41,7 @@ type Index struct {
 	Format    int          `json:"format"`
 	Name      string       `json:"name"`
 	Templates []IndexEntry `json:"templates"`
+	Sets      []Set        `json:"sets,omitempty"`
 }
 
 // IndexEntry lists the files of one template.
@@ -137,6 +138,7 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string, allowLocal bool) (In
 		}
 		out = append(out, ft)
 	}
+	idx.Sets = cleanSets(idx.Sets, seen)
 	return idx, out, nil
 }
 

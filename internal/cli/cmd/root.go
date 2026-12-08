@@ -27,6 +27,7 @@ type rootOpts struct {
 	quiet   bool
 	yes     bool
 	version string
+	profile string
 }
 
 type ServerHooks struct {
@@ -58,6 +59,7 @@ func newRootCmd(version string, hooks ServerHooks) *cobra.Command {
 	pf.StringVar(&opts.token, "token", "", "API bearer token (mrg_...) or MOORAGE_TOKEN")
 	pf.StringVar(&opts.socket, "socket", "", "local Unix socket path or MOORAGE_SOCKET")
 	pf.StringVar(&opts.dataDir, "data-dir", "", "Moorage data directory (for finding moorage.sock)")
+	pf.StringVar(&opts.profile, "profile", "", "connection profile (see moorage config)")
 	pf.BoolVar(&opts.jsonOut, "json", false, "output raw JSON")
 	pf.BoolVarP(&opts.quiet, "quiet", "q", false, "minimal output (ids/names only)")
 	pf.BoolVarP(&opts.yes, "yes", "y", false, "skip confirmation prompts")
@@ -113,14 +115,19 @@ func newRootCmd(version string, hooks ServerHooks) *cobra.Command {
 		newAuditCmd(opts),
 		newCLITuiCmd(opts),
 		newAskCmd(opts),
+		newConfigCmd(opts),
 	)
 	return root
 }
 
 func (o *rootOpts) client() (*client.Client, error) {
+	url, token, err := o.remote()
+	if err != nil {
+		return nil, err
+	}
 	return client.New(client.Options{
-		URL:     o.url,
-		Token:   o.token,
+		URL:     url,
+		Token:   token,
 		Socket:  o.socket,
 		DataDir: o.dataDir,
 		Host:    o.host,

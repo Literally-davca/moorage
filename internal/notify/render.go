@@ -54,6 +54,10 @@ func Render(kind string, c Config, m Message) (Request, error) {
 		return renderPushover(c, m, v)
 	case "smtp":
 		return renderEmail(c, m, v)
+	case "plugin":
+		// Send adds the channel's settings: a preview must not show the token.
+		return jsonRequest("PLUGIN", "", map[string]any{"type": "notify", "status": v.Status, "event": v.Event, "sender": v.Sender,
+			"title": v.Title, "text": v.Description, "fields": v.Fields, "logs": v.Logs, "url": v.URL}, nil)
 	}
 	return Request{}, fmt.Errorf("unknown channel type %q", kind)
 }
@@ -118,6 +122,8 @@ func statusMark(status string) string {
 		return "🔴"
 	case "up":
 		return "🟢"
+	case "warn":
+		return "🟡"
 	}
 	return "🔵"
 }

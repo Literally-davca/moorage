@@ -33,7 +33,7 @@ func newSelfEngine(t *testing.T, launch func(context.Context) error) *Engine {
 
 func TestSelfStackRefusesStopDownDelete(t *testing.T) {
 	e := newSelfEngine(t, nil)
-	for _, a := range []string{"down", "stop", "up", "update"} {
+	for _, a := range []string{"down", "down-volumes", "stop", "up", "update"} {
 		if _, err := e.RunAction("moorage", a); !errors.Is(err, ErrSelfStack) {
 			t.Errorf("%s: want ErrSelfStack, got %v", a, err)
 		}

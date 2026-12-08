@@ -75,14 +75,20 @@ func (s *Server) hostServiceLinks(w http.ResponseWriter, r *http.Request) {
 		out = append(out, stackServiceLinks{Stack: sm.Name, Status: sm.Status, Managed: sm.Managed, Self: sm.Self, Links: links})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Stack < out[j].Stack })
+	lists := make([][]serviceLink, len(out))
+	for i := range out {
+		lists[i] = out[i].Links
+	}
+	s.checkReach(ctx, lists...)
 	writeJSON(w, http.StatusOK, map[string]any{"stacks": out})
 }
 
-// portFixReq: publish a loopback-only port on the VPN address or on every address.
+// portFixReq moves a published port: from loopback to the VPN or every address, or from
+// every address to loopback or the VPN.
 type portFixReq struct {
 	Service string `json:"service"`
 	Port    string `json:"port"` // the published port as the container reports it
-	Mode    string `json:"mode"` // vpn | all
+	Mode    string `json:"mode"` // vpn | all | local
 	Confirm bool   `json:"confirm"`
 }
 
@@ -109,21 +115,21 @@ func (s *Server) fixStackPorts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b, ok := engine.ParsePortString(req.Port)
-	if !ok || !engine.IsLoopbackIP(b.IP) {
-		writeErr(w, http.StatusBadRequest, "Only a port published on 127.0.0.1 can be fixed here.")
-		return
-	}
+	loop := ok && engine.IsLoopbackIP(b.IP)
+	open := ok && b.IP == ""
 	newIP := ""
-	switch req.Mode {
-	case "all":
-	case "vpn":
+	switch {
+	case req.Mode == "all" && loop:
+	case req.Mode == "local" && open:
+		newIP = "127.0.0.1"
+	case req.Mode == "vpn" && (loop || open):
 		newIP = s.vpnAddress(ctx, hostID)
 		if newIP == "" {
 			writeErr(w, http.StatusBadRequest, "This host has no VPN address. Add it in Hosts → Addresses, or use Set link.")
 			return
 		}
 	default:
-		writeErr(w, http.StatusBadRequest, "Unknown mode.")
+		writeErr(w, http.StatusBadRequest, "This port can't be changed that way.")
 		return
 	}
 	compose, err := rewritePortLine(st.Compose, b, newIP)
@@ -175,7 +181,14 @@ func (s *Server) vpnAddress(ctx context.Context, hostID string) string {
 // rewritePortLine changes the bind address of one short-syntax port entry, keeping the
 // rest of the file (comments, quotes, line endings) as it is.
 func rewritePortLine(compose string, b engine.PortBinding, newIP string) (string, error) {
-	pat := regexp.MustCompile(`^(\s*-\s*["']?)(127\.0\.0\.1|localhost):` + strconv.Itoa(b.Public) + `:` + strconv.Itoa(b.Private) + `((?:/(?:tcp|udp))?["']?\s*(?:#.*)?)(\r?)$`)
+	from, proto := `(?:127\.0\.0\.1|localhost):`, `(?:/tcp)?`
+	if b.IP == "" {
+		from = `(?:0\.0\.0\.0:)?`
+	}
+	if b.Proto == "udp" {
+		proto = `/udp`
+	}
+	pat := regexp.MustCompile(`^(\s*-\s*["']?)` + from + strconv.Itoa(b.Public) + `:` + strconv.Itoa(b.Private) + `(` + proto + `["']?\s*(?:#.*)?)(\r?)$`)
 	lines := strings.Split(compose, "\n")
 	found := -1
 	for i, l := range lines {
@@ -200,7 +213,11 @@ func rewritePortLine(compose string, b engine.PortBinding, newIP string) (string
 		}
 		repl += ip + ":"
 	}
-	repl += strconv.Itoa(b.Public) + ":" + strconv.Itoa(b.Private) + "${3}${4}"
+	repl += strconv.Itoa(b.Public) + ":" + strconv.Itoa(b.Private) + "${2}${3}"
+	// an unquoted "[ipv6]:80:80" would read as a YAML list
+	if m := pat.FindStringSubmatch(lines[found]); strings.Contains(newIP, ":") && !strings.ContainsAny(m[1], `"'`) {
+		return "", fmt.Errorf("quote the port %d in compose.yaml first", b.Public)
+	}
 	lines[found] = pat.ReplaceAllString(lines[found], repl)
 	return strings.Join(lines, "\n"), nil
 }

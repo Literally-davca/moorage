@@ -161,6 +161,11 @@ type HostInfo struct {
 	StacksDirs      []StacksDirEntry `json:"stacksDirs,omitempty"`
 	MountMismatches []MountMismatch  `json:"mountMismatches,omitempty"`
 	InContainer     bool             `json:"inContainer,omitempty"`
+	// RestoreCreates: a data restore works on a stack without containers (a move needs
+	// it); false from older agents.
+	RestoreCreates bool `json:"restoreCreates,omitempty"`
+	// Arch is the CPU architecture in Go's names (amd64, arm64, …); "" from older agents.
+	Arch string `json:"arch,omitempty"`
 }
 
 // StacksDirEntry describes one configured or mount-detected stacks directory.
@@ -359,6 +364,7 @@ func (e *Engine) Host(ctx context.Context) HostInfo {
 		StacksDirs:      e.StacksDirsInfo(),
 		MountMismatches: mismatches,
 		InContainer:     inCtr,
+		RestoreCreates:  true,
 		Locks:           e.Locks(),
 		HostIP:          e.cfg.HostIP,
 		BaseDomain:      e.cfg.BaseDomain,
@@ -376,6 +382,7 @@ func (e *Engine) Host(ctx context.Context) HostInfo {
 	}
 	h.Reachable = true
 	h.Name = info.Info.Name
+	h.Arch = NormalizeArch(info.Info.Architecture)
 	h.DockerVersion = info.Info.ServerVersion
 	h.Engine, h.EngineVersion = EngineDocker, info.Info.ServerVersion
 	if id, ok := e.detectEngine(ctx); ok {

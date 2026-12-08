@@ -3,7 +3,7 @@
 // Nothing is stored on the server; a reload ends the chat.
 
 import { untrack } from 'svelte';
-import { api, type AssistantAction, type AssistantEvent, type AssistantLink, type AssistantStatus, type AssistantCommand } from './api';
+import { api, type AssistantAction, type AssistantEvent, type AssistantLink, type AssistantStatus, type AssistantCommand, type Attachment } from './api';
 import { app, currentHost } from './state.svelte';
 import { currentNotices, type PageNotice } from './pageNotices.svelte';
 
@@ -18,7 +18,7 @@ export interface ReadEntry {
 }
 
 export type ChatItem =
-  | { kind: 'user'; text: string }
+  | { kind: 'user'; text: string; files?: Attachment[] }
   | {
       kind: 'assistant';
       text: string;
@@ -49,6 +49,8 @@ export const MAX_MESSAGE_BYTES = 32 * 1024;
 
 export const chat = $state({
   items: [] as ChatItem[],
+  files: [] as Attachment[], // attached to the message being written
+  fileError: '',
   busy: false,
   status: '' as string, // "Reading stack immich…"
   statusSince: 0,
@@ -92,14 +94,16 @@ export function userMessageCount(): number {
 }
 
 function history() {
-  const out: { role: string; text: string }[] = [];
-  const push = (role: string, text: string) => {
+  const out: { role: string; text: string; attachments?: Attachment[] }[] = [];
+  const push = (role: string, text: string, files?: Attachment[]) => {
     const last = out[out.length - 1];
-    if (last?.role === role) last.text += '\n' + text;
-    else out.push({ role, text });
+    if (last?.role === role) {
+      last.text += '\n' + text;
+      if (files?.length) last.attachments = [...(last.attachments ?? []), ...files];
+    } else out.push({ role, text, attachments: files?.length ? [...files] : undefined });
   };
   for (const it of chat.items) {
-    if (it.kind === 'user') push('user', it.text);
+    if (it.kind === 'user') push('user', it.text, it.files);
     else if (it.kind === 'assistant' && it.text) push('assistant', it.text);
     else if (it.kind === 'action') push('assistant', `[action ${it.action.title}: ${it.state}]`);
     else if (it.kind === 'choice') push('assistant', `[asked: ${it.question} – options: ${it.options.join(' / ')}]`);
@@ -212,8 +216,36 @@ export function ask(question: string) {
   open();
 }
 
+/** attach adds dropped, pasted or picked files, with the same limits as the hub. */
+export async function attach(list: Iterable<File>) {
+  chat.fileError = '';
+  for (const f of list) {
+    const image = /^image\/(png|jpeg|webp)$/.test(f.type);
+    if (chat.files.length >= 4) chat.fileError = 'At most 4 files per message.';
+    else if (f.size > (image ? 5 << 20 : 256 << 10)) chat.fileError = `${f.name} is larger than ${image ? '5 MB' : '256 KB'}.`;
+    else if (image) {
+      const url = await new Promise<string>((done, fail) => {
+        const r = new FileReader();
+        r.onload = () => done(r.result as string);
+        r.onerror = () => fail(r.error);
+        r.readAsDataURL(f);
+      });
+      chat.files.push({ name: f.name, data: url.slice(url.indexOf(',') + 1) });
+    } else {
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer());
+        if (text.includes('\0')) throw new Error('binary');
+        chat.files.push({ name: f.name, text });
+      } catch {
+        chat.fileError = `${f.name} is neither a text file nor a PNG, JPEG or WebP image.`;
+      }
+    }
+  }
+}
+
 export async function send(text?: string) {
   let msg = (text ?? chat.input).trim();
+  if (!msg && text === undefined && chat.files.length) msg = 'Look at the attached file.';
   if (!msg || chat.busy) return;
   const slash = msg.startsWith('/') ? resolveSlash(msg) : null;
   if (slash) msg = slash;
@@ -225,10 +257,16 @@ export async function send(text?: string) {
     }
     chat.editing = false;
   }
-  if (text === undefined) chat.input = '';
+  let files: Attachment[] | undefined;
+  if (text === undefined) {
+    chat.input = '';
+    files = chat.files.length ? chat.files : undefined;
+    chat.files = [];
+    chat.fileError = '';
+  }
   // a pending choice card answered by typing
   for (const it of chat.items) if (it.kind === 'choice' && !it.answered) it.answered = '(answered in the chat)';
-  chat.items.push({ kind: 'user', text: msg });
+  chat.items.push({ kind: 'user', text: msg, files });
   await run();
 }
 
@@ -265,7 +303,9 @@ export function editLast() {
   if (chat.busy || lastAnswerChanged()) return;
   const i = lastIndex('user');
   if (i < 0) return;
-  chat.input = (chat.items[i] as { text: string }).text;
+  const last = chat.items[i] as { text: string; files?: Attachment[] };
+  chat.input = last.text;
+  chat.files = [...(last.files ?? [])];
   chat.editing = true;
   chat.focusTick++;
 }
@@ -273,6 +313,7 @@ export function editLast() {
 export function cancelEdit() {
   chat.editing = false;
   chat.input = '';
+  chat.files = [];
 }
 
 export function stop() {
@@ -288,6 +329,8 @@ export function reset() {
   chat.allow = [];
   chat.tokens = 0;
   chat.input = '';
+  chat.files = [];
+  chat.fileError = '';
   chat.editing = false;
   chat.focusTick++;
 }
@@ -390,6 +433,13 @@ async function run() {
     });
     if (!res.ok || !res.body) {
       const data = await res.json().catch(() => ({}));
+      // a refused attachment goes back to the composer, or every later message would fail too
+      const last = chat.items.at(-1);
+      if (res.status === 400 && last?.kind === 'user' && last.files) {
+        chat.items.pop();
+        chat.input = last.text;
+        chat.files = last.files;
+      }
       chat.items.push({ kind: 'error', text: data.error ?? `Request failed (${res.status}).` });
       return;
     }

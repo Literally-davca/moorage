@@ -42,6 +42,14 @@ func (s *Server) wantsEvent(ctx context.Context, event string) bool {
 	return err == nil && len(subs) > 0
 }
 
+// sendTo delivers through the monitor, which keeps the history, retries and quiet hours.
+func (s *Server) sendTo(ctx context.Context, ch store.Channel, cfg notify.Config, msg notify.Message) error {
+	if s.mon == nil {
+		return notify.Send(ctx, ch.Kind, cfg, msg)
+	}
+	return s.mon.Deliver(ctx, ch, msg, false)
+}
+
 // notifyEvent sends msg to the channels subscribed to event and to Web Push.
 func (s *Server) notifyEvent(ctx context.Context, event string, msg notify.Message) {
 	for _, ch := range s.eventChannels(ctx, event) {
@@ -49,7 +57,7 @@ func (s *Server) notifyEvent(ctx context.Context, event string, msg notify.Messa
 		if json.Unmarshal([]byte(ch.Config), &cfg) != nil {
 			continue
 		}
-		if err := notify.Send(ctx, ch.Kind, cfg, msg); err != nil {
+		if err := s.sendTo(ctx, ch, cfg, msg); err != nil {
 			s.log.Warn("event notification failed", "event", event, "channel", ch.Name, "err", err)
 		}
 	}

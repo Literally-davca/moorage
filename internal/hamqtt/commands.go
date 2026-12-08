@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -17,7 +19,8 @@ import (
 // ---- command buttons (opt-in) ----------------------------------------------------------
 //
 // Off by default. With Config.Commands on, every stack listed in Config.CommandStacks gets
-// two `button` entities in Home Assistant: Restart and Update images. Pressing one publishes
+// `button` entities in Home Assistant for the actions it may take (Restart and Update images
+// by default; Start and Stop, or one switch for both, when chosen). Pressing one publishes
 // PRESS on <prefix>/moorage/cmd/<secret>/<host>_<stack>/<action>. The secret only keeps a
 // blind publisher from guessing the topic: the discovery message carries it too, so anyone
 // who can read the broker sees it. The real protection is the broker's ACL (docs/home-assistant.md).
@@ -26,6 +29,8 @@ import (
 const (
 	commandRestart = "restart"
 	commandUpdate  = "update"
+	commandStart   = "start"
+	commandStop    = "stop"
 	commandPayload = "PRESS"
 	// commandMinGap is the shortest time between two accepted presses on one stack.
 	commandMinGap    = 10 * time.Second
@@ -33,6 +38,33 @@ const (
 )
 
 type cmdTarget struct{ HostID, Stack string }
+
+// Actions are everything Home Assistant can be allowed to do to a stack.
+var Actions = []string{commandRestart, commandUpdate, commandStart, commandStop}
+
+// ErrPendingApproval is returned by Publisher.Command when an admin has to confirm first.
+var ErrPendingApproval = errors.New("waiting for an admin to approve")
+
+// Rule says what Home Assistant may do to a stack ("hostID/stack") and whether it needs approval.
+func (c Config) Rule(stack, action string) (allowed, approval bool) {
+	if !c.commandsOn() || !slices.Contains(c.CommandStacks, stack) || !slices.Contains(Actions, action) {
+		return false, false
+	}
+	switch c.CommandRules[stack][action] {
+	case "off":
+		return false, false
+	case "allow":
+		return true, false
+	case "approve":
+		return true, true
+	}
+	if c.CommandActions == nil {
+		allowed = action == commandRestart || action == commandUpdate
+	} else {
+		allowed = slices.Contains(c.CommandActions, action)
+	}
+	return allowed, allowed && c.CommandApproval
+}
 
 func (c Config) commandsOn() bool {
 	return c.Commands && c.CommandSecret != "" && len(c.CommandStacks) > 0
@@ -46,7 +78,8 @@ func (c Config) commandSig() string {
 	}
 	list := append([]string(nil), c.CommandStacks...)
 	sort.Strings(list)
-	return c.CommandSecret + "|" + strings.Join(list, ",")
+	opts, _ := json.Marshal([]any{c.CommandActions, c.CommandRules, c.CommandSwitch})
+	return c.CommandSecret + "|" + strings.Join(list, ",") + "|" + string(opts)
 }
 
 // commandTargets maps the topic segment <host>_<stack> to the stack. Two stacks that sanitize
@@ -108,6 +141,34 @@ func (c *Config) normalizeCommands() error {
 	}
 	sort.Strings(list)
 	c.CommandStacks = list
+	if c.CommandActions != nil {
+		actions := []string{}
+		for _, a := range Actions {
+			if slices.Contains(c.CommandActions, a) {
+				actions = append(actions, a)
+			}
+		}
+		c.CommandActions = actions
+	}
+	rules := map[string]map[string]string{}
+	for stack, byAction := range c.CommandRules {
+		if !seen[stack] {
+			continue
+		}
+		for action, rule := range byAction {
+			if rule == "" {
+				continue
+			}
+			if !slices.Contains(Actions, action) || (rule != "off" && rule != "allow" && rule != "approve") {
+				return errors.New("a command rule must be off, allow or approve for restart, update, start or stop")
+			}
+			if rules[stack] == nil {
+				rules[stack] = map[string]string{}
+			}
+			rules[stack][action] = rule
+		}
+	}
+	c.CommandRules = rules
 	return nil
 }
 
@@ -119,6 +180,9 @@ func buttonTopics(prefix, hid, sid string) []string {
 	return []string{
 		discoveryTopic(prefix, "button", stackObjID(hid, sid, "restart")),
 		discoveryTopic(prefix, "button", stackObjID(hid, sid, "update_images")),
+		discoveryTopic(prefix, "button", stackObjID(hid, sid, "start")),
+		discoveryTopic(prefix, "button", stackObjID(hid, sid, "stop")),
+		discoveryTopic(prefix, "switch", stackObjID(hid, sid, "power")),
 	}
 }
 
@@ -131,34 +195,53 @@ func commandAllowed(targets map[string]cmdTarget, st StackSnap) bool {
 	return ok && t.HostID == st.HostID && t.Stack == st.Name
 }
 
-func (p *Publisher) addCommandButtons(dst map[string]string, cfg Config, targets map[string]cmdTarget, st StackSnap, dev map[string]any, avail string) {
+func (p *Publisher) addCommandButtons(dst map[string]string, cfg Config, targets map[string]cmdTarget, st StackSnap, stateTopic string, dev map[string]any, avail string) {
 	if !commandAllowed(targets, st) {
 		return
 	}
 	hid, sid := SanitizeID(st.HostID), SanitizeID(st.Name)
 	base := commandBase(cfg.Prefix, cfg.CommandSecret) + hid + "_" + sid + "/"
-	for _, b := range []struct{ suffix, label, action, icon string }{
-		{"restart", "Restart", commandRestart, "mdi:restart"},
-		{"update_images", "Update images", "update_images", "mdi:cloud-download-outline"},
-	} {
-		id := stackObjID(hid, sid, b.suffix)
-		addDisc(dst, discoveryTopic(cfg.Prefix, "button", id), map[string]any{
-			"name":               st.Name + " " + b.label,
+	key := st.HostID + "/" + st.Name
+	add := func(kind, suffix, label, icon string, extra map[string]any) {
+		id := stackObjID(hid, sid, suffix)
+		d := map[string]any{
+			"name":               st.Name + " " + label,
 			"unique_id":          id,
-			"default_entity_id":  "button." + id,
-			"command_topic":      base + b.action,
-			"payload_press":      commandPayload,
-			"icon":               b.icon,
+			"default_entity_id":  kind + "." + id,
+			"icon":               icon,
 			"availability_topic": avail,
 			"device":             dev,
+		}
+		maps.Copy(d, extra)
+		addDisc(dst, discoveryTopic(cfg.Prefix, kind, id), d)
+	}
+	for _, b := range []struct{ suffix, label, action, icon string }{
+		{"restart", "Restart", commandRestart, "mdi:restart"},
+		{"update_images", "Update images", commandUpdate, "mdi:cloud-download-outline"},
+		{"start", "Start", commandStart, "mdi:play"},
+		{"stop", "Stop", commandStop, "mdi:stop"},
+	} {
+		if allowed, _ := cfg.Rule(key, b.action); !allowed || (cfg.CommandSwitch && (b.action == commandStart || b.action == commandStop)) {
+			continue
+		}
+		add("button", b.suffix, b.label, b.icon, map[string]any{"command_topic": base + b.suffix, "payload_press": commandPayload})
+	}
+	canStart, _ := cfg.Rule(key, commandStart)
+	canStop, _ := cfg.Rule(key, commandStop)
+	if cfg.CommandSwitch && (canStart || canStop) {
+		// not optimistic: the switch moves only when the stack really did
+		add("switch", "power", "Power", "mdi:power", map[string]any{
+			"command_topic": base + "power", "payload_on": "ON", "payload_off": "OFF",
+			"state_topic": stateTopic, "value_template": "{{ 'OFF' if value_json.state == 'stopped' else 'ON' }}",
+			"state_on": "ON", "state_off": "OFF",
 		})
 	}
 }
 
-// staleButtonTopics lists the button topics of stacks that must not have buttons (commands
-// off, stack not listed...), once per connection: a retained button from an earlier setting
-// would otherwise stay in Home Assistant.
-func (p *Publisher) staleButtonTopics(prefix string, targets map[string]cmdTarget, snap Snapshot) []string {
+// staleButtonTopics lists command entities that must not exist (commands off, stack not
+// listed, action not allowed...), once per connection: a retained entity from an earlier
+// setting would otherwise stay in Home Assistant.
+func (p *Publisher) staleButtonTopics(prefix string, desired map[string]string, snap Snapshot) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.buttonClears == nil {
@@ -166,11 +249,8 @@ func (p *Publisher) staleButtonTopics(prefix string, targets map[string]cmdTarge
 	}
 	var out []string
 	for _, st := range snap.Stacks {
-		if commandAllowed(targets, st) {
-			continue
-		}
 		for _, t := range buttonTopics(prefix, SanitizeID(st.HostID), SanitizeID(st.Name)) {
-			if !p.buttonClears[t] {
+			if _, wanted := desired[t]; !wanted && !p.buttonClears[t] {
 				p.buttonClears[t] = true
 				out = append(out, t)
 			}
@@ -196,7 +276,7 @@ func (p *Publisher) subscribeCommands(cl mqtt.Client, cfg Config) error {
 // onCommand checks one message on a command topic and, when it is a fresh PRESS for a listed
 // stack, runs it in the background. Everything else is dropped without an answer.
 func (p *Publisher) onCommand(cfg Config, topic, payload string, retained bool) {
-	if retained || strings.TrimSpace(payload) != commandPayload || p.Command == nil {
+	if retained || p.Command == nil {
 		return
 	}
 	rest, ok := strings.CutPrefix(topic, commandBase(cfg.Prefix, cfg.CommandSecret))
@@ -211,16 +291,25 @@ func (p *Publisher) onCommand(cfg Config, topic, payload string, retained bool) 
 	if !ok {
 		return
 	}
-	action := ""
-	switch name {
-	case commandRestart:
-		action = commandRestart
-	case "update_images":
+	action, payload := "", strings.TrimSpace(payload)
+	switch {
+	case name == "power" && cfg.CommandSwitch && payload == "ON":
+		action = commandStart
+	case name == "power" && cfg.CommandSwitch && payload == "OFF":
+		action = commandStop
+	case payload != commandPayload:
+		return
+	case name == "update_images":
 		action = commandUpdate
+	case name == commandRestart || (!cfg.CommandSwitch && (name == commandStart || name == commandStop)):
+		action = name
 	default:
 		return
 	}
 	key := t.HostID + "/" + t.Stack
+	if allowed, _ := cfg.Rule(key, action); !allowed {
+		return
+	}
 	p.mu.Lock()
 	if p.lastCommand == nil {
 		p.lastCommand = map[string]time.Time{}
@@ -243,6 +332,11 @@ func (p *Publisher) onCommand(cfg Config, topic, payload string, retained bool) 
 	}()
 }
 
+// PublishResult reports the outcome of a command decided later, on the stack's result topic.
+func (p *Publisher) PublishResult(prefix, hostID, stack, action string, err error) {
+	p.publishCommandResult(prefix, SanitizeID(hostID)+"_"+SanitizeID(stack), action, err)
+}
+
 func (p *Publisher) publishCommandResult(prefix, seg, action string, cmdErr error) {
 	p.mu.Lock()
 	cl := p.client
@@ -251,7 +345,9 @@ func (p *Publisher) publishCommandResult(prefix, seg, action string, cmdErr erro
 		return
 	}
 	res := map[string]any{"action": action, "ok": cmdErr == nil, "at": time.Now().UTC().Format(time.RFC3339)}
-	if cmdErr != nil {
+	if errors.Is(cmdErr, ErrPendingApproval) {
+		res["status"] = "pending_approval"
+	} else if cmdErr != nil {
 		res["error"] = cmdErr.Error()
 	}
 	b, _ := json.Marshal(res)

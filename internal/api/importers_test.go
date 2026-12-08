@@ -65,19 +65,19 @@ func TestMonitorImportKumaIdempotent(t *testing.T) {
 	for _, c := range pv.Channels {
 		keys = append(keys, c.Key)
 	}
-	if len(pv.Checks) != 7 || len(pv.Channels) != 3 || len(pv.Skipped) != 6 {
+	if len(pv.Checks) != 8 || len(pv.Channels) != 3 || len(pv.Skipped) != 5 {
 		t.Fatalf("preview counts: %d checks, %d channels, %d skipped", len(pv.Checks), len(pv.Channels), len(pv.Skipped))
 	}
 
 	body, _ = json.Marshal(map[string]any{"source": "uptime-kuma", "content": string(data), "selected": keys, "pause": true})
 	w = do(h, "POST", "/api/import/monitors/apply", string(body), nil)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"checks":7`) || !strings.Contains(w.Body.String(), `"channels":3`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"checks":8`) || !strings.Contains(w.Body.String(), `"channels":3`) {
 		t.Fatalf("apply: %d %s", w.Code, w.Body)
 	}
 	ctx := t.Context()
 	checks, _ := db.Checks(ctx)
 	chs, _ := db.Channels(ctx)
-	if len(checks) != 7 || len(chs) != 3 {
+	if len(checks) != 8 || len(chs) != 3 {
 		t.Fatalf("stored: %d checks, %d channels", len(checks), len(chs))
 	}
 	for _, c := range checks {
@@ -106,7 +106,7 @@ func TestMonitorImportKumaIdempotent(t *testing.T) {
 	}
 	checks, _ = db.Checks(ctx)
 	chs, _ = db.Channels(ctx)
-	if len(checks) != 7 || len(chs) != 3 {
+	if len(checks) != 8 || len(chs) != 3 {
 		t.Fatalf("re-run changed data: %d checks, %d channels", len(checks), len(chs))
 	}
 }

@@ -14,7 +14,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -31,6 +33,7 @@ import (
 	"moorage/internal/monitor"
 	"moorage/internal/selfupdate"
 	"moorage/internal/stacksnap"
+	"moorage/internal/standby"
 	"moorage/internal/store"
 	"moorage/internal/tunnel"
 )
@@ -358,9 +361,36 @@ func runAgent(parentCtx context.Context, cfg config.Config, log *slog.Logger) (f
 	return nil, nil
 }
 
+// restartSelf runs this binary again in place of the current process.
+func restartSelf() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return selfupdate.ExecRestored(exe)
+}
+
 func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog.Logger) (func() error, error) {
 	ctx, cancel := context.WithCancel(parentCtx)
 	defer cancel()
+
+	// A standby does nothing but fetch copies until an admin promotes it.
+	if cfg.StandbyOf != "" {
+		if _, done := standby.WasPromoted(cfg.DataDir); done {
+			log.Warn("MOORAGE_STANDBY_OF is ignored: this standby was promoted to hub; remove the variable")
+		} else {
+			stacksDir := ""
+			if mode == "all-in-one" {
+				stacksDir = cfg.StacksDir
+			}
+			promoted, err := standby.Run(ctx, standby.Options{Primary: cfg.StandbyOf, Code: cfg.JoinToken, DataDir: cfg.DataDir,
+				StacksDir: stacksDir, Listen: cfg.Listen, Version: version}, log)
+			if err != nil || !promoted {
+				return nil, err
+			}
+			return restartSelf, nil
+		}
+	}
 
 	// M20K: an empty data folder is first filled from MOORAGE_RESTORE_FILE; a failure stops
 	// the start (an empty Moorage would offer Setup to anyone)
@@ -382,6 +412,10 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 		return nil, err
 	}
 	defer db.Close()
+	if v, _ := db.GetSetting(ctx, tunnel.SettingHubFenced); v != "" {
+		return nil, standby.RunFenced(ctx, cfg.Listen, v, log)
+	}
+	var fenced atomic.Bool
 
 	// Settings saved in the UI fill in what the env leaves unset. The public URL feeds
 	// alert links, OIDC redirects, invites and status pages, so it is read once here and a
@@ -485,6 +519,20 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 				hubName, _ = os.Hostname()
 			}
 			hub = &tunnel.Hub{CA: ca, St: db, Reg: reg, Log: log, HubName: hubName, PublicURL: cfg.PublicURL, MaintenanceUntil: mon.AllScopeUntil}
+			v, _ := db.GetSetting(ctx, tunnel.SettingHubEpoch)
+			hub.Epoch, _ = strconv.Atoi(v)
+			hub.Version = version
+			hub.OnFenced = func(epoch int) {
+				if err := db.SetSetting(context.Background(), tunnel.SettingHubFenced, strconv.Itoa(epoch)); err != nil {
+					log.Error("could not record that a newer hub exists", "err", err)
+				}
+				standby.Reset(cfg.DataDir)
+				fenced.Store(true)
+				cancel()
+			}
+			if p, ok := standby.WasPromoted(cfg.DataDir); ok && hub.Epoch > 0 {
+				go standby.FenceOld(ctx, ca, p.Primary, hub.Epoch, log)
+			}
 		}
 	}
 
@@ -507,6 +555,7 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	}, log)
 	apiSrv.SetSelfUpdate(sysUpd)
 	if hub != nil {
+		hub.Snapshot = apiSrv.WriteStandbyCopy
 		hub.OnConnect = func(id string) {
 			sysUpd.OnAgentConnect(id)
 			go apiSrv.SyncRegistriesToHost(id)
@@ -556,6 +605,7 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	if !cfg.Demo { // the demo never publishes anything anywhere
 		apiSrv.StartStatusSnapshot(ctx)
 		apiSrv.StartHomeAssistant(ctx)
+		apiSrv.StartHistoryBackup(ctx)
 	}
 	apiSrv.SetHubContext(ctx)
 	apiSrv.SyncRegistries(ctx)
@@ -668,6 +718,7 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
+	apiSrv.CloseStreams() // open MCP event streams would hold Shutdown until it times out
 	if statusSrv != nil {
 		_ = statusSrv.Shutdown(shutdownCtx)
 	}
@@ -686,6 +737,9 @@ func runHub(parentCtx context.Context, mode string, cfg config.Config, log *slog
 	apiSrv.WaitTerminals(shutdownCtx)
 	if err != nil {
 		return nil, err
+	}
+	if fenced.Load() {
+		return restartSelf, nil // comes back as the "replaced" notice
 	}
 	if nodeUpd.PendingExec() != "" {
 		return nodeUpd.ExecPending, nil

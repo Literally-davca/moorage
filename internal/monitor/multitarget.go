@@ -106,6 +106,7 @@ func (m *Monitor) probeTargets(ctx context.Context, c store.Check, now time.Time
 		hosts[sc.HostID] = true
 	}
 	results := make([]TargetResult, len(subs))
+	expiries := make([]*Expiry, len(subs))
 	sem := make(chan struct{}, targetParallel)
 	var wg sync.WaitGroup
 	for i, sc := range subs {
@@ -140,6 +141,7 @@ func (m *Monitor) probeTargets(ctx context.Context, c store.Check, now time.Time
 				o = Probe(ctx, sc, m.reg)
 			}
 			r := &results[i]
+			expiries[i] = o.Expiry
 			r.LatencyMS, r.Msg = int(o.Latency.Milliseconds()), o.Msg
 			switch {
 			case o.Unknown:
@@ -154,7 +156,13 @@ func (m *Monitor) probeTargets(ctx context.Context, c store.Check, now time.Time
 		}()
 	}
 	wg.Wait()
-	return combineTargets(results)
+	out := combineTargets(results)
+	for _, e := range expiries { // the certificate that ends first speaks for the check
+		if e != nil && (out.Expiry == nil || e.At.Before(out.Expiry.At)) {
+			out.Expiry = e
+		}
+	}
+	return out
 }
 
 // combineTargets turns per-target results into one outcome: up when every active target

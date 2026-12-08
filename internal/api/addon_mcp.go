@@ -399,7 +399,9 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "Not found.")
 		return
 	}
-	if r.Method != http.MethodPost {
+	// GET opens the event stream of a session, DELETE ends one
+	stream := r.Method == http.MethodGet && strings.Contains(r.Header.Get("Accept"), "text/event-stream")
+	if r.Method != http.MethodPost && r.Method != http.MethodDelete && !stream {
 		writeErr(w, http.StatusMethodNotAllowed, "Use POST for Streamable HTTP MCP JSON-RPC.")
 		return
 	}
@@ -425,6 +427,19 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	s.store.TouchMCPToken(ctx, tok.ID)
 
+	switch {
+	case stream:
+		s.mcpStream(w, r, tok, hashToken(strings.TrimSpace(bearer)))
+		return
+	case r.Method == http.MethodDelete:
+		if !s.mcpSubs.end(r.Header.Get("Mcp-Session-Id"), tok.ID) {
+			writeErr(w, http.StatusNotFound, "Unknown MCP session.")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	var req rpcReq
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2*engine.MaxFileSize)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "Parse error"}})
@@ -433,12 +448,21 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 
 	switch req.Method {
 	case "initialize":
+		var p struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		protocol := "2024-11-05"
+		if p.ProtocolVersion >= "2025-03-26" { // dates compare as text
+			protocol = "2025-03-26"
+		}
+		w.Header().Set("Mcp-Session-Id", s.mcpSubs.open(tok.ID))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"jsonrpc": "2.0",
 			"id":      req.ID,
 			"result": map[string]any{
-				"protocolVersion": "2024-11-05",
-				"capabilities":    map[string]any{"tools": map[string]any{}, "prompts": map[string]any{}, "resources": map[string]any{}},
+				"protocolVersion": protocol,
+				"capabilities":    map[string]any{"tools": map[string]any{}, "prompts": map[string]any{}, "resources": map[string]any{"subscribe": true}},
 				"serverInfo":      map[string]any{"name": "moorage-mcp", "version": s.version},
 			},
 		})
@@ -479,6 +503,16 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 				"content": []map[string]string{{"type": "text", "text": string(b)}},
 			},
 		})
+	case "resources/subscribe", "resources/unsubscribe":
+		var p struct {
+			URI string `json:"uri"`
+		}
+		_ = json.Unmarshal(req.Params, &p)
+		if err := s.mcpSubscribe(ctx, tok, r.Header.Get("Mcp-Session-Id"), p.URI, req.Method == "resources/subscribe"); err != nil {
+			writeJSON(w, http.StatusOK, rpcErr(req.ID, -32602, err.Error()))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{}})
 	default:
 		if s.mcpM19Methods(w, ctx, tok, req) {
 			return
@@ -753,7 +787,7 @@ func (s *Server) execMCPTool(ctx context.Context, r *http.Request, tok store.MCP
 			return map[string]any{
 				"status":  "pending_approval",
 				"draftId": d.ID,
-				"message": "Queued for human approval in Moorage Settings -> Add-ons.",
+				"message": "Queued for human approval in Moorage Settings -> Add-on settings -> MCP Server.",
 			}, nil
 		}
 

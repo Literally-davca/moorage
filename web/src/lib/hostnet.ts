@@ -45,6 +45,9 @@ export interface PortEntry {
 
 export interface PortReport {
   ports: PortEntry[];
+  hidden: string[];
+  fixable: string[];
+  vpn?: string;
   netMode?: NetMode;
   /** The host's own listening sockets were read (native / host-network mode only). */
   native: boolean;
@@ -66,6 +69,10 @@ export function kindLabel(k: string): string {
 export const hostnet = {
   ports: (hostId: string, fresh = false) =>
     request<PortReport>('GET', `/api/hosts/${encodeURIComponent(hostId)}/ports${fresh ? '?fresh=1' : ''}`),
+  hidePort: (hostId: string, port: number, proto: string, hidden: boolean) =>
+    request<void>('PUT', `/api/hosts/${encodeURIComponent(hostId)}/ports/hidden`, { port, proto, hidden }),
+  movePort: (hostId: string, stack: string, service: string, port: string, mode: 'local' | 'vpn', confirm: boolean) =>
+    request<{ diff: string }>('POST', `/api/hosts/${encodeURIComponent(hostId)}/stacks/${encodeURIComponent(stack)}/ports/fix`, { service, port, mode, confirm }),
   addresses: (hostId: string) =>
     request<{ addresses: HostAddress[]; default: string; netMode?: NetMode; connected: boolean }>(
       'GET',

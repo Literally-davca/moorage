@@ -57,6 +57,7 @@ type Part struct {
 	Users   []string `json:"users,omitempty"`   // other services sharing it
 	Size    int64    `json:"size"`              // bytes before compression
 	SHA256  string   `json:"sha256,omitempty"`  // of the part's tar stream
+	File    bool     `json:"file,omitempty"`    // a single-file bind mount
 	Engine  string   `json:"engine,omitempty"`  // database engine: set on a dump and on the data part it replaced
 }
 
@@ -97,6 +98,9 @@ func Write(w io.Writer, m *Manifest, dirs map[string]string) error {
 		dir, ok := dirs[p.Name]
 		if !ok {
 			return fmt.Errorf("no directory for part %s", p.Name)
+		}
+		if fi, err := os.Lstat(dir); err == nil {
+			p.File = fi.Mode().IsRegular()
 		}
 		h := sha256.New()
 		size, err := addDir(tw, h, p.Name, dir)
@@ -220,6 +224,10 @@ func walk(r io.Reader, fn func(*tar.Header, io.Reader) error) error {
 func Extract(r io.Reader, targets map[string]string) error {
 	names := make([]string, 0, len(targets))
 	for n, dir := range targets {
+		if fi, err := os.Stat(dir); err == nil && !fi.IsDir() {
+			names = append(names, n) // a single-file mount is overwritten in place
+			continue
+		}
 		if err := emptyDir(dir); err != nil {
 			return fmt.Errorf("empty %s: %w", dir, err)
 		}
@@ -260,6 +268,7 @@ func Extract(r io.Reader, targets map[string]string) error {
 			if err := f.Close(); err != nil {
 				return err
 			}
+			_ = os.Chmod(dst, fs.FileMode(hdr.Mode)&fs.ModePerm) // an existing file mount keeps its old mode otherwise
 			applyOwner(dst, hdr, false)
 			_ = os.Chtimes(dst, hdr.ModTime, hdr.ModTime)
 		case tar.TypeSymlink:

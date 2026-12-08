@@ -336,7 +336,7 @@ func (s *Server) executeRemoteBackup(ctx context.Context) (remoteBackupLastStatu
 	}
 	gz := gzip.NewWriter(enc)
 	tw := tar.NewWriter(gz)
-	if err := s.writeBackup(ctx, tw, tmpDir, dbPath); err != nil {
+	if err := s.writeBackup(ctx, tw, tmpDir, dbPath, ""); err != nil {
 		f.Close()
 		return record(err)
 	}

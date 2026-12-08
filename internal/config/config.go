@@ -15,20 +15,20 @@ import (
 
 // Config holds runtime settings. All fields come from MOORAGE_* variables.
 type Config struct {
-	Listen           string // MOORAGE_LISTEN, e.g. ":5080" (empty when WebUI is off)
-	WebUI            bool   // MOORAGE_WEB_UI, defaults to true when MOORAGE_LISTEN is set, else false (headless CLI mode)
-	WebUISet         bool   // true when MOORAGE_WEB_UI was explicitly set in env
-	SocketPath       string // MOORAGE_SOCKET, local Unix socket path (default <DataDir>/moorage.sock, "off" disables)
-	WidgetSocketPath string // MOORAGE_WIDGET_SOCKET, optional read-only Unix socket for /api/integrations/summary (empty disables)
+	Listen             string // MOORAGE_LISTEN, e.g. ":5080" (empty when WebUI is off)
+	WebUI              bool   // MOORAGE_WEB_UI, defaults to true when MOORAGE_LISTEN is set, else false (headless CLI mode)
+	WebUISet           bool   // true when MOORAGE_WEB_UI was explicitly set in env
+	SocketPath         string // MOORAGE_SOCKET, local Unix socket path (default <DataDir>/moorage.sock, "off" disables)
+	WidgetSocketPath   string // MOORAGE_WIDGET_SOCKET, optional read-only Unix socket for /api/integrations/summary (empty disables)
 	DataDir            string // MOORAGE_DATA_DIR, default "/data"
 	StacksDir          string // MOORAGE_STACKS_DIR, default "/opt/stacks"
 	StacksDirSet       bool   // true when MOORAGE_STACKS_DIR was explicitly set
 	ExtraStacksDirsSet bool   // true when MOORAGE_EXTRA_STACKS_DIRS was explicitly set
 	SecureCookies      bool   // MOORAGE_SECURE_COOKIES, auto-detected from HTTPS when unset
-	SecureCookiesSet bool   // true when MOORAGE_SECURE_COOKIES was explicitly set in env
-	PublicURL        string // MOORAGE_PUBLIC_URL, e.g. https://moorage.example.com, used for links in alerts
-	PublicURLSet     bool   // true when MOORAGE_PUBLIC_URL was set in env (otherwise loaded from Settings at start)
-	PUID, PGID       int    // MOORAGE_PUID / MOORAGE_PGID, owner of written stack files (-1 = leave as is)
+	SecureCookiesSet   bool   // true when MOORAGE_SECURE_COOKIES was explicitly set in env
+	PublicURL          string // MOORAGE_PUBLIC_URL, e.g. https://moorage.example.com, used for links in alerts
+	PublicURLSet       bool   // true when MOORAGE_PUBLIC_URL was set in env (otherwise loaded from Settings at start)
+	PUID, PGID         int    // MOORAGE_PUID / MOORAGE_PGID, owner of written stack files (-1 = leave as is)
 
 	// hub
 	AgentListen  string // MOORAGE_AGENT_LISTEN, default ":5081"; "off" disables pairing agents
@@ -93,6 +93,9 @@ type Config struct {
 	// the UI shows a banner. Hub / all-in-one only.
 	Demo bool
 
+	// StandbyOf is MOORAGE_STANDBY_OF, host:port of a hub's agent port: this process is a
+	// passive copy of that hub until an admin promotes it.
+	StandbyOf string
 	// RestoreFile is MOORAGE_RESTORE_FILE (M20K): a .mbk backup restored on the first
 	// start of an empty data folder. RestorePassword comes from MOORAGE_RESTORE_PASSWORD
 	// or the file in MOORAGE_RESTORE_PASSWORD_FILE.
@@ -468,6 +471,7 @@ func parseConfig(lookup func(string) (string, bool), checkFS bool) (Config, []st
 	c.AgentPublicAddr, _ = get("MOORAGE_AGENT_PUBLIC_ADDR")
 	c.HostIP, _ = get("MOORAGE_HOST_IP")
 	c.BaseDomain, _ = get("MOORAGE_BASE_DOMAIN")
+	c.StandbyOf, _ = get("MOORAGE_STANDBY_OF")
 	c.RestoreFile, _ = get("MOORAGE_RESTORE_FILE")
 	c.RestorePassword, _ = get("MOORAGE_RESTORE_PASSWORD")
 	if f, _ := get("MOORAGE_RESTORE_PASSWORD_FILE"); f != "" {

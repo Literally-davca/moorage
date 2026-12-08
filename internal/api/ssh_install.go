@@ -243,6 +243,9 @@ func (s *Server) startSSHInstall(w http.ResponseWriter, r *http.Request) {
 		User:    req.User,
 		Auth:    []ssh.AuthMethod{ssh.PublicKeys(signer)},
 		Timeout: 15 * time.Second,
+		// ed25519 first: the dialog tells the admin to compare that key's fingerprint
+		HostKeyAlgorithms: []string{ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521,
+			ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256},
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			seen = ssh.FingerprintSHA256(key)
 			if req.HostKey == "" {

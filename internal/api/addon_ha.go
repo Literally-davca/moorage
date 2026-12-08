@@ -233,10 +233,14 @@ type homeAssistantDTO struct {
 	PasswordSet bool   `json:"passwordSet"`
 	Prefix      string `json:"prefix"`
 	// Command buttons (opt-in). The secret topic segment is never sent.
-	Commands      bool         `json:"commands"`
-	CommandStacks []string     `json:"commandStacks"`
-	Broker        string       `json:"broker,omitempty"`
-	Last          *hamqtt.Last `json:"last,omitempty"`
+	Commands        bool                         `json:"commands"`
+	CommandStacks   []string                     `json:"commandStacks"`
+	CommandActions  []string                     `json:"commandActions"`
+	CommandApproval bool                         `json:"commandRequireApproval"`
+	CommandSwitch   bool                         `json:"commandSwitch"`
+	CommandRules    map[string]map[string]string `json:"commandRules"`
+	Broker          string                       `json:"broker,omitempty"`
+	Last            *hamqtt.Last                 `json:"last,omitempty"`
 }
 
 func (s *Server) getHomeAssistant(w http.ResponseWriter, r *http.Request) {
@@ -255,8 +259,15 @@ func (s *Server) getHomeAssistant(w http.ResponseWriter, r *http.Request) {
 		Prefix:      c.Prefix,
 		Broker:      c.Describe(),
 
-		Commands:      c.Commands,
-		CommandStacks: append([]string{}, c.CommandStacks...),
+		Commands:        c.Commands,
+		CommandStacks:   append([]string{}, c.CommandStacks...),
+		CommandActions:  c.CommandActions,
+		CommandApproval: c.CommandApproval,
+		CommandSwitch:   c.CommandSwitch,
+		CommandRules:    c.CommandRules,
+	}
+	if dto.CommandActions == nil {
+		dto.CommandActions = []string{"restart", "update"}
 	}
 	if dto.Prefix == "" {
 		dto.Prefix = hamqtt.DefaultPrefix
@@ -307,6 +318,7 @@ func (s *Server) putHomeAssistant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	setAuditTarget(r, c.Describe())
+	s.rejectStaleHAApprovals(r.Context(), c, currentUser(r).Username)
 	s.KickHomeAssistant()
 	s.getHomeAssistant(w, r)
 }

@@ -5,6 +5,8 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+
+	"moorage/internal/notify"
 )
 
 // The logo preview fetches <base>/<role>.png through Moorage (the page's CSP blocks
@@ -28,6 +30,12 @@ func TestNotifyLogoPreview(t *testing.T) {
 		rec := httptest.NewRecorder()
 		s.notifyLogo(rec, httptest.NewRequest(http.MethodGet, "/api/notifications/logo?"+q, nil))
 		return rec
+	}
+	// the channel preview sends no base: the saved one counts
+	notify.SetIconBase(up.URL + "/logos")
+	t.Cleanup(func() { notify.SetIconBase("") })
+	if rec := get("role=hub"); rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("saved base: %d %s", rec.Code, rec.Body)
 	}
 	base := url.QueryEscape(up.URL + "/logos/")
 	if rec := get("role=hub&base=" + base); rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" {

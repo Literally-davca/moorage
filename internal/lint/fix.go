@@ -3,6 +3,7 @@ package lint
 import (
 	"errors"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strings"
 
@@ -427,6 +428,29 @@ func Apply(compose, env string, f Fix) (Result, error) {
 		if !done {
 			return res, ErrNoFix
 		}
+	case "bind-address":
+		sn, ok := findService(doc, f.Service)
+		if _, err := netip.ParseAddr(f.Value); !ok || err != nil || len(f.Keys) != 1 {
+			return res, ErrNoFix
+		}
+		ports := mapGet(sn.node, "ports")
+		if ports == nil || ports.val.Kind != yaml.SequenceNode {
+			return res, ErrNoFix
+		}
+		done := false
+		for _, p := range ports.val.Content {
+			nv, ok := bindAddress(p.Value, f.Keys[0], f.Value)
+			if p.Kind != yaml.ScalarNode || !ok {
+				continue
+			}
+			if ln, s, end, ok := t.scalarSpan(p); ok {
+				t.replace(ln, s, end, `"`+nv+`"`)
+				done = true
+			}
+		}
+		if !done {
+			return res, ErrNoFix
+		}
 	case "extract-secret":
 		sn, ok := findService(doc, f.Service)
 		if !ok {
@@ -644,6 +668,42 @@ func findService(doc *yaml.Node, name string) (svcNode, bool) {
 // bindLocal rewrites a short port mapping of a database port to listen on 127.0.0.1.
 // "5432:5432" -> "127.0.0.1:5432:5432", "5432" -> "127.0.0.1::5432". Mappings that already
 // name an IP, and ports that aren't database ports, are left alone.
+// bindAddress puts ip in front of the short port syntax that publishes key
+// ("8080/tcp") on every address.
+func bindAddress(spec, key, ip string) (string, bool) {
+	s := strings.TrimSpace(spec)
+	proto := ""
+	if i := strings.Index(s, "/"); i >= 0 {
+		s, proto = s[:i], s[i:]
+	}
+	port, want, _ := strings.Cut(key, "/")
+	parts := strings.Split(strings.TrimPrefix(s, "0.0.0.0:"), ":")
+	if len(parts) != 2 || parts[0] != port || protoOf(strings.TrimPrefix(proto, "/")) != want {
+		return "", false
+	}
+	if strings.Contains(ip, ":") {
+		ip = "[" + ip + "]"
+	}
+	return ip + ":" + parts[0] + ":" + parts[1] + proto, true
+}
+
+func canBind(doc *yaml.Node, service, key string) bool {
+	sn, ok := findService(doc, service)
+	if !ok {
+		return false
+	}
+	ports := mapGet(sn.node, "ports")
+	if ports == nil || ports.val.Kind != yaml.SequenceNode {
+		return false
+	}
+	for _, p := range ports.val.Content {
+		if _, ok := bindAddress(p.Value, key, "127.0.0.1"); ok && p.Kind == yaml.ScalarNode {
+			return true
+		}
+	}
+	return false
+}
+
 func bindLocal(spec string) (string, bool) {
 	s := strings.TrimSpace(spec)
 	proto := ""

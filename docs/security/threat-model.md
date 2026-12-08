@@ -216,6 +216,9 @@ therefore gives a repeatable agent install on hosts that still have the line, no
 host's key fingerprint is confirmed by the admin before the first login, and hub-originated
 connections go through `netguard` (link-local and metadata addresses are refused).
 
+History backup: the repository write token is also kept in the hub's settings unencrypted. Use a
+token that can write to that one repository only.
+
 Residual risk: a compromised hub controls every agent's stacks (that is what a hub is for),
 but not the agents' Docker APIs beyond stack operations, and not their binaries.
 
@@ -230,6 +233,26 @@ compose files therefore can't do more than the token's scope allows, and with ap
 nothing changes without a human.
 
 - `internal/api/addons_wave_test.go`: `TestMCPServerSafetyAndDrafts`
+
+### 8b. WASM plugins
+
+A stolen admin session can upload code, so the sandbox is the boundary, not the upload form:
+wazero without files or environment, 32 MB and 10 s per run, and one host function for HTTP,
+limited to the plugin's listed addresses through `netguard`. Uploads need a web session (no API
+token), are off until enabled, are written to the audit log and are refused in demo mode. A
+plugin channel's address, token and recipient are handed to the module. Agents run no plugins.
+
+- `internal/wasmplug/wasmplug_test.go`: `TestSandboxLimits`, `TestExamplePlugin`, `TestAllowed`
+
+### 8c. Standby hub
+
+The standby holds every secret of the hub. It pairs with a one-time code (one hour, from a web
+session), receives copies over mutual TLS and serves only a status page; promoting it needs the
+code from its own log. The hub epoch used for fencing is signed with the CA key, so an agent
+can't make a hub stop. While the two hubs can't reach each other, both may act.
+
+- `internal/standby/standby_test.go`: `TestPairCopyPromoteFence`
+- `internal/tunnel/standby_test.go`: `TestHubEpochAndAddresses`
 
 ### 9. Releases and supply chain
 

@@ -54,7 +54,9 @@ func (s *Server) execMCPToolM19(ctx context.Context, tok store.MCPToken, tool st
 		if err != nil {
 			return nil, true, err
 		}
-		return s.decorateStackLinks(ctx, hostID, h, &st), true, nil
+		links := s.decorateStackLinks(ctx, hostID, h, &st)
+		s.checkReach(ctx, links)
+		return links, true, nil
 	case "get_ports":
 		if !mcpAllowed(tok, hostID, "", "read") {
 			return nil, true, deny
@@ -228,12 +230,15 @@ func (s *Server) mcpReadResource(ctx context.Context, tok store.MCPToken, uri st
 	}
 	st.Env = maskEnvText(st.Env)
 	links := s.decorateStackLinks(ctx, hostID, h, &st)
-	return map[string]any{"stack": st, "serviceLinks": links}, nil
+	incidents, updates := s.mcpStackNews(ctx, hostID, func(name string) bool { return name == stackPart })
+	return map[string]any{"stack": st, "serviceLinks": links, "openIncidents": incidents, "imageUpdates": updates}, nil
 }
 
 // mcpM19Methods answers prompts/* and resources/*; handled=false for other methods.
 func (s *Server) mcpM19Methods(w http.ResponseWriter, ctx context.Context, tok store.MCPToken, req rpcReq) bool {
-	ok := func(result any) { writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result}) }
+	ok := func(result any) {
+		writeJSON(w, http.StatusOK, map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": result})
+	}
 	switch req.Method {
 	case "prompts/list":
 		ok(map[string]any{"prompts": mcpPrompts})

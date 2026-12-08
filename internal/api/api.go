@@ -33,6 +33,7 @@ import (
 	"moorage/internal/lint"
 	"moorage/internal/metrics"
 	"moorage/internal/monitor"
+	"moorage/internal/notify"
 	"moorage/internal/selfupdate"
 	"moorage/internal/snapshot"
 	"moorage/internal/sso"
@@ -41,6 +42,7 @@ import (
 	"moorage/internal/templates"
 	"moorage/internal/tunnel"
 	"moorage/internal/updater"
+	"moorage/internal/wasmplug"
 	"moorage/internal/web"
 	"moorage/internal/webpush"
 )
@@ -53,6 +55,9 @@ const csrfHeader = "X-Moorage"
 
 // Server wires the HTTP layer.
 type Server struct {
+	metricPrev map[string]*hostCounters // sampler goroutine only
+	reach      sync.Map                 // link URL -> reachEntry
+	mcpSubs    *mcpSessions
 	cfg        config.Config
 	auth       *auth.Service
 	store      *store.Store
@@ -119,7 +124,8 @@ type TerminalLimits struct {
 // New creates the API server.
 func New(cfg config.Config, a *auth.Service, st *store.Store, reg *host.Registry, hub *tunnel.Hub, mon *monitor.Monitor, log *slog.Logger, version string) *Server {
 	s := &Server{
-		cfg: cfg, auth: a, store: st, reg: reg, hub: hub, mon: mon,
+		mcpSubs: newMCPSessions(),
+		cfg:     cfg, auth: a, store: st, reg: reg, hub: hub, mon: mon,
 		upd:     updater.New(st, reg, mon, log, cfg.PublicURL),
 		status:  status.New(st, mon, cfg.PublicURL),
 		metrics: metrics.New(st, reg, mon, version),
@@ -138,9 +144,15 @@ func New(cfg config.Config, a *auth.Service, st *store.Store, reg *host.Registry
 			RevokeCheckInt: 30 * time.Second,
 		},
 	}
+	if st != nil {
+		wasmplug.Source = s.pluginSource
+	}
 	if mon != nil {
 		s.rollbackV = mon.RollbackVerify()
 		mon.LikelyCause = s.likelyCause
+		s.upd.SetSender(func(ctx context.Context, ch store.Channel, msg notify.Message) error {
+			return mon.Deliver(ctx, ch, msg, false)
+		})
 	}
 	s.snapshot = s.newSnapshotPublisher()
 	s.ha = s.newHomeAssistantPublisher()
@@ -150,6 +162,10 @@ func New(cfg config.Config, a *auth.Service, st *store.Store, reg *host.Registry
 	if s.upd != nil {
 		s.upd.BeforeUpdate = func(ctx context.Context, hostID, stack string) error {
 			_, _, err := s.SnapshotBeforeUpdate(ctx, hostID, stack)
+			return err
+		}
+		s.upd.TagSnapshot = func(ctx context.Context, hostID, stack string) error {
+			_, err := s.updateSnapshot(ctx, hostID, stack, s.loadSnapshotSettings(ctx, hostID, stack))
 			return err
 		}
 	}
@@ -381,6 +397,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/hosts/{host}/tunnel", s.admin(s.putTunnel))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/move", s.admin(s.moveStack))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/move", s.user(s.moveState))
+	mux.Handle("POST /api/hosts/{host}/stacks/{name}/move/cleanup", s.admin(s.moveCleanup))
 	mux.Handle("POST /api/hosts/{host}/git/inspect", s.admin(s.inspectGit))
 	mux.Handle("GET /api/hosts/{host}/stacks/{name}/git", s.user(s.getGitLink))
 	mux.Handle("PUT /api/hosts/{host}/stacks/{name}/git", s.admin(s.putGitLink))
@@ -405,6 +422,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/convert", s.user(s.convert))
 	mux.Handle("POST /api/image-lookup", s.admin(s.imageLookup))
 	mux.Handle("GET /api/checks", s.user(s.listChecks))
+	mux.Handle("GET /api/reports/sla", s.user(s.slaReport))
+	mux.Handle("GET /api/reports/sla/schedule", s.admin(s.slaSchedule))
 	mux.Handle("GET /api/checks/{id}", s.user(s.getCheck))
 	mux.Handle("GET /api/checks/{id}/incidents/{incidentId}/timeline", s.user(s.getIncidentTimeline))
 	mux.Handle("GET /api/checks/{id}/incidents/{incidentId}/rollback-options", s.user(s.getRollbackOptions))
@@ -459,6 +478,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/hosts/{host}/stacks/{name}", s.admin(s.updateStack))
 	mux.Handle("DELETE /api/hosts/{host}/stacks/{name}", s.admin(s.deleteStack))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/self-apply", s.admin(s.selfApply))
+	mux.Handle("GET /api/self-image-key", s.admin(s.getSelfImageKey))
+	mux.Handle("GET /api/history-backup", s.admin(s.getHistoryBackup))
+	mux.Handle("PUT /api/history-backup", s.admin(s.putHistoryBackup))
+	mux.Handle("POST /api/history-backup/push", s.admin(s.pushHistoryBackup))
+	mux.Handle("PUT /api/self-image-key", s.admin(s.putSelfImageKey))
 	mux.Handle("PUT /api/hosts/{host}/stacks/{name}/links", s.admin(s.putStackLinks))
 	mux.Handle("GET /api/hosts/{host}/service-links", s.user(s.hostServiceLinks))
 	mux.Handle("GET /api/hosts/{host}/containers/{id}/problems", s.user(s.standaloneProblems))
@@ -473,6 +497,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/hosts/{host}/tailscale/serve", s.admin(s.tailscaleServe))
 	mux.Handle("DELETE /api/hosts/{host}/tailscale/serve/{port}", s.admin(s.tailscaleStop))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/ports/fix", s.admin(s.fixStackPorts))
+	mux.Handle("PUT /api/hosts/{host}/ports/hidden", s.admin(s.hidePort))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/move-to-addons", s.admin(s.moveStackToAddons))
 	mux.Handle("POST /api/hosts/{host}/stacks/{name}/actions/{action}", s.admin(s.runAction))
 	mux.Handle("POST /api/hosts/{host}/coolify/{uuid}/actions/{action}", s.admin(s.coolifyAction))
@@ -496,10 +521,23 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/hosts/{host}/addresses", s.admin(s.putHostAddresses))
 	mux.Handle("DELETE /api/hosts/{host}", s.admin(s.removeHost))
 	mux.Handle("POST /api/checks", s.admin(s.saveCheck))
+	mux.Handle("PUT /api/reports/sla/schedule", s.admin(s.saveSLASchedule))
 	mux.Handle("POST /api/checks/test", s.admin(s.testCheck))
+	mux.Handle("POST /api/checks/{id}/rotate-token", s.admin(s.rotatePushToken))
+	mux.Handle("GET /api/tls-cas", s.user(s.listCAs))
+	mux.Handle("POST /api/tls-cas", s.admin(s.addCA))
+	mux.Handle("DELETE /api/tls-cas/{id}", s.admin(s.deleteCA))
 	mux.Handle("PUT /api/checks/{id}", s.admin(s.saveCheck))
 	mux.Handle("DELETE /api/checks/{id}", s.admin(s.deleteCheck))
+	mux.Handle("GET /api/standby", s.admin(s.getStandby))
+	mux.Handle("POST /api/standby/code", s.admin(s.newStandbyCode))
+	mux.Handle("DELETE /api/standby", s.admin(s.removeStandby))
+	mux.Handle("GET /api/plugins", s.admin(s.listPlugins))
+	mux.Handle("POST /api/plugins", s.admin(s.uploadPlugin))
+	mux.Handle("PUT /api/plugins/{name}", s.admin(s.savePlugin))
+	mux.Handle("DELETE /api/plugins/{name}", s.admin(s.deletePlugin))
 	mux.Handle("GET /api/channels", s.admin(s.listChannels))
+	mux.Handle("GET /api/channels/deliveries", s.admin(s.listDeliveries))
 	mux.Handle("POST /api/channels", s.admin(s.saveChannel))
 	mux.Handle("POST /api/channels/test", s.admin(s.testChannel))
 	mux.Handle("POST /api/channels/preview", s.admin(s.previewNotification))
@@ -545,6 +583,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/hosts/{host}/stacks/{name}/deps/{id}/ignored", s.admin(s.ignoreDep))
 	mux.Handle("PUT /api/hosts/{host}/stacks/{name}/deps/{id}/auto-restart", s.admin(s.setDepAutoRestart))
 	mux.Handle("POST /api/templates/render", s.admin(s.renderTemplate))
+	mux.Handle("POST /api/hosts/{host}/template-sets/check", s.admin(s.checkTemplateSet))
 	mux.Handle("GET /api/templates/sources", s.admin(s.listTemplateSources))
 	mux.Handle("POST /api/templates/sources", s.admin(s.addTemplateSource))
 	mux.Handle("PUT /api/templates/sources/{id}", s.admin(s.updateTemplateSource))
@@ -556,6 +595,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/tokens/{id}", s.admin(s.revokes(s.deleteAPIToken)))
 	mux.Handle("GET /api/addons", s.admin(s.listAddons))
 	mux.Handle("POST /api/addons/install", s.admin(s.installAddon))
+	mux.Handle("GET /api/hosts/{host}/addons/restic-snapshots", s.admin(s.getResticSnapshots))
+	mux.Handle("PUT /api/hosts/{host}/addons/restic-snapshots", s.admin(s.putResticSnapshots))
 	mux.Handle("POST /api/addons/custom", s.admin(s.createCustomAddon))
 	mux.Handle("GET /api/addons/custom/{id}", s.admin(s.getCustomAddon))
 	mux.Handle("PUT /api/addons/custom/{id}", s.admin(s.updateCustomAddon))
@@ -598,6 +639,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/addons/home-assistant", s.admin(s.putHomeAssistant))
 	mux.Handle("POST /api/addons/home-assistant/test", s.admin(s.testHomeAssistant))
 	mux.Handle("POST /api/addons/home-assistant/publish", s.admin(s.publishHomeAssistant))
+	mux.Handle("GET /api/addons/home-assistant/approvals", s.admin(s.listHAApprovals))
+	mux.Handle("POST /api/addons/home-assistant/approvals/{id}/approve", s.admin(s.decideHAApproval))
+	mux.Handle("POST /api/addons/home-assistant/approvals/{id}/reject", s.admin(s.decideHAApproval))
 	mux.Handle("GET /api/addons/webhooks", s.admin(s.listRegistryWebhooks))
 	mux.Handle("POST /api/addons/webhooks", s.admin(s.createRegistryWebhook))
 	mux.Handle("PUT /api/addons/webhooks/{id}", s.admin(s.updateRegistryWebhook))
@@ -679,6 +723,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if r.URL.Path == "/mcp" {
 			s.handleMCP(w, r)
+			return
+		}
+		if tok, action, ok := pushPath(r.URL.Path); ok {
+			s.handlePushPing(w, r, tok, action)
 			return
 		}
 		if tok, ok := strings.CutPrefix(r.URL.Path, "/api/webhooks/git/"); ok && tok != "" && !strings.Contains(tok, "/") { // M21G
@@ -1793,7 +1841,15 @@ func (s *Server) runAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	op, err := h.RunAction(r.Context(), name, action, user)
+	var op engine.OpInfo
+	var err error
+	verified := false
+	if action == "pull" {
+		op, verified, err = s.verifiedSelfPull(r.Context(), h, name)
+	}
+	if !verified {
+		op, err = h.RunAction(r.Context(), name, action, user)
+	}
 	if err != nil {
 		s.engErr(w, err)
 		return

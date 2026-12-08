@@ -237,6 +237,15 @@ func NewAgentHandler(h Host, o AgentOptions) http.Handler {
 			replyErr(w, sa.SelfApply(r.Context(), r.PathValue("name"), req.Compose, req.Env, req.Author))
 		}))
 	}
+	if vp, ok := h.(VerifiedPuller); ok {
+		mux.HandleFunc("POST /stacks/{name}/pull-verified", write(func(w http.ResponseWriter, r *http.Request) {
+			var req pullVerifiedReq
+			if !agentRead(w, r, &req) {
+				return
+			}
+			reply(w)(vp.PullVerified(r.Context(), r.PathValue("name"), req.PublicKey))
+		}))
+	}
 	mux.HandleFunc("DELETE /stacks/{name}", write(func(w http.ResponseWriter, r *http.Request) {
 		replyErr(w, h.Delete(r.Context(), r.PathValue("name"), r.URL.Query().Get("author")))
 	}))

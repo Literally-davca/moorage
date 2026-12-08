@@ -98,7 +98,7 @@ func (s *Server) exportBackup(w http.ResponseWriter, r *http.Request) {
 	}
 	gz := gzip.NewWriter(enc)
 	tw := tar.NewWriter(gz)
-	if err := s.writeBackup(ctx, tw, tmpDir, dbPath); err != nil {
+	if err := s.writeBackup(ctx, tw, tmpDir, dbPath, ""); err != nil {
 		s.log.Error("backup export failed", "err", err)
 		return
 	}
@@ -111,7 +111,8 @@ func (s *Server) exportBackup(w http.ResponseWriter, r *http.Request) {
 	_ = enc.Close()
 }
 
-func (s *Server) writeBackup(ctx context.Context, tw *tar.Writer, tmpDir, dbPath string) error {
+// writeBackup writes the archive; only limits the stacks to one host ("" = every host).
+func (s *Server) writeBackup(ctx context.Context, tw *tar.Writer, tmpDir, dbPath, only string) error {
 	m := backupManifest{Format: backupFormat, ExportedAt: time.Now().UTC(), Version: s.version, SchemaVersion: store.SchemaVersion()}
 	if err := tarFile(tw, "moorage.db", dbPath); err != nil {
 		return err
@@ -129,6 +130,9 @@ func (s *Server) writeBackup(ctx context.Context, tw *tar.Writer, tmpDir, dbPath
 			return err
 		}
 		for _, meta := range hosts {
+			if only != "" && meta.ID != only {
+				continue
+			}
 			if !meta.Connected {
 				m.Skipped = append(m.Skipped, meta.Name+" (offline)")
 				continue

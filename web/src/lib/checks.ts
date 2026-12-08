@@ -9,6 +9,10 @@ export const kindName: Record<CheckKind, string> = {
   stack: 'Stack',
   log: 'Log',
   resources: 'Host resources',
+  push: 'Heartbeat',
+  tls: 'TLS certificate',
+  domain: 'Domain expiry',
+  plugin: 'Plugin',
 };
 
 export const checkStatusLabel: Record<CheckStatus, string> = {

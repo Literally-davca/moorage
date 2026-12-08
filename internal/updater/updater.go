@@ -178,6 +178,8 @@ type Updater struct {
 	Strategy func(ctx context.Context, hostID, stack string) string
 	// BeforeUpdate takes the snapshot of a stack with "Snapshot before updates" on (M18F).
 	// An error postpones the update: the admin turned the safeguard on on purpose.
+	// TagSnapshot takes the snapshot every automatic version tag change starts with.
+	TagSnapshot  func(ctx context.Context, hostID, stack string) error
 	BeforeUpdate func(ctx context.Context, hostID, stack string) error
 }
 
@@ -441,6 +443,9 @@ func (u *Updater) RunScheduled(ctx context.Context) {
 				// Notify, visibly (Logbook + notice once per digest, below).
 				wantAuto = false
 			}
+			if !wantAuto && u.promoteTags(ctx, h, he, sm, st, pol, rows, now) {
+				continue
+			}
 			if wantAuto {
 				u.applyAutoUpdate(ctx, h, he, sm.Name, st, pol, rows, now)
 				// Still check if any service has a newly discovered version tag (Part B is notify-only even when policy is auto!).
@@ -620,6 +625,7 @@ func (u *Updater) checkOneStack(ctx context.Context, h host.Host, he host.Entry,
 			Error:               im.Error,
 			NewerTag:            im.NewerTag,
 			NewerMajor:          im.NewerMajor,
+			NewerPatch:          im.NewerPatch,
 			CheckedAt:           now,
 			AnnouncedDigest:     prev.AnnouncedDigest,
 			AnnouncedTag:        prev.AnnouncedTag,
@@ -1010,13 +1016,20 @@ func (u *Updater) Rollback(ctx context.Context, hostID, stack string, updateID i
 		}
 	}
 
+	if err := u.revertTags(ctx, h, stack, rec.Services, actor); err != nil {
+		return engine.OpInfo{}, err
+	}
 	targets := map[string]engine.RollbackTarget{}
 	for _, svc := range rec.Services {
 		if svc.OldID == "" && svc.OldDigest == "" {
 			continue
 		}
+		ref := svc.Ref
+		if svc.OldRef != "" {
+			ref = svc.OldRef
+		}
 		targets[svc.Service] = engine.RollbackTarget{
-			Ref:       svc.Ref,
+			Ref:       ref,
 			OldID:     svc.OldID,
 			OldDigest: svc.OldDigest,
 		}
@@ -1066,6 +1079,10 @@ func (u *Updater) Rollback(ctx context.Context, hostID, stack string, updateID i
 		if svc.NewDigest != "" && svc.NewDigest != svc.OldDigest {
 			pol.SkippedDigests[svc.Service] = svc.NewDigest
 		}
+		if svc.OldRef != "" {
+			_, _, tag := engine.ParseImageRef(svc.Ref)
+			pol.SkippedDigests[skippedTag(svc.Service)] = tag
+		}
 	}
 	_ = u.st.SaveStackUpdatePolicy(ctx, pol)
 
@@ -1110,9 +1127,11 @@ func buildUpdateServices(before, after map[string]engine.RunningImage, remoteByS
 	for _, svc := range names {
 		b := before[svc]
 		a := after[svc]
-		ref := b.Ref
+		ref, oldRef := b.Ref, ""
 		if ref == "" {
 			ref = a.Ref
+		} else if a.Ref != "" && a.Ref != b.Ref {
+			ref, oldRef = a.Ref, b.Ref
 		}
 		newDigest := a.Digest
 		if newDigest == "" {
@@ -1125,6 +1144,7 @@ func buildUpdateServices(before, after map[string]engine.RunningImage, remoteByS
 		out = append(out, store.ImageUpdateService{
 			Service:   svc,
 			Ref:       ref,
+			OldRef:    oldRef,
 			OldID:     b.ImageID,
 			OldDigest: b.Digest,
 			NewID:     newID,

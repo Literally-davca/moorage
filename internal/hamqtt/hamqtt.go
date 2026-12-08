@@ -43,6 +43,15 @@ type Config struct {
 	CommandStacks []string `json:"commandStacks,omitempty"`
 	CommandSecret string   `json:"commandSecret,omitempty"`
 	NewSecret     bool     `json:"newSecret,omitempty"`
+	// CommandActions are the actions offered by default; null means restart and update, so
+	// an upgrade never adds a Stop button on its own.
+	CommandActions []string `json:"commandActions"`
+	// CommandApproval makes an admin confirm every command.
+	CommandApproval bool `json:"commandRequireApproval,omitempty"`
+	// CommandSwitch shows start and stop as one switch instead of two buttons.
+	CommandSwitch bool `json:"commandSwitch,omitempty"`
+	// CommandRules override the defaults: stack -> action -> off | allow | approve.
+	CommandRules map[string]map[string]string `json:"commandRules,omitempty"`
 }
 
 // Merge preserves the existing password when the form submits an empty password for the same broker.
@@ -691,7 +700,7 @@ func (p *Publisher) syncSnapshot(cl mqtt.Client, cfg Config, snap Snapshot, forc
 			"availability_topic": avail,
 			"device":             dev,
 		})
-		p.addCommandButtons(desiredDisc, cfg, targets, st, dev, avail)
+		p.addCommandButtons(desiredDisc, cfg, targets, st, stateTopic, dev, avail)
 		addDisc(desiredDisc, discoveryTopic(prefix, "binary_sensor", stackObjID(hid, sid, "update")), map[string]any{
 			"name":               st.Name + " Update Available",
 			"unique_id":          stackObjID(hid, sid, "update"),
@@ -781,7 +790,7 @@ func (p *Publisher) syncSnapshot(cl mqtt.Client, cfg Config, snap Snapshot, forc
 	p.pendingClears = nil
 	p.mu.Unlock()
 
-	clears = append(clears, p.staleButtonTopics(prefix, targets, snap)...)
+	clears = append(clears, p.staleButtonTopics(prefix, desiredDisc, snap)...)
 
 	// Clear any removed discovery topics (either disappeared from snapshot or explicitly deleted).
 	clearSet := map[string]struct{}{}
@@ -897,6 +906,9 @@ func StackDiscoveryTopics(prefix, hostID, stack string) []string {
 		discoveryTopic(prefix, "sensor", stackObjID(hid, sid, "ram")),
 		discoveryTopic(prefix, "button", stackObjID(hid, sid, "restart")),
 		discoveryTopic(prefix, "button", stackObjID(hid, sid, "update_images")),
+		discoveryTopic(prefix, "button", stackObjID(hid, sid, "start")),
+		discoveryTopic(prefix, "button", stackObjID(hid, sid, "stop")),
+		discoveryTopic(prefix, "switch", stackObjID(hid, sid, "power")),
 	}
 }
 

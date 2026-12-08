@@ -6,6 +6,9 @@
   import Icon from '../lib/Icon.svelte';
   import SkeletonRows from '../lib/SkeletonRows.svelte';
   import Select from '../lib/Select.svelte';
+  import CertAuthorities from './CertAuthorities.svelte';
+  import SelfImageKey from './SelfImageKey.svelte';
+  import HistoryBackup from './HistoryBackup.svelte';
   import { ask, chat } from '../lib/assistantStore.svelte';
 
   const assistantOn = $derived(!!chat.info?.enabled && !!chat.info?.configured);
@@ -315,6 +318,10 @@
         {/if}
       </section>
     {/if}
+
+    <CertAuthorities />
+    <SelfImageKey />
+  <HistoryBackup />
   {/if}
 </div>
 

@@ -243,8 +243,10 @@ func kumaCheck(p *Plan, m kumaMonitor) (CheckItem, bool) {
 		p.skip("check", name, "Docker container monitors aren't converted: add a Stack check for the stack instead.")
 		return it, false
 	case "push":
-		p.skip("check", name, "Push monitors (the service calls Kuma) have no Moorage counterpart.")
-		return it, false
+		it.Kind = monitor.KindPush
+		it.Interval = clamp(int(m.Interval), 20, monitor.MaxPushInterval)
+		it.Retries = 1
+		it.Warnings = append(it.Warnings, "Moorage makes a new push URL: after the import, copy it from the check into your cron job or script.")
 	default:
 		p.skip("check", name, fmt.Sprintf("Monitor type %q isn't supported.", typ))
 		return it, false

@@ -15,6 +15,12 @@ const (
 	PolicyAuto   = "auto"
 )
 
+// How far automatic version tag changes may go ("" = off). Never a major version.
+const (
+	TagPatch = "patch"
+	TagMinor = "minor"
+)
+
 // Update result constants.
 const (
 	UpdateOK         = "ok"
@@ -39,6 +45,7 @@ type StackUpdatePolicy struct {
 	Policy         string            `json:"policy"` // off | notify | auto
 	SkippedDigests map[string]string `json:"skippedDigests,omitempty"`
 	LastAutoAt     time.Time         `json:"lastAutoAt,omitzero"`
+	TagLevel       string            `json:"tagLevel,omitempty"`
 }
 
 // ImageCheckRow is the persisted check state of one service in a stack.
@@ -55,6 +62,7 @@ type ImageCheckRow struct {
 	Error               string    `json:"error,omitempty"`
 	NewerTag            string    `json:"newerTag,omitempty"`
 	NewerMajor          string    `json:"newerMajor,omitempty"`
+	NewerPatch          string    `json:"-"` // not persisted: only the run that checked uses it
 	CheckedAt           time.Time `json:"checkedAt,omitzero"`
 	AnnouncedDigest     string    `json:"announcedDigest,omitempty"`
 	AnnouncedTag        string    `json:"announcedTag,omitempty"`
@@ -66,6 +74,7 @@ type ImageCheckRow struct {
 type ImageUpdateService struct {
 	Service   string `json:"service"`
 	Ref       string `json:"ref"`
+	OldRef    string `json:"oldRef,omitempty"` // set when the update changed the version tag
 	OldID     string `json:"oldId,omitempty"`
 	OldDigest string `json:"oldDigest,omitempty"`
 	NewID     string `json:"newId,omitempty"`
@@ -144,9 +153,9 @@ func (s *Store) StackUpdatePolicy(ctx context.Context, hostID, stack string) (St
 	var skippedJSON string
 	var lastAuto int64
 	err := s.db.QueryRowContext(ctx,
-		`SELECT policy, skipped_digests, last_auto_at FROM stack_update_policies WHERE host_id = ? AND stack = ?`,
+		`SELECT policy, skipped_digests, last_auto_at, tag_level FROM stack_update_policies WHERE host_id = ? AND stack = ?`,
 		hostID, stack,
-	).Scan(&out.Policy, &skippedJSON, &lastAuto)
+	).Scan(&out.Policy, &skippedJSON, &lastAuto, &out.TagLevel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, nil
 	}
@@ -166,7 +175,7 @@ func (s *Store) StackUpdatePolicy(ctx context.Context, hostID, stack string) (St
 // AllStackUpdatePolicies loads all explicitly saved stack update policies keyed by "hostID/stack".
 func (s *Store) AllStackUpdatePolicies(ctx context.Context) (map[string]StackUpdatePolicy, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT host_id, stack, policy, skipped_digests, last_auto_at FROM stack_update_policies`)
+		`SELECT host_id, stack, policy, skipped_digests, last_auto_at, tag_level FROM stack_update_policies`)
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +185,7 @@ func (s *Store) AllStackUpdatePolicies(ctx context.Context) (map[string]StackUpd
 		var p StackUpdatePolicy
 		var skippedJSON string
 		var lastAuto int64
-		if err := rows.Scan(&p.HostID, &p.Stack, &p.Policy, &skippedJSON, &lastAuto); err != nil {
+		if err := rows.Scan(&p.HostID, &p.Stack, &p.Policy, &skippedJSON, &lastAuto, &p.TagLevel); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal([]byte(skippedJSON), &p.SkippedDigests)
@@ -205,13 +214,14 @@ func (s *Store) SaveStackUpdatePolicy(ctx context.Context, p StackUpdatePolicy) 
 		lastAuto = p.LastAutoAt.Unix()
 	}
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO stack_update_policies (host_id, stack, policy, skipped_digests, last_auto_at)
-		 VALUES (?, ?, ?, ?, ?)
+		`INSERT INTO stack_update_policies (host_id, stack, policy, skipped_digests, last_auto_at, tag_level)
+		 VALUES (?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(host_id, stack) DO UPDATE SET
 		 policy = excluded.policy,
 		 skipped_digests = excluded.skipped_digests,
-		 last_auto_at = excluded.last_auto_at`,
-		p.HostID, p.Stack, p.Policy, string(skippedJSON), lastAuto,
+		 last_auto_at = excluded.last_auto_at,
+		 tag_level = excluded.tag_level`,
+		p.HostID, p.Stack, p.Policy, string(skippedJSON), lastAuto, p.TagLevel,
 	)
 	return err
 }

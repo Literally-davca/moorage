@@ -33,6 +33,7 @@ var ErrRestoreSkipped = errors.New("MOORAGE_RESTORE_FILE ignored: data already e
 
 // RestoreOptions says what to restore where.
 type RestoreOptions struct {
+	FromStandby    bool // the file is a standby's copy, not MOORAGE_RESTORE_FILE
 	File, Password string
 	DataDir        string
 	StacksDir      string // "" = no local stacks (hub without a local engine)
@@ -52,6 +53,26 @@ type RestoreReport struct {
 	History  bool      `json:"history"`
 	AgentCA  bool      `json:"agentCA"` // false: agents must join again
 	OldPaths []string  `json:"oldPaths,omitempty"`
+}
+
+// VerifyBackup reads a whole archive (decrypting it checks that nothing is missing) and
+// that this version can use its database.
+func VerifyBackup(path, password, workDir string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	dir, err := os.MkdirTemp(workDir, "import-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	if _, err := readBackup(f, password, dir); err != nil {
+		return err
+	}
+	_, err = store.InspectBackup(context.Background(), filepath.Join(dir, "moorage.db"))
+	return err
 }
 
 // RestoreAtStart restores opt.File into opt.DataDir when it has no database yet.
@@ -167,7 +188,9 @@ func RestoreAtStart(ctx context.Context, opt RestoreOptions, log *slog.Logger) (
 		for _, p := range rep.OldPaths {
 			log.Warn("a restored compose file mounts a path of the old stacks folder", "path", p)
 		}
-		log.Warn("remove MOORAGE_RESTORE_FILE and the password variable now; later starts ignore them")
+		if !opt.FromStandby {
+			log.Warn("remove MOORAGE_RESTORE_FILE and the password variable now; later starts ignore them")
+		}
 	}
 	return rep, nil
 }

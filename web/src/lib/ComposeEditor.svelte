@@ -132,12 +132,12 @@
   const visible = $derived(sorted.filter((i) => showInfo || i.severity !== 'info'));
   let fixing = $state('');
   let fixError = $state('');
-  async function applyFix(i: LintIssue) {
-    if (!i.fix) return;
+  async function applyFix(i: LintIssue, fix = i.fix) {
+    if (!fix) return;
     fixing = i.code + (i.service ?? '') + (i.line ?? '');
     fixError = '';
     try {
-      const r = await api.lintFix(name, value, env, i.fix);
+      const r = await api.lintFix(name, value, env, fix);
       if (r.changed) {
         value = r.compose;
         env = r.env;
@@ -238,6 +238,11 @@
           {#if i.fix && !readonly}
             <button type="button" class="btn btn-ghost fix" onclick={() => applyFix(i)} disabled={!!fixing}>
               <Icon name="wand" /> {i.fix.label}
+            </button>
+          {/if}
+          {#if i.alt && !readonly}
+            <button type="button" class="btn btn-ghost fix" onclick={() => applyFix(i, i.alt)} disabled={!!fixing}>
+              <Icon name="wand" /> {i.alt.label}
             </button>
           {/if}
         </div>

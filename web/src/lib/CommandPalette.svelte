@@ -3,6 +3,7 @@
   import { chat as assistantChat, open as openAssistant } from './assistantStore.svelte';
   import { api, type Check, type SisterLinks, type StackSummary } from './api';
   import { app, isAdmin, link, setHost, stackLabel } from './state.svelte';
+  import { CONFIGURABLE_ADDONS, addonSettingsHref } from './addonSettings';
   import Icon, { type IconName } from './Icon.svelte';
 
   let { open = $bindable(false) }: { open: boolean } = $props();
@@ -93,7 +94,17 @@
           { id: 'pg:audit', group: 'Page' as const, title: 'Settings · Audit', sub: 'Action audit log', icon: 'clipboardList' as const, run: () => { location.hash = '#/settings/audit'; } },
           { id: 'pg:users', group: 'Page' as const, title: 'Settings · Users', sub: 'Accounts and SSO', icon: 'users' as const, run: () => { location.hash = '#/settings/users'; } },
           { id: 'pg:tsrc', group: 'Page' as const, title: 'Settings · Template sources', sub: 'Remote template indexes', icon: 'template' as const, run: () => { location.hash = '#/settings/templates'; } },
-          { id: 'pg:addons', group: 'Page' as const, title: 'Settings · Add-ons', sub: 'Optional integrations', icon: 'plug' as const, run: () => { location.hash = '#/settings/addons'; } },
+          { id: 'pg:addons', group: 'Page' as const, title: 'Settings · Add-ons', sub: 'Install, enable and manage add-ons', icon: 'plug' as const, run: () => { location.hash = '#/settings/addons'; } },
+          ...CONFIGURABLE_ADDONS.map((m) => ({
+            id: `pg:addon:${m.id}`,
+            group: 'Page' as const,
+            title: `Settings · ${m.label}`,
+            sub: m.summary,
+            icon: m.icon,
+            run: () => {
+              location.hash = addonSettingsHref(m.id);
+            },
+          })),
           { id: 'pg:integ', group: 'Page' as const, title: 'Settings · Integrations', sub: 'Widget token, Homepage & Home Assistant builders, SVG badge', icon: 'puzzle' as const, run: () => { location.hash = '#/settings/integrations'; } },
           { id: 'pg:import', group: 'Page' as const, title: 'Settings · Import', sub: 'Portainer, Dockge, Uptime Kuma, Gatus', icon: 'swap' as const, run: () => { location.hash = '#/settings/import'; } },
         ]

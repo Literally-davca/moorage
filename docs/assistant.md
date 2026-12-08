@@ -132,6 +132,13 @@ prompts ("Diagnose stack", "Add a service") and resources (`moorage://hosts/<id>
 `moorage://hosts/<id>/stacks/<name>`), all filtered by the token's access list. Logs over
 MCP are masked like for the assistant.
 
+**Subscriptions:** a client that keeps the `Mcp-Session-Id` from `initialize` can call
+`resources/subscribe` and open `GET /mcp` (`Accept: text/event-stream`). It gets
+`notifications/resources/updated` when a stack changes status, an incident opens or closes, or
+an image update appears; a state has to last about 20 s, and one resource notifies at most every
+30 s. Up to 3 streams per token; a revoked or expired token closes its stream. Reading a stack
+resource also returns `openIncidents` and `imageUpdates`.
+
 **Client config:** Settings → Add-ons → MCP server shows the whole config file for Claude
 Code (`.mcp.json`), Claude Desktop (`claude_desktop_config.json`, through `npx mcp-remote`),
 Cursor (`~/.cursor/mcp.json`) and VS Code (`.vscode/mcp.json`) with **Copy JSON** and

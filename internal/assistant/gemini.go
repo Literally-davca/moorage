@@ -45,14 +45,18 @@ type geminiSession struct {
 func newGemini(c Config, system string, history []Message, tools []ToolDef) *geminiSession {
 	s := &geminiSession{c: c, system: system}
 	for _, m := range history {
-		if strings.TrimSpace(m.Text) == "" {
+		if m.empty() {
 			continue
 		}
 		role := "user"
 		if m.Role == "assistant" {
 			role = "model"
 		}
-		s.contents = append(s.contents, map[string]any{"role": role, "parts": []map[string]any{{"text": m.Text}}})
+		parts := []map[string]any{{"text": m.Text}}
+		for _, a := range m.Attachments {
+			parts = append(parts, map[string]any{"inlineData": map[string]string{"mimeType": a.Type, "data": a.Data}})
+		}
+		s.contents = append(s.contents, map[string]any{"role": role, "parts": parts})
 	}
 	var decls []map[string]any
 	for _, t := range tools {

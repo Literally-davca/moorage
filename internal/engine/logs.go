@@ -547,6 +547,10 @@ type Stat struct {
 	// the reason instead of a 0. Older hubs ignore them.
 	CPUNote string `json:"cpuNote,omitempty"`
 	MemNote string `json:"memNote,omitempty"`
+	Service string `json:"service,omitempty"`
+	// Network counters since the container started; 0 on the host network.
+	NetRx uint64 `json:"netRx,omitempty"`
+	NetTx uint64 `json:"netTx,omitempty"`
 }
 
 // Stats samples CPU and memory of the running containers of a stack (takes about 1 s).
@@ -566,7 +570,7 @@ func (e *Engine) Stats(ctx context.Context, stack string) ([]Stat, error) {
 			continue
 		}
 		wg.Add(1)
-		go func(id string) {
+		go func(id, service string) {
 			defer wg.Done()
 			var s Stat
 			var err error
@@ -581,10 +585,11 @@ func (e *Engine) Stats(ctx context.Context, stack string) ([]Stat, error) {
 			if err != nil {
 				return
 			}
+			s.Service = service
 			mu.Lock()
 			out = append(out, s)
 			mu.Unlock()
-		}(c.ID)
+		}(c.ID, c.Service)
 	}
 	wg.Wait()
 	return out, nil
@@ -609,7 +614,14 @@ func (e *Engine) sample(ctx context.Context, id string) (Stat, error) {
 func dockerStat(id string, v container.StatsResponse) Stat {
 	s := Stat{ID: id, CPU: cpuPercent(v)}
 	memStat(&s, v.MemoryStats)
+	netStat(&s, v)
 	return s
+}
+
+func netStat(s *Stat, v container.StatsResponse) {
+	for _, n := range v.Networks {
+		s.NetRx, s.NetTx = s.NetRx+n.RxBytes, s.NetTx+n.TxBytes
+	}
 }
 
 // cpuPercent follows the docker CLI formula.

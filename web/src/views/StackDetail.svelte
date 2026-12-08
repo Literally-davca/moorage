@@ -9,7 +9,7 @@
     type AutoRollback,
     type Check,
     type ImageCheckRow,
-    type ImagePolicy,
+    type ImagePolicy, type TagLevel,
     type ImageUpdate,
     type NodeUpdateStatus,
     type Op,
@@ -308,6 +308,17 @@
     }
   }
 
+  async function setTagLevel(tagLevel: TagLevel) {
+    if (!imgInfo) return;
+    imgMsg = null;
+    try {
+      await api.saveStackTagLevel(name, tagLevel);
+      imgInfo.tagLevel = tagLevel;
+    } catch (e) {
+      imgMsg = { ok: false, text: (e as Error).message };
+    }
+  }
+
   async function checkImagesNow() {
     checkingImgs = true;
     imgMsg = null;
@@ -522,12 +533,13 @@
   // install them. Pull the newer image, then Apply & restart the saved files; the helper
   // rolls back if Moorage does not come back. Admins can already edit the image by hand.
   let pullApplyPending = $state(false);
-  function pullApplySelf(svc: ImageCheckRow) {
+  async function pullApplySelf(svc: ImageCheckRow) {
     const short = (d?: string) => (d ? d.replace(/^sha256:/, '').slice(0, 12) : 'unknown');
+    const signed = !!(await api.selfImageKey().catch(() => null))?.publicKey;
     confirmAction = {
       title: 'Pull and restart Moorage?',
       confirmLabel: 'Pull + Apply & restart',
-      body: `${svc.ref}: ${short(svc.localDigest)} → ${short(svc.remoteDigest)}. This image is not an official signed Moorage release, so Moorage cannot verify it. Moorage restarts from a helper; if it does not come back within 2 minutes, the previous configuration is put back.`,
+      body: `${svc.ref}: ${short(svc.localDigest)} → ${short(svc.remoteDigest)}. ${signed ? 'Only an image signed with your key is pulled.' : 'This image is not an official signed Moorage release, so Moorage cannot verify it.'} Moorage restarts from a helper; if it does not come back within 2 minutes, the previous configuration is put back.`,
       fn: async () => {
         pullApplyPending = true;
         await run('pull');
@@ -1025,6 +1037,7 @@
         onTerminal={(t) => (activeTerm = t)}
         onRunAction={(act) => void run(act)}
         onSetImgPolicy={(p) => void setImgPolicy(p)}
+      onSetTagLevel={(l) => void setTagLevel(l)}
         onCheckImages={() => void checkImagesNow()}
         onUpdateImages={() => void updateImagesNow()}
         onUpdateMoorage={() => void updateMoorage()}

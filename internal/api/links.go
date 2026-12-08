@@ -42,16 +42,17 @@ const (
 
 // serviceLink is how one service of a stack is reached.
 type serviceLink struct {
-	Service      string           `json:"service"`
-	Container    string           `json:"container,omitempty"`
-	URL          string           `json:"url,omitempty"`
-	Alternatives []engine.AltURL  `json:"alternatives,omitempty"`
-	Source       string           `json:"source,omitempty"`
-	Reason       string           `json:"reason,omitempty"`
-	Note         string           `json:"note,omitempty"`
-	Ports        []string         `json:"ports,omitempty"` // for Fix (loopback-only ports)
-	extra        []string         // further URLs of the same service
-	alts         []engine.AltURL  // kept for decorate
+	Service      string            `json:"service"`
+	Container    string            `json:"container,omitempty"`
+	URL          string            `json:"url,omitempty"`
+	Alternatives []engine.AltURL   `json:"alternatives,omitempty"`
+	Source       string            `json:"source,omitempty"`
+	Reason       string            `json:"reason,omitempty"`
+	Note         string            `json:"note,omitempty"`
+	Ports        []string          `json:"ports,omitempty"` // for Fix (loopback-only ports)
+	Reach        string            `json:"reach,omitempty"` // checkReach
+	extra        []string          // further URLs of the same service
+	alts         []engine.AltURL   // kept for decorate
 	src          map[string]string // url -> source
 }
 
@@ -433,6 +434,9 @@ func stackLinksText(stack, hostName string, links []serviceLink) string {
 			continue
 		}
 		b.WriteString("- " + l.Service + ": " + l.URL + " (" + l.Source + ")")
+		if l.Reach != "" {
+			b.WriteString(" [" + l.Reach + "]")
+		}
 		for _, a := range l.Alternatives {
 			b.WriteString("; " + a.Label + " " + a.URL)
 		}

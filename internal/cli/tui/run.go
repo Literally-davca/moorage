@@ -102,6 +102,7 @@ func Run(ctx context.Context, c *client.Client, version, initialHost string) err
 
 	m := NewModel(c.TransportDescription(), version, hostID)
 	m.Busy = true
+	m.StatusMsg, m.StatusIsErr = startWarning, startWarning != ""
 
 	keys := make(chan KeyEvent, 32)
 	resize := make(chan struct{}, 4)

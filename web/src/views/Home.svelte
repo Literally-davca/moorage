@@ -706,7 +706,7 @@
     gap: 7px;
     padding: 8px 12px;
     border: 0;
-    border-radius: var(--r-lg);
+    border-radius: var(--r-card);
     background: var(--pier);
     box-shadow: inset 0 0 0 1px var(--rope);
     color: var(--foam);

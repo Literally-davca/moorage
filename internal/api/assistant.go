@@ -265,7 +265,9 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req assistantChatReq
-	if !readJSON(w, r, &req) {
+	r.Body = http.MaxBytesReader(w, r.Body, chatMaxBody) // attached images
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "The request couldn't be read.")
 		return
 	}
 	if len(req.Messages) == 0 || len(req.Messages) > assistantMaxMessages {
@@ -287,6 +289,11 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "The conversation is too long. Start a new chat.")
 		return
 	}
+	hasFile, hasImage, aerr := prepareAttachments(req.Messages)
+	if aerr != nil {
+		writeErr(w, http.StatusBadRequest, capitalize(aerr.Error())+".")
+		return
+	}
 	req.Notices = cleanNotices(req.Notices)
 	set := s.loadAssistantSettings(ctx)
 	if set.MonthlyTokenLimit > 0 && set.UsageTokens >= set.MonthlyTokenLimit {
@@ -296,6 +303,10 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	}
 	user := currentUser(r)
 	prov, model, note := s.pickModel(ctx, set, user.Role == "admin", req.Provider, req.Model)
+	if hasImage && !assistant.AcceptsImages(ctx, s.providerConfig(ctx, prov, model)) {
+		writeErr(w, http.StatusBadRequest, "The model "+model+" doesn't accept images. Remove the image or pick another model.")
+		return
+	}
 	tools := s.assistantTools(r, set, req)
 
 	fl, ok := w.(http.Flusher)
@@ -328,7 +339,8 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	sess, err := assistant.NewSession(cfg, assistant.SystemPrompt(), s.assistantContext(ctx, user.Role, req), req.Messages, defs)
 	var in, out int64
 	if err == nil {
-		in, out, err = assistant.Run(ctx, sess, tools, emit, noticesForeign(req.Notices))
+		// an attached file or picture is foreign text too: Auto turns into Propose
+		in, out, err = assistant.Run(ctx, sess, tools, emit, noticesForeign(req.Notices) || hasFile || hasImage)
 	}
 	if in+out > 0 {
 		cur := s.loadAssistantSettings(context.WithoutCancel(ctx))
@@ -510,8 +522,10 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 		},
 	})
 	add(assistant.Tool{
-		Label:  "Reading the stack",
-		Target: func(in json.RawMessage) string { return "stack " + inputStack(in) + " · Problems · compose.yaml (values hidden)" },
+		Label: "Reading the stack",
+		Target: func(in json.RawMessage) string {
+			return "stack " + inputStack(in) + " · Problems · compose.yaml (values hidden)"
+		},
 		Def: assistant.ToolDef{Name: "get_stack", Description: "Read a stack: containers, the Problems card, compose.yaml and the names of .env variables (values are never shown).",
 			Schema:   map[string]any{"hostId": str("string", "Host id."), "stack": str("string", "Stack name.")},
 			Required: []string{"hostId", "stack"}},
@@ -994,7 +1008,7 @@ func lineDiff(a, b string) string {
 	return d
 }
 
-/// assistantStatus tells the shell whether to show the panel (enabled and configured),
+// / assistantStatus tells the shell whether to show the panel (enabled and configured),
 // the default model and, for admins, the models they can switch to (M19E).
 func (s *Server) assistantStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()

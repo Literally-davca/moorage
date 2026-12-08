@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/compose-spec/compose-go/v2/types"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/mount"
 	"github.com/moby/moby/client"
@@ -76,8 +77,12 @@ type SnapshotRequest struct {
 	Author     string   `json:"author,omitempty"`
 	MinFreePct int      `json:"minFreePct,omitempty"`
 	RetainAuto int      `json:"retainAuto,omitempty"`
-	// IncludeImages also stores the stack's images (docker save). Manual snapshots only.
+	// IncludeImages also stores the stack's images (docker save). Manual snapshots, and
+	// automatic ones before an update, which leave them out when the disk is too full.
 	IncludeImages bool `json:"includeImages,omitempty"`
+	// Move limits the snapshot to these services for a service move: they are stopped
+	// first and stay stopped, and the stack's files (with the others' secrets) stay out.
+	Move []string `json:"move,omitempty"`
 }
 
 // RestoreRequest restores a snapshot.
@@ -372,6 +377,24 @@ func (e *Engine) CreateSnapshot(ctx context.Context, stack string, req SnapshotR
 // restore, which already hold the stack lock).
 func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, req SnapshotRequest) (stacksnap.Manifest, error) {
 	var m stacksnap.Manifest
+	moving := func(service string) bool { return len(req.Move) == 0 || contains(req.Move, service) }
+	if len(req.Move) > 0 {
+		// before the sources are read: a stopped database is copied as files, so nothing
+		// written after a dump can get lost
+		st, err := e.GetStack(ctx, stack)
+		if err != nil {
+			return m, err
+		}
+		for _, c := range st.Containers {
+			if moving(c.Service) && (c.State == "running" || c.State == "restarting" || c.State == "paused") {
+				t := 30
+				if _, err := e.api.ContainerStop(ctx, c.ID, client.ContainerStopOptions{Timeout: &t}); err != nil {
+					return m, fmt.Errorf("stop %s: %w", c.Service, err)
+				}
+				fmt.Fprintf(op, "Stopped %s\n", c.Service)
+			}
+		}
+	}
 	srcs, err := e.snapshotSources(ctx, stack, req.Service)
 	if err != nil {
 		return m, err
@@ -386,7 +409,7 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 	var est int64
 	var replaced []stacksnap.Part // data replaced by a dump: stored empty, so a restore clears it
 	for i, s := range srcs {
-		if s.External && !extra[filepath.Clean(s.Source)] {
+		if !moving(s.Service) || (s.External && !extra[filepath.Clean(s.Source)]) {
 			continue
 		}
 		name := fmt.Sprintf("binds/%d", i)
@@ -410,11 +433,13 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 		}
 	}
 	var images []SnapshotImage
-	if req.IncludeImages && req.Kind == stacksnap.KindManual {
+	var imgEst int64
+	if req.IncludeImages && (req.Kind == stacksnap.KindManual || req.Kind == stacksnap.KindAuto) {
 		if images, err = e.snapshotImages(ctx, stack, req.Service); err != nil {
 			return m, err
 		}
-		est += 2 * imagesSize(images) // the temporary copy next to the packed file
+		imgEst = 2 * imagesSize(images) // the temporary copy next to the packed file
+		est += imgEst
 	}
 	// configuration: compose.yaml and .env of the stack (also for a container snapshot,
 	// so a restore can show the diff)
@@ -433,13 +458,23 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 	}
 	if free >= 0 && pct >= 0 {
 		total := float64(free) / (pct / 100)
-		if pct <= 0 || float64(free-est)/total*100 < float64(minPct) {
+		fits := func(need int64) bool { return pct > 0 && float64(free-need)/total*100 >= float64(minPct) }
+		// an update must not stop just because the images don't fit
+		if req.Kind == stacksnap.KindAuto && len(images) > 0 && !fits(est) && fits(est-imgEst) {
+			images, est = nil, est-imgEst
+			req.Note = strings.TrimSpace(req.Note + " (images left out: not enough free space)")
+			fmt.Fprintln(op, "⚠ The images don't fit on the disk, so they are left out of this snapshot.")
+			e.log.Warn("pre-update snapshot without images: not enough free space", "stack", stack)
+		}
+		if !fits(est) {
 			return m, fmt.Errorf("%w: about %s needed, %s free (at least %d %% must stay free)", ErrSnapshotSpace, humanBytes(est), humanBytes(free), minPct)
 		}
 	}
 	id := time.Now().UTC().Format("20060102-150405") + "-" + randHex(3)
 	cfgDir := filepath.Join(snapDir, ".cfg-"+id)
-	if err := e.writeSnapshotConfig(stack, cfgDir); err == nil {
+	if len(req.Move) > 0 {
+		// the new stack gets its own compose.yaml and .env
+	} else if err := e.writeSnapshotConfig(stack, cfgDir); err == nil {
 		parts = append(parts, stacksnap.Part{Name: "config", Kind: stacksnap.PartConfig, Source: "compose.yaml + .env"})
 		dirs["config"] = cfgDir
 	}
@@ -476,7 +511,7 @@ func (e *Engine) takeSnapshot(ctx context.Context, op io.Writer, stack string, r
 	st, _ := e.GetStack(ctx, stack)
 	var ids []string
 	for _, c := range st.Containers {
-		if req.Service != "" && c.Service != req.Service {
+		if (req.Service != "" && c.Service != req.Service) || !moving(c.Service) {
 			continue
 		}
 		m.Images[c.Service] = c.Image
@@ -557,7 +592,7 @@ func (e *Engine) writeSnapshotConfig(stack, dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	b, err := os.ReadFile(filepath.Join(sdir, file))
+	b, err := os.ReadFile(file)
 	if err != nil {
 		return err
 	}
@@ -801,18 +836,37 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 	data := req.Scope == "all" || req.Scope == "data"
 	cfg := (req.Scope == "all" || req.Scope == "config") && m.Service == ""
 	if data {
-		// the stack's current mounts: a restore writes only into these, never into a
-		// path or volume the manifest names on its own
-		srcs, _ := e.snapshotSources(ctx, stack, "")
-		current := map[string]bool{}
-		for _, s := range srcs {
-			current[s.Kind+"\x00"+s.Source] = true
-		}
 		// stop the services whose data comes back (all of them for a stack snapshot)
 		if cf != "" {
 			if err := e.runCompose(ctx, op, stack, dir, cf, "stop"); err != nil {
 				return fmt.Errorf("stop: %w", err)
 			}
+		}
+		// before any container is created, so a saved image needs no pull
+		if snapshotHasImages(m) {
+			fmt.Fprintln(op, "Loading the images saved in the snapshot…")
+			if err := e.restoreSnapshotImages(ctx, op, file); err != nil {
+				return err
+			}
+		}
+		// A restore writes only into the mounts of the stack's containers, never into a
+		// path or volume the manifest names on its own. A moved or taken-down stack has
+		// no containers, so create them (without starting) first.
+		st, err := e.GetStack(ctx, stack)
+		if err != nil {
+			return err
+		}
+		if cf != "" && lacksContainers(m.Parts, st.Containers) {
+			if err := prepareBinds(ctx, stack, dir, cf, m.Parts); err != nil {
+				return err
+			}
+			if err := e.runCompose(ctx, op, stack, dir, cf, "create"); err != nil {
+				return fmt.Errorf("create the containers to restore into: %w", err)
+			}
+		}
+		srcs, err := e.snapshotSources(ctx, stack, "")
+		if err != nil {
+			return err
 		}
 		var mounts []mount.Mount
 		dirs := map[string]string{}
@@ -821,21 +875,9 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 				continue
 			}
 			at := fmt.Sprintf("/dst/%d", i)
-			src := p.Source
-			if p.Kind == stacksnap.PartVolume {
-				// anonymous volumes get new names after down/recreate: map by service + target
-				for _, s := range srcs {
-					if s.Kind == "volume" && s.Service == p.Service && s.Target == p.Target {
-						src = s.Source
-					}
-				}
-			}
-			kind := "bind"
-			if p.Kind == stacksnap.PartVolume {
-				kind = "volume"
-			}
-			if !current[kind+"\x00"+src] {
-				fmt.Fprintf(op, "Skipping %s %s: the stack doesn't mount it now\n", kind, src)
+			src, ok := restoreSource(p, srcs, dir)
+			if !ok {
+				fmt.Fprintf(op, "Skipping %s %s: the stack doesn't mount it now\n", p.Kind, p.Source)
 				continue
 			}
 			if p.Kind == stacksnap.PartVolume {
@@ -852,12 +894,6 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 			}
 		}
 	}
-	if data && snapshotHasImages(m) {
-		fmt.Fprintln(op, "Loading the images saved in the snapshot…")
-		if err := e.restoreSnapshotImages(ctx, op, file); err != nil {
-			return err
-		}
-	}
 	if cfg {
 		compose, env, err := snapshotConfig(file)
 		if err != nil {
@@ -868,7 +904,7 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 			if author == "" {
 				author = "moorage"
 			}
-			if err := e.saveStack(ctx, stack, "", compose, env, author, false, "Restore snapshot "+m.ID); err != nil {
+			if err := e.saveStack(ctx, stack, "", compose, env, author, false, "Restore snapshot "+m.ID, true); err != nil {
 				return fmt.Errorf("save configuration: %w", err)
 			}
 			fmt.Fprintln(op, "Configuration saved as a new version")
@@ -887,6 +923,95 @@ func (e *Engine) restoreFromSnapshot(ctx context.Context, op *Op, stack string, 
 		return e.runCompose(ctx, op, stack, dir, cf, "up")
 	}
 	return nil
+}
+
+// lacksContainers reports whether a data part belongs to a service without a container.
+func lacksContainers(parts []stacksnap.Part, cs []Container) bool {
+	have := map[string]bool{}
+	for _, c := range cs {
+		have[c.Service] = true
+	}
+	for _, p := range parts {
+		if (p.Kind == stacksnap.PartVolume || p.Kind == stacksnap.PartBind) && p.Service != "" && !have[p.Service] {
+			return true
+		}
+	}
+	return false
+}
+
+// prepareBinds creates the missing mounts of the stack folder, folders as folders and
+// single files as empty files: Docker creates them only when a container starts, and the
+// restore helper needs them before that.
+func prepareBinds(ctx context.Context, stack, dir, file string, parts []stacksnap.Part) error {
+	content, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	envText, _ := os.ReadFile(filepath.Join(dir, ".env"))
+	proj, err := LoadProject(ctx, stack, dir, string(content), string(envText))
+	if err != nil {
+		return err
+	}
+	for _, p := range parts {
+		if p.Kind != stacksnap.PartBind {
+			continue
+		}
+		for _, v := range proj.Services[p.Service].Volumes {
+			if v.Type != types.VolumeTypeBind || v.Target != p.Target || !pathWithin(dir, v.Source) {
+				continue
+			}
+			if _, err := os.Lstat(v.Source); err == nil {
+				continue
+			}
+			folder := v.Source
+			if p.File {
+				folder = filepath.Dir(v.Source)
+			}
+			if err := os.MkdirAll(folder, 0o755); err != nil {
+				return err
+			}
+			if p.File {
+				if err := os.WriteFile(v.Source, nil, 0o644); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// restoreSource picks the current volume or folder a data part belongs in. Volume names
+// change with the project name (and anonymous ones on every recreate), and a stack folder
+// moves with the stack, so both are matched by service and mount path.
+func restoreSource(p stacksnap.Part, srcs []SnapshotSource, stackDir string) (string, bool) {
+	kind := "bind"
+	if p.Kind == stacksnap.PartVolume {
+		kind = "volume"
+	}
+	same := false
+	for _, s := range srcs {
+		same = same || (s.Kind == kind && s.Source == p.Source)
+	}
+	if same && kind == "bind" {
+		return p.Source, true
+	}
+	for _, s := range srcs {
+		if s.Kind != kind || s.Service != p.Service || s.Target != p.Target {
+			continue
+		}
+		if kind == "volume" {
+			return s.Source, true
+		}
+		// only the same relative path inside the stack folder, never another host path
+		rel, err := filepath.Rel(stackDir, s.Source)
+		if !s.External && err == nil && rel != "." && strings.HasSuffix(filepath.ToSlash(p.Source), "/"+filepath.ToSlash(rel)) {
+			return s.Source, true
+		}
+	}
+	if same {
+		return p.Source, true
+	}
+	return "", false
 }
 
 // snapshotConfig reads compose.yaml and .env from the config part of a snapshot.

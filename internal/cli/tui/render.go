@@ -119,7 +119,8 @@ func renderFooter(m *Model, width int) string {
 		msg = fmt.Sprintf(" Filter: %s_  (Enter apply · Esc clear)", m.FilterText)
 		color = fgBuoy
 	} else {
-		msg = " j/k move · Tab pane · 1-5 tabs · / filter · H host · u up · d down · r restart · s stop · U update · a assistant · ? help · q quit"
+		msg = fmt.Sprintf(" %s/%s move · Tab pane · 1-5 tabs · %s filter · %s host · %s up · %s down · %s restart · %s stop · %s update · %s assistant · %s help · %s quit",
+			key("move-down"), key("move-up"), key("filter"), key("host"), key("up"), key("down"), key("restart"), key("stop"), key("update"), key("assistant"), key("help"), key("quit"))
 	}
 	return bgBar + color + padRight(msg, width) + ansiReset
 }
@@ -394,7 +395,7 @@ func renderVersionDiff(m *Model) []string {
 	}
 	out := []string{
 		fgFoam + ansiBold + short + ansiReset + " " + v.At.Local().Format("2006-01-02 15:04") + " · " + v.Author + " · " + v.Message,
-		fgMist + "Esc: back · R: rollback & deploy this revision · PgUp/PgDn: scroll" + ansiReset,
+		fgMist + "Esc: back · " + key("refresh") + ": rollback & deploy this revision · PgUp/PgDn: scroll" + ansiReset,
 		"",
 	}
 	if m.HistDiff == nil {
@@ -420,27 +421,28 @@ func renderVersionDiff(m *Model) []string {
 }
 
 func renderHelpOverlay(width, height int) []string {
+	help := func(keys, what string) string { return "  " + padRight(keys, 17) + what }
 	lines := []string{
 		fgFoam + ansiBold + "Navigation" + ansiReset,
-		"  j / ↓ , k / ↑    Move selection or scroll detail pane",
+		help(key("move-down")+" / ↓ , "+key("move-up")+" / ↑", "Move selection or scroll detail pane"),
 		"  Tab              Switch focus between Stacks and Detail pane",
 		"  1..5             Switch tab (Containers / Logs / Compose / History / Checks)",
 		"  PgUp / PgDn      Scroll detail pane by 10 lines",
-		"  /                Filter stacks (by name or Coolify display name)",
-		"  H                Switch active host",
+		help(key("filter"), "Filter stacks (by name or Coolify display name)"),
+		help(key("host"), "Switch active host"),
 		"",
 		fgFoam + ansiBold + "Actions" + ansiReset,
-		"  u / d / r / s    Deploy (up) / Down / Restart / Stop stack (with confirmation)",
-		"  p / U            Pull images / Update images & recreate",
+		help(key("up")+" / "+key("down")+" / "+key("restart")+" / "+key("stop"), "Deploy (up) / Down / Restart / Stop stack (with confirmation)"),
+		help(key("pull")+" / "+key("update"), "Pull images / Update images & recreate"),
 		"  Enter (History)  Show what the selected revision changed",
-		"  R (in the diff)  Rollback & deploy that revision (asks first)",
+		help(key("refresh")+" (in the diff)", "Rollback & deploy that revision (asks first)"),
 		"  Esc              Close the diff",
 		"  Space (Checks)   Pause or resume the selected check of this stack",
-		"  R / Ctrl+R       Refresh now",
-		"  a                Assistant panel (selected stack as context; y / n decides proposals)",
-		"  q / Esc          Close overlay or quit Moorage CLI",
+		help(key("refresh")+" / Ctrl+R", "Refresh now"),
+		help(key("assistant"), "Assistant panel (selected stack as context; y / n decides proposals)"),
+		help(key("quit")+" / Esc", "Close overlay or quit Moorage CLI"),
 	}
-	return boxFrame("Help (? or Esc to close)", true, lines, width, height)
+	return boxFrame("Help ("+key("help")+" or Esc to close)", true, lines, width, height)
 }
 
 func renderHostOverlay(m *Model, width, height int) []string {

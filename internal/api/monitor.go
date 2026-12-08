@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"moorage/internal/host"
 	"moorage/internal/monitor"
 	"moorage/internal/notify"
+	"moorage/internal/rdap"
 	"moorage/internal/store"
 )
 
@@ -59,6 +61,7 @@ type checkDTO struct {
 	Maintenance *activeMaintDTO `json:"maintenance,omitempty"`
 	// LocationTicks are the newest results per location of a multi-location check.
 	LocationTicks map[string][]monitor.Tick `json:"locationTicks,omitempty"`
+	Push          *pushDTO                  `json:"push,omitempty"`
 }
 
 type incidentDTO struct {
@@ -79,19 +82,69 @@ func (s *Server) validateCheck(ctx context.Context, in *checkInput) error {
 		return errors.New("Give the check a name of 1–60 characters.")
 	case !monitor.Kinds[in.Kind]:
 		return errors.New("Pick a check type.")
-	case in.Kind != monitor.KindLog && (in.Target == "" || len(in.Target) > 500):
+	case in.Kind != monitor.KindLog && in.Kind != monitor.KindPush && in.Kind != monitor.KindPlugin && (in.Target == "" || len(in.Target) > 500):
 		return errors.New("Fill in what to check.")
 	case len(in.Target) > 500:
 		return errors.New("The container name is too long.")
-	case in.Interval < 20 || in.Interval > 86400:
+	case in.Kind == monitor.KindPush && (in.Interval < 20 || in.Interval > monitor.MaxPushInterval):
+		return errors.New("The interval must be between 20 seconds and 31 days.")
+	case in.Kind != monitor.KindPush && (in.Interval < 20 || in.Interval > 86400):
 		return errors.New("The interval must be between 20 seconds and 24 hours.")
-	case in.Timeout < 1 || in.Timeout > 60 || in.Timeout >= in.Interval:
+	case in.Kind != monitor.KindPush && (in.Timeout < 1 || in.Timeout > 60 || in.Timeout >= in.Interval):
 		return errors.New("The timeout must be 1–60 seconds and shorter than the interval.")
-	case in.Retries < 1 || in.Retries > 10:
+	case in.Kind != monitor.KindPush && (in.Retries < 1 || in.Retries > 10):
 		return errors.New("Alert after 1–10 failed checks in a row.")
 	}
 	st := &in.Settings
+	st.CAPEM = ""                                                              // only ever filled in by the monitor
+	defer func(critical bool) { in.Settings.Critical = critical }(st.Critical) // every kind keeps it
+	if err := s.validateTrust(ctx, in); err != nil {
+		return err
+	}
 	switch in.Kind {
+	case monitor.KindPlugin:
+		if !s.pluginExists(ctx, st.Plugin) {
+			return errors.New("Pick the plugin that answers this check.")
+		}
+		*st = monitor.Settings{Plugin: st.Plugin}
+	case monitor.KindTLS:
+		if _, _, err := monitor.TLSAddr(in.Target, st.ServerName); err != nil {
+			return err
+		}
+		*st = monitor.Settings{WarnDays: st.WarnDays, CAID: st.CAID, CertPin: st.CertPin, ServerName: strings.TrimSpace(st.ServerName), IgnoreTLS: st.IgnoreTLS, AllowLinkLocal: st.AllowLinkLocal}
+	case monitor.KindDomain:
+		apex, err := rdap.Apex(in.Target)
+		if err != nil {
+			return err
+		}
+		if in.Interval < 21600 {
+			return errors.New("Ask about a domain at most every 6 hours.")
+		}
+		in.Target = apex
+		*st = monitor.Settings{WarnDays: st.WarnDays}
+	case monitor.KindPush:
+		// passive: nothing to probe, one missed or failed ping is the outage
+		in.Target, in.Timeout, in.Retries = "", 10, 1
+		st.Cron, st.TZ = strings.Join(strings.Fields(st.Cron), " "), strings.TrimSpace(st.TZ)
+		if st.Grace < 0 || st.Grace > 86400 {
+			return errors.New("The grace period can be at most 24 hours.")
+		}
+		if st.MaxRuntime < 0 || st.MaxRuntime > 7*86400 {
+			return errors.New("The longest run can be at most 7 days.")
+		}
+		if st.Cron == "" {
+			st.TZ = ""
+		} else {
+			if _, err := monitor.ParseCron(st.Cron); err != nil {
+				return err
+			}
+			if st.TZ != "" {
+				if _, err := time.LoadLocation(st.TZ); err != nil {
+					return errors.New("Unknown time zone. Use a name like Europe/Prague.")
+				}
+			}
+		}
+		*st = monitor.Settings{Grace: st.Grace, Cron: st.Cron, TZ: st.TZ, MaxRuntime: st.MaxRuntime}
 	case monitor.KindHTTP:
 		if err := normalizeURLs(in); err != nil {
 			return err
@@ -198,6 +251,21 @@ func (s *Server) validateCheck(ctx context.Context, in *checkInput) error {
 	}
 	if in.Kind != monitor.KindHTTP {
 		st.URLs = nil
+	}
+	if in.Kind != monitor.KindPlugin {
+		st.Plugin = ""
+	}
+	if in.Kind != monitor.KindPush {
+		st.Grace, st.Cron, st.TZ, st.MaxRuntime = 0, "", "", 0
+	}
+	if in.Kind != monitor.KindHTTP && in.Kind != monitor.KindTLS && in.Kind != monitor.KindDomain {
+		st.WarnDays, st.CAID, st.CertPin, st.ServerName = nil, "", "", ""
+	}
+	if in.Kind == monitor.KindHTTP {
+		st.ServerName = ""
+		if !slices.ContainsFunc(append([]string{in.Target}, st.URLs...), func(u string) bool { return strings.HasPrefix(u, "https://") }) {
+			st.WarnDays, st.CAID, st.CertPin = nil, "", ""
+		}
 	}
 	if !monitor.RemoteKinds[in.Kind] {
 		st.MaxLatencyMS = 0
@@ -420,12 +488,17 @@ func (s *Server) getCheck(w http.ResponseWriter, r *http.Request) {
 			*p.dst = &up
 		}
 	}
+	d.Push = s.pushInfo(r, c)
 	incs, _ := s.store.Incidents(ctx, c.ID, 20)
 	d.Incidents = []incidentDTO{}
 	for _, in := range incs {
 		dto := incidentDTO{ID: in.ID, StartedAt: in.StartedAt, EndedAt: in.EndedAt, Cause: in.Cause}
 		var ac monitor.AlertContext
-		if json.Unmarshal([]byte(in.Context), &ac) == nil && (ac.Stack != "" || len(ac.Logs) > 0 || len(ac.Matches) > 0 || len(ac.Locations) > 0) {
+		parsed := json.Unmarshal([]byte(in.Context), &ac) == nil
+		if d.Push == nil {
+			ac.Body = "" // job output may hold secrets: admins only
+		}
+		if parsed && (ac.Stack != "" || len(ac.Logs) > 0 || len(ac.Matches) > 0 || len(ac.Locations) > 0 || ac.Body != "") {
 			dto.Context = &ac
 		}
 		d.Incidents = append(d.Incidents, dto)
@@ -494,11 +567,15 @@ func (s *Server) testCheck(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if in.Kind == monitor.KindPush {
+		writeErr(w, http.StatusBadRequest, "A heartbeat check can't be tested: save it and call its URL.")
+		return
+	}
 	out := s.mon.Test(r.Context(), toStoreCheck(0, in))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": out.OK, "paused": out.Paused, "msg": out.Msg,
 		"latencyMs": out.Latency.Milliseconds(), "matches": out.Matches,
-		"unknown": out.Unknown, "locations": out.Locations,
+		"unknown": out.Unknown, "locations": out.Locations, "warn": out.Warn, "expiry": out.Expiry,
 	})
 }
 
@@ -561,6 +638,37 @@ func (s *Server) listChannels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// listDeliveries says when each channel last got an alert through and which did not.
+func (s *Server) listDeliveries(w http.ResponseWriter, r *http.Request) {
+	last, err := s.store.LastDelivered(r.Context())
+	if err != nil {
+		s.engErr(w, err)
+		return
+	}
+	list, err := s.store.Undelivered(r.Context(), 50)
+	if err != nil {
+		s.engErr(w, err)
+		return
+	}
+	type item struct {
+		ChannelID int64      `json:"channelId"`
+		Title     string     `json:"title"`
+		Error     string     `json:"error"`
+		At        time.Time  `json:"at"`
+		Next      *time.Time `json:"next,omitempty"`
+	}
+	out := make([]item, 0, len(list))
+	for _, d := range list {
+		it := item{ChannelID: d.ChannelID, Title: d.Title, Error: d.Error, At: d.Created}
+		if d.Status == "retry" {
+			next := d.Next
+			it.Next = &next
+		}
+		out = append(out, it)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lastDelivered": last, "undelivered": out})
+}
+
 // channelFromRequest validates input and restores secrets the UI sent back masked.
 func (s *Server) channelFromRequest(ctx context.Context, in channelInput) (store.Channel, error) {
 	in.Name = strings.TrimSpace(in.Name)
@@ -580,6 +688,9 @@ func (s *Server) channelFromRequest(ctx context.Context, in channelInput) (store
 	}
 	if err := notify.Validate(in.Kind, in.Config); err != nil {
 		return store.Channel{}, errors.New(sentence(err))
+	}
+	if in.Kind == "plugin" && !s.pluginExists(ctx, in.Config.Plugin) {
+		return store.Channel{}, errors.New("That plugin doesn't exist.")
 	}
 	b, _ := json.Marshal(in.Config)
 	return store.Channel{ID: in.ID, Name: in.Name, Kind: in.Kind, Config: string(b), Enabled: in.Enabled}, nil
@@ -739,6 +850,10 @@ func (s *Server) saveWatchdog(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ChannelID > 0 {
 		ch, err := s.store.ChannelByID(ctx, in.ChannelID)
+		if err == nil && ch.Kind == "plugin" {
+			writeErr(w, http.StatusBadRequest, "Agents can't run plugins. Pick another channel for the watchdog.")
+			return
+		}
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, "That notification channel doesn't exist.")
 			return

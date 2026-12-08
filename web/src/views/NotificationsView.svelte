@@ -1,18 +1,22 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, type Channel, type ChannelConfig, type ChannelKind } from '../lib/api';
+  import { api, type Channel, type ChannelConfig, type ChannelKind, type Deliveries, type Plugin } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
   import Confirm from '../lib/Confirm.svelte';
   import Select from '../lib/Select.svelte';
   import NotifyPresentation from './NotifyPresentation.svelte';
   import NotifyBranding from './NotifyBranding.svelte';
+  import NotifyPlugins from './NotifyPlugins.svelte';
   import NotifyMentions from './NotifyMentions.svelte';
   import { presets } from '../lib/notifications';
 
   type Draft = { id?: number; name: string; kind: ChannelKind; config: ChannelConfig; enabled: boolean };
 
   let channels = $state<Channel[] | null>(null);
+  let plugins = $state<Plugin[]>([]);
   let error = $state('');
+  let deliveries = $state<Deliveries | null>(null);
+  const when = (iso: string) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   let draft = $state<Draft | null>(null);
   let saving = $state(false);
   let testing = $state(false);
@@ -30,6 +34,7 @@
     { k: 'matrix', name: 'Matrix', hint: 'Send to a Matrix room' },
     { k: 'smtp', name: 'E-mail', hint: 'Through your SMTP server' },
     { k: 'webhook', name: 'Webhook', hint: 'JSON to any URL' },
+    { k: 'plugin', name: 'Plugin', hint: 'Your own WebAssembly module' },
   ];
 
   const eventOptions = [
@@ -77,7 +82,9 @@
   async function load() {
     try {
       channels = await api.channels();
+      plugins = await api.plugins().catch(() => []);
       error = '';
+      deliveries = await api.deliveries().catch(() => null);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -102,7 +109,9 @@
     saving = true;
     formMsg = null;
     try {
-      await api.saveChannel($state.snapshot(draft) as Draft);
+      const d = $state.snapshot(draft) as Draft;
+      d.config.remindHours = Number(d.config.remindHours) || 0;
+      await api.saveChannel(d);
       draft = null;
       await load();
     } catch (err) {
@@ -117,7 +126,9 @@
     testing = true;
     formMsg = null;
     try {
-      await api.testChannel($state.snapshot(draft) as Draft);
+      const d = $state.snapshot(draft) as Draft;
+      d.config.remindHours = Number(d.config.remindHours) || 0;
+      await api.testChannel(d);
       formMsg = { ok: true, text: 'Test message sent. Check that it arrived.' };
     } catch (err) {
       formMsg = { ok: false, text: (err as Error).message };
@@ -159,6 +170,8 @@
         return `user ${c.config.chatId}`;
       case 'matrix':
         return `${c.config.chatId}`;
+      case 'plugin':
+        return c.config.plugin ?? '';
       default:
         return c.config.url ?? '';
     }
@@ -189,6 +202,9 @@
           <div class="info">
             <span class="name">{c.name} <span class="tag">{kindName[c.kind]}</span> <span class="tag">{presets.find((p) => p.k === (c.config.preset ?? 'standard'))?.label}{c.config.format === 'plain' ? ' · plain' : ''}</span></span>
             <span class="meta mono sum">{summary(c)}</span>
+            <span class="meta">
+              {deliveries?.lastDelivered[c.id] ? `Last alert delivered ${when(deliveries.lastDelivered[c.id])}` : 'No alert delivered in the last 30 days'}{c.config.quietFrom ? ` · quiet ${c.config.quietFrom}–${c.config.quietTo}` : ''}{c.config.remindHours ? ` · reminds every ${c.config.remindHours} h` : ''}
+            </span>
           </div>
           <div class="row-actions">
             <button class="btn btn-ghost" onclick={() => toggle(c)}>{c.enabled ? 'Turn off' : 'Turn on'}</button>
@@ -197,6 +213,20 @@
           </div>
         </div>
       {/each}
+    </section>
+  {/if}
+
+  {#if deliveries?.undelivered.length}
+    <section class="card card-pad undelivered" aria-label="Undelivered alerts">
+      <h2 class="section-title">Undelivered alerts</h2>
+      <ul>
+        {#each deliveries.undelivered as d, i (i)}
+          <li>
+            <span><b>{d.title}</b> → {channels?.find((c) => c.id === d.channelId)?.name ?? 'removed channel'}</span>
+            <span class="meta">{when(d.at)} · {d.error}{d.next ? ` · trying again ${when(d.next)}` : ' · given up'}</span>
+          </li>
+        {/each}
+      </ul>
     </section>
   {/if}
 
@@ -289,6 +319,33 @@
               <input id="tok" class="field mono" bind:value={draft.config.token} autocomplete="off" required />
             </div>
           </div>
+        {:else if draft.kind === 'plugin'}
+          <div>
+            <span class="label">Module</span>
+            <Select
+              label="Plugin module"
+              value={draft.config.plugin ?? ''}
+              items={plugins.map((p) => ({ value: p.name, label: p.enabled ? p.name : `${p.name} (off)` }))}
+              onchange={(v) => {
+                if (draft) draft.config.plugin = v;
+              }}
+            />
+            {#if !plugins.length}<p class="hint">Upload a module under Plugins below first.</p>{/if}
+          </div>
+          <div>
+            <label class="label" for="url">Address <span class="opt">optional, handed to the module</span></label>
+            <input id="url" class="field mono" bind:value={draft.config.url} autocomplete="off" />
+          </div>
+          <div class="two">
+            <div>
+              <label class="label" for="chat">Recipient <span class="opt">optional</span></label>
+              <input id="chat" class="field mono" bind:value={draft.config.chatId} autocomplete="off" />
+            </div>
+            <div>
+              <label class="label" for="tok">Token <span class="opt">optional</span></label>
+              <input id="tok" class="field mono" bind:value={draft.config.token} autocomplete="off" />
+            </div>
+          </div>
         {:else if draft.kind === 'webhook'}
           <div>
             <label class="label" for="url">URL</label>
@@ -368,6 +425,16 @@
           </div>
         </div>
 
+        <div>
+          <span class="label">Quiet hours <span class="meta">optional, hub time</span></span>
+          <div class="quiet">
+            <label>From <input class="field mono" type="time" bind:value={draft.config.quietFrom} /></label>
+            <label>to <input class="field mono" type="time" bind:value={draft.config.quietTo} /></label>
+            <label>Remind of a lasting outage every <input class="field mono hours" type="number" min="0" max="168" bind:value={draft.config.remindHours} placeholder="0" /> h</label>
+          </div>
+          <p class="hint">During quiet hours alerts wait and arrive afterwards as one summary. Checks marked critical and hosts going offline get through at once. 0 hours = no reminders.</p>
+        </div>
+
         {#if formMsg}
           <div class="msg {formMsg.ok ? 'ok' : 'bad'}" role="status"><Icon name={formMsg.ok ? 'check' : 'alert'} /><span>{formMsg.text}</span></div>
         {/if}
@@ -381,6 +448,8 @@
     {/if}
   </section>
 
+  <NotifyPlugins onchange={load} />
+
   <NotifyBranding />
 </div>
 
@@ -388,6 +457,37 @@
   body="Checks stop sending alerts here. Other channels keep working." onConfirm={remove} />
 
 <style>
+  .quiet {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .quiet label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .quiet .field {
+    width: auto;
+  }
+  .quiet .hours {
+    width: 80px;
+  }
+  .undelivered ul {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .undelivered li {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+  }
   .page {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

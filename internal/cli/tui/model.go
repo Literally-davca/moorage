@@ -184,6 +184,11 @@ func (m *Model) HandleKey(k KeyEvent) (ActionCmd, bool) {
 		}
 	}
 
+	// own key mapping; typed text (filter) stays as it is
+	if k.Kind == KeyRune && !m.FilterMode {
+		k.Rune = translate(k.Rune)
+	}
+
 	// Help modal
 	if m.HelpOpen {
 		if k.Kind == KeyEsc || k.Kind == KeyEnter || (k.Kind == KeyRune && (k.Rune == '?' || k.Rune == 'q')) {

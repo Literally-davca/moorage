@@ -55,10 +55,11 @@ func BaseURL(provider, base string) string {
 	return defaultBase[provider]
 }
 
-// Message is one chat message from the browser (text only).
+// Message is one chat message from the browser.
 type Message struct {
-	Role string `json:"role"` // user | assistant
-	Text string `json:"text"`
+	Role        string       `json:"role"` // user | assistant
+	Text        string       `json:"text"`
+	Attachments []Attachment `json:"attachments,omitempty"`
 }
 
 // ToolDef describes a tool to the model.
@@ -227,13 +228,20 @@ func newAnthropic(c Config, system, sessionCtx string, history []Message, tools 
 		}}
 	}
 	for _, m := range history {
-		if strings.TrimSpace(m.Text) == "" {
+		if m.empty() {
 			continue
 		}
 		if m.Role == "assistant" {
 			s.messages = append(s.messages, anthropic.BetaMessageParam{OfAssistant: &anthropic.BetaAssistantMessageParam{Content: []anthropic.BetaContentBlockParamUnion{anthropic.NewBetaTextBlock(m.Text)}}})
 		} else {
-			s.messages = append(s.messages, anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(m.Text)))
+			var blocks []anthropic.BetaContentBlockParamUnion
+			for _, a := range m.Attachments {
+				blocks = append(blocks, anthropic.NewBetaImageBlock(anthropic.BetaBase64ImageSourceParam{Data: a.Data, MediaType: anthropic.BetaBase64ImageSourceMediaType(a.Type)}))
+			}
+			if strings.TrimSpace(m.Text) != "" {
+				blocks = append(blocks, anthropic.NewBetaTextBlock(m.Text))
+			}
+			s.messages = append(s.messages, anthropic.NewBetaUserMessage(blocks...))
 		}
 	}
 	return s
@@ -316,9 +324,18 @@ func newCompat(c Config, system string, history []Message, tools []ToolDef) *com
 		if m.Role == "assistant" {
 			role = "assistant"
 		}
-		if strings.TrimSpace(m.Text) != "" {
-			s.messages = append(s.messages, map[string]any{"role": role, "content": m.Text})
+		if m.empty() {
+			continue
 		}
+		var content any = m.Text
+		if len(m.Attachments) > 0 {
+			parts := []map[string]any{{"type": "text", "text": m.Text}}
+			for _, a := range m.Attachments {
+				parts = append(parts, map[string]any{"type": "image_url", "image_url": map[string]string{"url": "data:" + a.Type + ";base64," + a.Data}})
+			}
+			content = parts
+		}
+		s.messages = append(s.messages, map[string]any{"role": role, "content": content})
 	}
 	for _, t := range tools {
 		params := map[string]any{"type": "object", "properties": t.Schema}

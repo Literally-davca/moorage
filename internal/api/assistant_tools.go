@@ -135,6 +135,7 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 						continue
 					}
 					found++
+					s.checkReach(ctx, links)
 					if def == "" {
 						fmt.Fprintf(&b, "No address known for host %s – set it in #/settings/hosts (Addresses).\n", he.Name)
 					}
@@ -143,7 +144,7 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 						if l.URL == "" || !safeLink(l.URL) {
 							continue
 						}
-						st.Links = append(st.Links, assistant.Link{Service: l.Service, Stack: sm.Name, Host: he.Name, URL: l.URL, Label: "default", Primary: true})
+						st.Links = append(st.Links, assistant.Link{Service: l.Service, Stack: sm.Name, Host: he.Name, URL: l.URL, Label: "default", Primary: true, Down: l.Reach == reachDown})
 						for _, alt := range l.Alternatives {
 							if safeLink(alt.URL) {
 								st.Links = append(st.Links, assistant.Link{Service: l.Service, Stack: sm.Name, Host: he.Name, URL: alt.URL, Label: alt.Label})

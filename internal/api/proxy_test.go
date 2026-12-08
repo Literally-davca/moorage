@@ -25,6 +25,24 @@ func TestProxyFragmentsMerge(t *testing.T) {
 	}
 }
 
+func TestDNSProviderFragments(t *testing.T) {
+	for name, want := range map[string][]string{
+		"desec":   {"provider=desec", `DESEC_TOKEN: "${DESEC_TOKEN}"`, "traefik:v3.6"},
+		"hetzner": {"provider=hetzner", `HETZNER_API_TOKEN: "${HETZNER_API_TOKEN}"`, "traefik:v3.6"},
+		"route53": {"provider=route53", `AWS_REGION: "${AWS_REGION:-us-east-1}"`, `AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"`},
+	} {
+		got := proxyFragment(proxyConfig{Kind: "traefik", Challenge: "dns", DNSProvider: name})
+		for _, w := range want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s: missing %s in\n%s", name, w, got)
+			}
+		}
+	}
+	if envHasValue("DESEC_TOKEN=\nX=1", "DESEC_TOKEN") || !envHasValue("DESEC_TOKEN='abc'\r\n", "DESEC_TOKEN") {
+		t.Error("envHasValue")
+	}
+}
+
 func TestEnvValues(t *testing.T) {
 	env := "A=1\r\nCF_DNS_API_TOKEN=old\r\n"
 	got := setEnvValues(env, map[string]string{"CF_DNS_API_TOKEN": "new", "PROXY_ACME_EMAIL": "a@b.cz"})

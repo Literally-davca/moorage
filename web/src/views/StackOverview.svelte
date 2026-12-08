@@ -10,7 +10,7 @@
     type GitLink,
     type HostDeps,
     type ImageCheckRow,
-    type ImagePolicy,
+    type ImagePolicy, type TagLevel,
     type ImageUpdate,
     type NodeUpdateStatus,
     type ServiceLink,
@@ -126,6 +126,7 @@
     onTerminal,
     onRunAction,
     onSetImgPolicy,
+    onSetTagLevel,
     onCheckImages,
     onUpdateImages,
     onUpdateMoorage,
@@ -158,6 +159,7 @@
     onTerminal: (t: { containerId: string; containerName: string; service: string }) => void;
     onRunAction: (action: string) => void;
     onSetImgPolicy: (p: ImagePolicy) => void;
+    onSetTagLevel: (l: TagLevel) => void;
     onCheckImages: () => void;
     onUpdateImages: () => void;
     onUpdateMoorage: () => void;
@@ -820,7 +822,7 @@
                     <h2 class="section-title">Resources</h2>
                   </div>
                   {#if stack.managed}
-                    <MetricChart stack={stack.name} compact />
+                    <MetricChart stack={stack.name} services={[...new Set(stack.containers.map((c) => c.service).filter(Boolean))].sort()} compact />
                   {:else}
                     <p class="meta">Resource history is recorded for managed stacks.</p>
                   {/if}
@@ -918,6 +920,24 @@
                             </button>
                           {/if}
                         </div>
+                      {/if}
+                      {#if isAdmin() && !stack.self && imgInfo.policy !== 'off' && !imgInfo.autoReason}
+                        <div class="img-ctrl">
+                          <span class="meta">Newer version tags</span>
+                          <div class="seg" role="radiogroup" aria-label="Automatic version tag updates">
+                            {#each [['', 'Off'], ['patch', 'Patch'], ['minor', 'Minor']] as const as [level, label] (level)}
+                              <button type="button" role="radio" aria-checked={(imgInfo.tagLevel ?? '') === level} class:on={(imgInfo.tagLevel ?? '') === level} onclick={() => onSetTagLevel(level)}>
+                                {label}
+                              </button>
+                            {/each}
+                          </div>
+                        </div>
+                        {#if imgInfo.tagLevel}
+                          <p class="meta">
+                            Inside the apply window: snapshot, new tag in compose.yaml, restart; rolled back if it fails. Never a major version.
+                            Git-linked stacks and tags built from variables are skipped.
+                          </p>
+                        {/if}
                       {/if}
                       {#if imgMsg}
                         <p class={imgMsg.ok ? 'ok-txt' : 'error-text'}>{imgMsg.text}</p>

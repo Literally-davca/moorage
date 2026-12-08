@@ -17,7 +17,10 @@ const (
 	ansiBold    = "\x1b[1m"
 	ansiDim     = "\x1b[2m"
 	ansiReverse = "\x1b[7m"
+)
 
+// vars so that a theme can replace them (custom.go)
+var (
 	fgFoam  = "\x1b[38;2;241;245;249m"
 	fgMist  = "\x1b[38;2;148;163;184m"
 	fgHaze  = "\x1b[38;2;100;116;139m"

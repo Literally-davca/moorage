@@ -5,7 +5,9 @@ import (
 	"time"
 )
 
-// MetricSample is one 1-minute sample (M23 Variant E). Stack "" is the host itself.
+// MetricSample is one 1-minute sample (M23 Variant E). Stack "" is the host itself and
+// "stack/service" one service. Two host series reuse the columns: "/cpu" (CPU = percent of
+// the whole host) and "/net" or "/ctrnet" (Mem = received, CPU = sent, bytes per second).
 type MetricSample struct {
 	HostID  string
 	Stack   string
@@ -197,14 +199,14 @@ func (s *Store) StacksMemory(ctx context.Context, hostID string, since time.Time
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT stack, t, CAST(AVG(mem_avg) AS INTEGER) FROM (
 			SELECT stack, (ts / ?) * ? AS t, mem_avg
-			FROM metric_1h WHERE host_id = ? AND stack != '' AND ts >= ?
+			FROM metric_1h WHERE host_id = ? AND stack != '' AND instr(stack, '/') = 0 AND ts >= ?
 			UNION ALL
 			SELECT m.stack, (m.ts / ?) * ? AS t, m.mem_avg
-			FROM metric_15m m WHERE m.host_id = ? AND m.stack != '' AND m.ts >= ?
+			FROM metric_15m m WHERE m.host_id = ? AND m.stack != '' AND instr(m.stack, '/') = 0 AND m.ts >= ?
 				AND NOT EXISTS (SELECT 1 FROM metric_1h c WHERE c.host_id = m.host_id AND c.stack = m.stack AND c.ts = (m.ts / 3600) * 3600)
 			UNION ALL
 			SELECT m.stack, (m.ts / ?) * ? AS t, m.mem_avg
-			FROM metric_1m m WHERE m.host_id = ? AND m.stack != '' AND m.ts >= ?
+			FROM metric_1m m WHERE m.host_id = ? AND m.stack != '' AND instr(m.stack, '/') = 0 AND m.ts >= ?
 				AND NOT EXISTS (SELECT 1 FROM metric_1h c WHERE c.host_id = m.host_id AND c.stack = m.stack AND c.ts = (m.ts / 3600) * 3600)
 				AND NOT EXISTS (SELECT 1 FROM metric_15m c2 WHERE c2.host_id = m.host_id AND c2.stack = m.stack AND c2.ts = (m.ts / 900) * 900)
 		) GROUP BY stack, t ORDER BY stack, t`,
@@ -306,7 +308,8 @@ func (s *Store) RollupMetrics(ctx context.Context, now time.Time) error {
 // DeleteStackMetrics forgets a stack's history across all metric tiers (stack deleted or moved, M21K).
 func (s *Store) DeleteStackMetrics(ctx context.Context, hostID, stack string) error {
 	for _, tbl := range []string{"metric_1m", "metric_15m", "metric_1h", "metric_1d"} {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+tbl+` WHERE host_id = ? AND stack = ?`, hostID, stack); err != nil {
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM `+tbl+` WHERE host_id = ? AND (stack = ? OR substr(stack, 1, ?) = ?)`,
+			hostID, stack, len(stack)+1, stack+"/"); err != nil {
 			return err
 		}
 	}

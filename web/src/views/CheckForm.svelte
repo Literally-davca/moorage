@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { api, type Channel, type CheckInput, type CheckKind, type CheckTestResult, type HostEntry, type Quorum, type StackSummary } from '../lib/api';
+  import { api, type Channel, type Plugin, type CertAuthority, type CheckInput, type CheckKind, type CheckTestResult, type HostEntry, type Quorum, type StackSummary } from '../lib/api';
   import { app, stackLabel } from '../lib/state.svelte';
   import Icon from '../lib/Icon.svelte';
   import MultiSelect from '../lib/MultiSelect.svelte';
@@ -8,11 +8,12 @@
   import StatusCodes from '../lib/StatusCodes.svelte';
   import { emptyCheck, kindName, quorumText, remoteKinds, toInput, voteText } from '../lib/checks';
 
-  let { id, host, stack }: { id: number | null; host?: string; stack?: string } = $props();
+  let { id, host, stack, kind, target }: { id: number | null; host?: string; stack?: string; kind?: 'tls' | 'domain'; target?: string } = $props();
 
   let form = $state<CheckInput>(emptyCheck());
   let loaded = $state(false);
   let channels = $state<Channel[]>([]);
+  let plugins = $state<Plugin[]>([]);
   let stacks = $state<StackSummary[]>([]);
   let stacksError = $state('');
   let saving = $state(false);
@@ -25,6 +26,8 @@
   let stackSel = $state<string[]>([]);
   let allStacks = $state<{ value: string; label: string; meta: string }[]>([]);
   const MAX_TARGETS = 20;
+  let cas = $state<CertAuthority[]>([]);
+  let warnDays = $state(''); // "14, 7, 3, 1"; empty = defaults (https: no warnings)
 
   const kinds: { k: CheckKind; hint: string }[] = [
     { k: 'http', hint: 'A web page or API answers' },
@@ -34,15 +37,21 @@
     { k: 'stack', hint: 'Containers of a stack keep running' },
     { k: 'log', hint: 'A pattern appears in container logs' },
     { k: 'resources', hint: 'Disk and memory of a host stay below limits' },
+    { k: 'push', hint: 'A cron job or backup reports in on time' },
+    { k: 'tls', hint: 'A certificate is not about to expire' },
+    { k: 'domain', hint: 'A domain registration is renewed in time' },
+    { k: 'plugin', hint: 'Your own WebAssembly module answers' },
   ];
 
   $effect(() => {
     untrack(async () => {
       try {
         channels = await api.channels();
+        plugins = await api.plugins().catch(() => []);
       } catch {
         channels = [];
       }
+      cas = await api.tlsCAs().catch(() => []);
       if (id) {
         try {
           form = toInput(await api.check(id));
@@ -59,7 +68,12 @@
           form.target = stack;
           form.name = stack;
         }
+        if (kind && target) {
+          setKind(kind);
+          form.target = target;
+        }
       }
+      warnDays = form.settings.warnDays?.join(', ') ?? '';
       if (!form.hostId && app.hosts.length) form.hostId = app.host;
       // In the form the hub is an explicit location; clean() stores "hub only" as an empty list.
       if (!form.locations.length) form.locations = ['hub'];
@@ -138,7 +152,7 @@
   }
 
   const linkStack = $derived(form.kind !== 'stack' && form.kind !== 'log' && form.kind !== 'resources');
-  const targetLabel: Record<CheckKind, string> = { http: 'URL', tcp: 'Host and port', ping: 'Host', dns: 'Name', stack: 'Stack', log: 'Container', resources: 'Host' };
+  const targetLabel: Record<CheckKind, string> = { http: 'URL', tcp: 'Host and port', ping: 'Host', dns: 'Name', stack: 'Stack', log: 'Container', resources: 'Host', push: '', tls: 'Host or host:port', domain: 'Domain', plugin: '' };
   const targetPlaceholder: Record<CheckKind, string> = {
     http: 'https://cloud.example.com/status',
     tcp: 'db.lan:5432',
@@ -147,6 +161,10 @@
     stack: '',
     log: '',
     resources: '',
+    push: '',
+    tls: 'mail.example.com:993',
+    domain: 'example.com',
+    plugin: '',
   };
 
   const regexError = $derived.by(() => {
@@ -183,6 +201,8 @@
     if (form.kind === 'log') {
       return !!form.hostId && !!form.stack && !!form.settings.pattern?.trim() && !regexError;
     }
+    if (form.kind === 'push') return !!form.name.trim();
+    if (form.kind === 'plugin') return !!form.settings.plugin;
     if (isRemote && form.locations.length === 0) return false;
     if (form.kind === 'stack') return stackSel.length > 0 && stackSel.length <= MAX_TARGETS;
     return !!form.target;
@@ -190,7 +210,9 @@
 
   function setKind(k: CheckKind) {
     if (k === form.kind) return;
+    const was = form.kind;
     form.kind = k;
+    warnDays = '';
     test = null;
     if (k === 'dns') {
       form.settings = { recordType: 'A' };
@@ -204,9 +226,20 @@
       if (form.name === form.target || form.name === form.stack) form.name = '';
       form.target = '';
       if (!form.hostId && app.hosts.length) form.hostId = app.host;
+    } else if (k === 'push') {
+      form.settings = { grace: 300 };
+      form.interval = 86400;
+      form.retries = 1;
+      form.target = '';
     } else {
       form.settings = {};
     }
+    if (k === 'domain') {
+      form.interval = 86400;
+      form.retries = 1;
+    } else if (k === 'tls') {
+      form.interval = 3600;
+    } else if (k !== 'push' && (form.interval > 3600 || was === 'tls')) form.interval = 60;
     // StatusCodes binds this field; it must never be undefined.
     form.settings.status ??= '';
     if (k === 'stack') form.target = form.stack || '';
@@ -232,8 +265,29 @@
       c.name = c.name.trim() || `${c.stack}: ${c.settings.pattern}`.slice(0, 60);
       return c;
     }
+    if (c.kind === 'push') {
+      c.locations = [];
+      c.quorum = '';
+      c.target = '';
+      c.name = c.name.trim();
+      c.settings = {
+        grace: Math.max(0, Math.round(Number(c.settings.grace) || 0)),
+        maxRuntime: Math.max(0, Math.round(Number(c.settings.maxRuntime) || 0)),
+        cron: (c.settings.cron ?? '').trim(),
+        tz: (c.settings.tz ?? '').trim(),
+        critical: c.settings.critical,
+      };
+      if (!c.stack) c.hostId = '';
+      return c;
+    }
     delete c.settings.urls;
     delete c.settings.stacks;
+    const days = warnDays.split(/[\s,;]+/).filter(Boolean).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+    c.settings.warnDays = days.length ? days : undefined;
+    if (c.kind === 'domain') {
+      c.locations = [];
+      c.quorum = '';
+    }
     const limit = Math.round(Number(c.settings.maxLatencyMs) || 0);
     if (limit > 0 && remoteKinds.includes(c.kind)) c.settings.maxLatencyMs = limit;
     else delete c.settings.maxLatencyMs;
@@ -253,7 +307,7 @@
       }
       if (list.length > 1) c.settings.stacks = list;
     }
-    c.name = c.name.trim() || (c.kind === 'stack' ? c.target : c.target.replace(/^https?:\/\//, '').slice(0, 60));
+    c.name = c.name.trim() || (c.kind === 'stack' ? c.target : c.target.replace(/^https?:\/\//, '').slice(0, 60)) || (c.settings.plugin ?? '');
     if (c.kind !== 'stack' && !c.stack) c.hostId = '';
     if (!remoteKinds.includes(c.kind) || (c.locations.length === 1 && c.locations[0] === 'hub')) c.locations = [];
     if (c.locations.length < 2) c.quorum = '';
@@ -420,6 +474,45 @@
             <p class="hint">All URLs share the method, status codes, text, timeout and locations, and are checked in parallel. Some failing makes the check <b>Partially down</b>, all failing makes it Down.</p>
           {/if}
         </div>
+      {:else if form.kind === 'push'}
+        <div class="two">
+          <div>
+            <label class="label" for="cron">Cron schedule <span class="opt">optional</span></label>
+            <input id="cron" class="field mono" bind:value={form.settings.cron} placeholder="0 3 * * *" spellcheck="false" autocomplete="off" />
+          </div>
+          <div>
+            <label class="label" for="tz">Time zone <span class="opt">of the schedule</span></label>
+            <input id="tz" class="field mono" bind:value={form.settings.tz} placeholder="Europe/Prague" spellcheck="false" autocomplete="off" disabled={!form.settings.cron} />
+          </div>
+        </div>
+        <div class="two">
+          <div>
+            <label class="label" for="grace">May be late by (seconds)</label>
+            <input id="grace" class="field mono" type="number" min="0" max="86400" bind:value={form.settings.grace} />
+          </div>
+          <div>
+            <label class="label" for="maxrun">Longest run (seconds) <span class="opt">optional, needs /start</span></label>
+            <input id="maxrun" class="field mono" type="number" min="0" max="604800" bind:value={form.settings.maxRuntime} placeholder="e.g. 3600" />
+          </div>
+        </div>
+        <p class="hint">After saving you get a secret address. Your job calls it; no call in time means the check is down.</p>
+      {:else if form.kind === 'plugin'}
+        <div class="two">
+          <div>
+            <span class="label">Module</span>
+            <Select
+              label="Plugin module"
+              value={form.settings.plugin ?? ''}
+              items={plugins.map((p) => ({ value: p.name, label: p.enabled ? p.name : `${p.name} (off)` }))}
+              onchange={(v) => (form.settings.plugin = v)}
+            />
+          </div>
+          <div>
+            <label class="label" for="target">Target <span class="opt">optional, handed to the module</span></label>
+            <input id="target" class="field mono" bind:value={form.target} spellcheck="false" autocomplete="off" />
+          </div>
+        </div>
+        <p class="hint">Upload modules under <a href="#/notifications">Notifications → Plugins</a>. A module that fails shows as unknown and doesn't alert.</p>
       {:else}
         <div>
           <label class="label" for="target">{targetLabel[form.kind]}</label>
@@ -468,6 +561,26 @@
         </div>
       {/if}
 
+      {#if form.kind === 'push' && !form.settings.cron}
+        <div>
+          <span class="label">Expected every</span>
+          <Select
+            label="Expected heartbeat interval"
+            value={String(form.interval)}
+            items={[
+              { value: '60', label: '1 min' },
+              { value: '300', label: '5 min' },
+              { value: '3600', label: '1 h' },
+              { value: '21600', label: '6 h' },
+              { value: '86400', label: 'day' },
+              { value: '604800', label: 'week' },
+              { value: '2678400', label: '31 days' },
+            ]}
+            onchange={(v) => (form.interval = Number(v))}
+          />
+        </div>
+      {/if}
+      {#if form.kind !== 'push' && form.kind !== 'domain'}
       <div class="three">
         <div>
           <span class="label">Every</span>
@@ -482,6 +595,7 @@
               { value: '300', label: '5 min' },
               { value: '900', label: '15 min' },
               { value: '3600', label: '1 h' },
+              ...(form.kind === 'tls' ? [{ value: '21600', label: '6 h' }, { value: '86400', label: 'day' }] : []),
             ]}
             onchange={(v) => (form.interval = Number(v))}
           />
@@ -512,6 +626,21 @@
           />
         </div>
       </div>
+      {/if}
+
+      {#if form.kind === 'tls' || form.kind === 'domain' || (form.kind === 'http' && urls.some((u) => u.trim().startsWith('https://')))}
+        <div>
+          <label class="label" for="wd">Warn days before the end {#if form.kind === 'http'}<span class="opt">optional, empty = no certificate warnings</span>{/if}</label>
+          <input id="wd" class="field mono" bind:value={warnDays} placeholder={form.kind === 'domain' ? '30, 14, 7, 1' : '14, 7, 3, 1'} autocomplete="off" />
+          <p class="hint">
+            {#if form.kind === 'domain'}
+              Asked once a day over RDAP at the registry of the domain. Only the expiry date and the registrar are kept. Not every top-level domain offers it.
+            {:else}
+              One warning per point. A warning never opens an incident: the check goes down only when the certificate is expired or wrong.
+            {/if}
+          </p>
+        </div>
+      {/if}
 
       {#if isRemote}
         <fieldset class="locs">
@@ -564,6 +693,11 @@
         </div>
       {/if}
 
+      <label class="checkbox">
+        <input type="checkbox" bind:checked={form.settings.critical} />
+        <span>Critical: alert even during a channel's quiet hours</span>
+      </label>
+
       <div>
         <span class="label">Send alerts to</span>
         {#if channels.length === 0}
@@ -575,7 +709,7 @@
         {/if}
       </div>
 
-      {#if form.kind !== 'stack' && form.kind !== 'log' && form.kind !== 'resources'}
+      {#if form.kind !== 'stack' && form.kind !== 'log' && form.kind !== 'resources' && form.kind !== 'push' && form.kind !== 'domain'}
         <button type="button" class="adv-toggle meta" onclick={() => (advanced = !advanced)} aria-expanded={advanced}>
           {advanced ? 'Hide' : 'Show'} advanced options
         </button>
@@ -608,6 +742,35 @@
                 <label class="checkbox top"><input type="checkbox" bind:checked={form.settings.ignoreTls} /><span>Accept invalid TLS certificates (self-signed)</span></label>
               </div>
             {/if}
+            {#if form.kind === 'tls' || form.kind === 'http'}
+              <div class="two">
+                <div>
+                  <span class="label">Also trust</span>
+                  <Select
+                    label="Certificate authority"
+                    value={form.settings.caId ?? ''}
+                    items={[{ value: '', label: 'Public authorities only' }, ...cas.map((c) => ({ value: c.id, label: c.name }))]}
+                    onchange={(v) => (form.settings.caId = v)}
+                  />
+                  <p class="hint">Add your own CA in <a href="#/settings/general">Settings → General</a>.</p>
+                </div>
+                <div>
+                  <label class="label" for="pin">Pinned SHA-256 <span class="opt">optional</span></label>
+                  <input id="pin" class="field mono" bind:value={form.settings.certPin} placeholder="AB:CD:…" spellcheck="false" autocomplete="off" />
+                  <p class="hint">Only this exact certificate passes. Replace it after every renewal.</p>
+                </div>
+              </div>
+            {/if}
+            {#if form.kind === 'tls'}
+              <div class="two">
+                <div>
+                  <label class="label" for="sni">Server name <span class="opt">when it differs from the host</span></label>
+                  <input id="sni" class="field mono" bind:value={form.settings.serverName} placeholder="mail.example.com" spellcheck="false" autocomplete="off" />
+                </div>
+                <label class="checkbox top"><input type="checkbox" bind:checked={form.settings.ignoreTls} /><span>Don't warn about an unknown authority</span></label>
+              </div>
+            {/if}
+            {#if isRemote}
             <div class="two">
               <div>
                 <label class="label" for="maxlat">Slow above (ms) <span class="opt">optional</span></label>
@@ -618,6 +781,7 @@
                 network can alert when the service is slow from there.
               </p>
             </div>
+            {/if}
             <label class="checkbox">
               <input type="checkbox" bind:checked={form.settings.allowLinkLocal} />
               <span>Allow link-local addresses (169.254.x.x, fe80::). Off by default because cloud metadata services live there.</span>
@@ -630,7 +794,7 @@
         <div class="test-box">
           <div class="test {test.ok ? 'ok' : test.paused || test.unknown ? 'paused' : 'bad'}" role="status">
             <Icon name={test.ok ? 'check' : 'alert'} />
-            <span>{test.ok ? 'Works' : test.paused ? 'Paused' : test.unknown ? 'Unknown' : 'Fails'}: {test.msg} · {test.latencyMs} ms</span>
+            <span>{test.ok ? 'Works' : test.paused ? 'Paused' : test.unknown ? 'Unknown' : 'Fails'}: {test.msg}{test.warn ? ` ${test.warn}` : ''} · {test.latencyMs} ms</span>
           </div>
           {#if test.locations?.length}
             <ul class="test-locs">
@@ -647,7 +811,9 @@
       {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
       <div class="buttons">
-        <button type="button" class="btn" onclick={runTest} disabled={testing || !canSubmit} aria-busy={testing}>Test now</button>
+        {#if form.kind !== 'push'}
+          <button type="button" class="btn" onclick={runTest} disabled={testing || !canSubmit} aria-busy={testing}>Test now</button>
+        {/if}
         <span class="grow"></span>
         <a class="btn btn-ghost" href={id ? `#/checks/${id}` : '#/checks'}>Cancel</a>
         <button class="btn btn-primary" disabled={saving || !canSubmit} aria-busy={saving}>{id ? 'Save' : 'Add check'}</button>

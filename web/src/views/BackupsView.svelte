@@ -5,6 +5,7 @@
   import Select from '../lib/Select.svelte';
   import AddonGate from '../lib/AddonGate.svelte';
   import SetupHint from '../lib/SetupHint.svelte';
+  import StandbyHub from './StandbyHub.svelte';
 
   // Local encrypted export / import (.mbk)
   let exportPw = $state('');
@@ -477,6 +478,8 @@
       actionHref="#/settings/addons"
     />
   </AddonGate>
+
+  <StandbyHub />
 </div>
 
 <style>

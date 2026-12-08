@@ -110,6 +110,16 @@ func stackFactsFromDir(ctx context.Context, name, dir, cf string) StackFacts {
 // ComposeFacts parses one compose file (with its .env) into dependency facts. dir is the
 // working directory for includes; it may be empty in tests.
 func ComposeFacts(ctx context.Context, name, dir, compose, env string) (StackFacts, error) {
+	proj, err := LoadProject(ctx, name, dir, compose, env)
+	if err != nil {
+		return StackFacts{}, err
+	}
+	return projectFacts(name, proj), nil
+}
+
+// LoadProject parses compose text with its .env without touching Docker. env_file is
+// never read: only the compose model itself is used.
+func LoadProject(ctx context.Context, name, dir, compose, env string) (*types.Project, error) {
 	vars := map[string]string{}
 	if strings.TrimSpace(env) != "" {
 		if parsed, err := dotenv.UnmarshalBytesWithLookup([]byte(env), nil); err == nil {
@@ -120,19 +130,14 @@ func ComposeFacts(ctx context.Context, name, dir, compose, env string) (StackFac
 	if dir != "" {
 		filename = filepath.Join(dir, filename)
 	}
-	proj, err := loader.LoadWithContext(ctx, types.ConfigDetails{
+	return loader.LoadWithContext(ctx, types.ConfigDetails{
 		WorkingDir:  dir,
 		ConfigFiles: []types.ConfigFile{{Filename: filename, Content: []byte(compose)}},
 		Environment: vars,
 	}, func(o *loader.Options) {
 		o.SetProjectName(name, true)
-		// env_file is never read here: only the compose model itself is used.
 		o.SkipResolveEnvironment = true
 	})
-	if err != nil {
-		return StackFacts{}, err
-	}
-	return projectFacts(name, proj), nil
 }
 
 func projectFacts(name string, proj *types.Project) StackFacts {

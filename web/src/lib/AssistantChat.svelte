@@ -8,6 +8,7 @@
   import {
     chat,
     send,
+    attach,
     stop,
     regenerate,
     editLast,
@@ -295,6 +296,7 @@
           {:else}
             <div class="bubble user">{it.text}</div>
           {/if}
+          {#if it.files}<span class="meta">Attached: {it.files.map((f) => f.name).join(', ')}</span>{/if}
           {#if i === lastUserIndex() && !chat.busy && !chat.editing}
             <button type="button" class="btn btn-ghost btn-sm" onclick={editLast} disabled={changed}
               title={changed ? 'This answer already changed something – ask a new question.' : 'Edit your message (↑)'}>Edit</button>
@@ -341,6 +343,7 @@
           {#each primaryLinks(it) as l (l.url)}
             <div class="open-row">
               <a class="btn btn-sm btn-primary" href={l.url} target="_blank" rel="noopener noreferrer"><Icon name="world" /> Open {l.service}</a>
+                {#if l.down}<span class="meta">not responding from the hub</span>{/if}
               <QrLink url={l.url} />
               {#if altLinks(it, l).length}
                 <details class="alts">
@@ -460,7 +463,7 @@
           <div class="acts wrap">
             <button type="button" class="btn btn-sm" onclick={regenerate} disabled={chat.busy}>Retry</button>
             {#if chat.info?.admin}
-              <a class="btn btn-sm btn-ghost" href="#/settings/addons">Assistant settings</a>
+              <a class="btn btn-sm btn-ghost" href="#/settings/addon/assistant">Assistant settings</a>
 <span class="meta">or pick another model above.</span>
             {:else}
               <span class="meta">If it keeps failing, ask an admin.</span>
@@ -504,20 +507,42 @@
         {/each}
       </div>
     {/if}
-    <form class="compose" onsubmit={(e) => { e.preventDefault(); void send(); }}>
+    {#if chat.files.length || chat.fileError}
+      <div class="files">
+        {#each chat.files as f, k (k)}
+          <button type="button" class="btn btn-sm btn-ghost" onclick={() => chat.files.splice(k, 1)} aria-label="Remove {f.name}">{f.name} <Icon name="x" /></button>
+        {/each}
+        {#if chat.files.some((f) => f.data)}<span class="meta">Nothing is hidden inside images: check them for secrets.</span>{/if}
+        {#if chat.fileError}<span class="error-text" role="alert">{chat.fileError}</span>{/if}
+      </div>
+    {/if}
+    <form
+      class="compose"
+      onsubmit={(e) => { e.preventDefault(); void send(); }}
+      ondragover={(e) => e.preventDefault()}
+      ondrop={(e) => { e.preventDefault(); void attach(e.dataTransfer?.files ?? []); }}
+    >
+      <label class="btn btn-ghost attach" title="Attach a text file or an image">
+        Attach
+        <input type="file" class="sr" multiple onchange={(e) => { void attach(e.currentTarget.files ?? []); e.currentTarget.value = ''; }} />
+      </label>
       <textarea
         bind:this={box}
         class="input"
         rows="2"
         bind:value={chat.input}
         onkeydown={onKey}
+        onpaste={(e) => {
+          const files = e.clipboardData?.files;
+          if (files?.length) { e.preventDefault(); void attach(files); }
+        }}
         placeholder="Ask… (Enter to send, / for commands)"
         aria-label="Message"
       ></textarea>
       {#if chat.busy}
         <button type="button" class="btn" onclick={stop} title="Stop (Esc)">Stop</button>
       {:else}
-        <button type="submit" class="btn btn-primary" disabled={!chat.input.trim() || bytes > MAX_MESSAGE_BYTES}>Send</button>
+        <button type="submit" class="btn btn-primary" disabled={(!chat.input.trim() && !chat.files.length) || bytes > MAX_MESSAGE_BYTES}>Send</button>
       {/if}
     </form>
     {#if bytes > 4000}
@@ -798,6 +823,15 @@
   .slash button.sel,
   .slash button:hover {
     background: var(--rope-strong);
+  }
+  .files {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .attach:focus-within {
+    outline: 2px solid var(--buoy);
   }
   .compose {
     display: flex;

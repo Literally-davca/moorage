@@ -69,12 +69,48 @@ moorage stacks ls
 moorage cli
 ```
 
+### Profiles for more than one hub
+
+Profiles live in `~/.config/moorage/config.json` (`$XDG_CONFIG_HOME` is respected), written with permissions `0600`.
+
+```sh
+moorage config add home --url https://moorage.home.example --token mrg_...
+moorage config add work --url https://moorage.work.example --token-env WORK_MOORAGE_TOKEN
+moorage config use work              # current profile for the next commands
+moorage --profile home stacks ls     # one command against another hub
+moorage config list                  # never prints tokens
+moorage config remove work
+```
+
+`--token-env` stores only the name of a variable. A stored token is plain text in the file, and `--token` on the command line stays in your shell history. Flags and `MOORAGE_*` variables always win over a profile, and a profile's token is never sent to a different address.
+
+### Keys and colors of `moorage cli`
+
+A `tui` section in the same file:
+
+```json
+{
+  "tui": {
+    "theme": "high-contrast",
+    "colors": { "buoy": "#ff8800" },
+    "keys": { "quit": "x", "refresh": "F" }
+  }
+}
+```
+
+- `theme`: `default`, `high-contrast` or `no-color`.
+- `colors`: `foam`, `mist`, `haze`, `buoy`, `green`, `amber`, `red`, `selection`, `bar`, each `#rrggbb`.
+- `keys`: `move-up`, `move-down`, `filter`, `host`, `up`, `down`, `restart`, `stop`, `pull`, `update`, `refresh` (also rollback in a diff), `assistant`, `help`, `quit`. One character each; `1`-`5` and Space are taken.
+
+An unknown action or two actions on one key shows a warning in the footer and keeps the default keys. `Ctrl+C` always quits.
+
 Global flags override environment variables:
 
 - `--url <url>` (`MOORAGE_URL`) — remote hub HTTP(S) base URL
 - `--token <token>` (`MOORAGE_TOKEN`) — `Bearer` API token (`mrg_...`)
 - `--socket <path>` (`MOORAGE_SOCKET`) — explicit Unix socket path
 - `--data-dir <dir>` (`MOORAGE_DATA_DIR`) — data directory used to locate `moorage.sock`
+- `--profile <name>` — use a saved profile instead of the current one
 - `-H, --host <host-id>` — target host ID (defaults to local/first connected host)
 - `--json` — machine-readable JSON output
 - `-q, --quiet` — minimal ID/name output

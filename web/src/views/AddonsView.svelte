@@ -14,11 +14,9 @@
   import Select from '../lib/Select.svelte';
   import ComposeEditor from '../lib/ComposeEditor.svelte';
   import EnvEditor from '../lib/EnvEditor.svelte';
-  import PromGenPanel from './PromGenPanel.svelte';
-  import BuiltinAddonPanel from './BuiltinAddonPanel.svelte';
-  import StatusSnapshotPanel from './StatusSnapshotPanel.svelte';
-  import AssistantSettingsPanel from './AssistantSettingsPanel.svelte';
-  import HomeAssistantPanel from './HomeAssistantPanel.svelte';
+  import { ADDON_GUIDES, addonSettingsHref, isConfigurableAddon } from '../lib/addonSettings';
+
+  let { onChanged }: { onChanged?: () => void } = $props();
 
   let addons = $state<AddonInfo[] | null>(null);
   let catalog = $state<AddonCatalogEntry[] | null>(null);
@@ -33,101 +31,7 @@
   let targetHosts = $state<string[]>([]);
   let removing = $state<AddonInfo | null>(null);
   let confirmOpen = $state(false);
-  // #/settings/addons?open=mcp-server (the MCP drafts badge) opens that panel (M20G)
-  let openPanel = $state<string | null>(new URLSearchParams(location.hash.split('?')[1] ?? '').get('open'));
   let openGuide = $state<string | null>(null);
-
-  const ADDON_GUIDES: Record<string, { title: string; steps: string[]; envNote?: string }> = {
-    'coolify-integration': {
-      title: 'Coolify Integration Guide',
-      steps: [
-        'Enable the Coolify integration add-on here.',
-        'Open Settings → Connections → Coolify API.',
-        'In Coolify open Keys & Tokens → API tokens and create a token with read + deploy scopes.',
-        'Paste your Coolify URL and token (enable Allow private/Tailscale IPs if needed) and click Test connection.',
-        'Moorage decodes Coolify stack UUIDs into real project/app names globally and adds Start, Stop, Restart, Redeploy, deployments & .env editing inside stack details.',
-      ],
-      envNote: 'Optional env overrides: MOORAGE_COOLIFY_URL, MOORAGE_COOLIFY_TOKEN, MOORAGE_COOLIFY_ALLOW_PRIVATE=1',
-    },
-    'proxy-labels': {
-      title: 'Reverse Proxy Labels Guide',
-      steps: [
-        'Enable Reverse proxy labels here.',
-        'Add Traefik (Host(...)), Caddy, or moorage.url labels to your compose services.',
-        'Open links appear automatically on stack headers and Ctrl+K Command Palette.',
-      ],
-    },
-    'official-templates': {
-      title: 'Official Templates Guide',
-      steps: [
-        'Enable Official Moorage templates here.',
-        'Open Templates in the top navigation bar to deploy curated stacks with auto-generated secrets and variables.',
-        'Add additional custom template repositories in Settings → Template sources.',
-      ],
-    },
-    'prometheus-grafana': {
-      title: 'Prometheus & Grafana Guide',
-      steps: [
-        'Enable Prometheus / Grafana metrics.',
-        'Click Generators on this card to copy VictoriaMetrics/Prometheus scrape configs or JSON dashboards.',
-        'Optionally pair Grafana URL + Service Account Token in Settings → Connections to push dashboards in 1 click.',
-      ],
-      envNote: 'Set MOORAGE_METRICS_TOKEN in env to lock metrics endpoints.',
-    },
-    'stack-scheduler': {
-      title: 'Stack Scheduler Guide',
-      steps: [
-        'Enable Stack Scheduler here and click Configure on this card.',
-        'Create cron tasks (e.g. 0 4 * * *) to run restart, start, stop, pull+up, or container exec jobs on any stack.',
-      ],
-    },
-    'socket-proxy-check': {
-      title: 'Socket Proxy Security Guide',
-      steps: [
-        'Enable Socket Proxy Auditor and click Configure → Scan hosts.',
-        'Inspect any stack mounting /var/run/docker.sock directly and replace it with a scoped docker-socket-proxy snippet.',
-      ],
-    },
-    'registry-webhooks': {
-      title: 'Registry Webhooks Guide',
-      steps: [
-        'Enable Registry Webhooks and click Configure to generate a webhook receiver URL & HMAC secret.',
-        'Add the URL to GHCR, Docker Hub, or Gitea webhooks to check or apply image updates automatically on push.',
-      ],
-    },
-    assistant: {
-      title: 'AI Assistant Guide',
-      steps: [
-        'Enable the add-on, click Configure and choose a provider: an API key for Anthropic, OpenAI or Gemini, or a local Ollama / OpenAI-compatible endpoint.',
-        'Choose per kind of change whether the assistant only advises, proposes a change you apply, or does it on its own.',
-        'Open the panel with Ctrl+J or the wand icon in the top bar. The chat lives only in your browser tab.',
-      ],
-    },
-    'status-snapshot': {
-      title: 'Static Status Page Snapshot Guide',
-      steps: [
-        'Create the bucket, WebDAV folder or GitHub Pages repository yourself – Moorage only writes files into it.',
-        'Enable the add-on, click Configure, fill in the target and use Test write access.',
-        'Point a domain (or the bucket website URL) at the snapshot; it stays online when this server is down and says so when it gets out of date.',
-      ],
-    },
-    'mcp-server': {
-      title: 'MCP AI Server Guide',
-      steps: [
-        'Enable MCP Server and click Configure to generate an ACL-scoped bearer token.',
-        'Point Claude Desktop, Cursor, or another MCP client at the Streamable HTTP endpoint.',
-        'Keep "Require human approval" on so AI deploy drafts wait for your approval in this panel.',
-      ],
-    },
-    'home-assistant-mqtt': {
-      title: 'Home Assistant (MQTT discovery) Guide',
-      steps: [
-        'Enable the add-on and click Configure.',
-        'Enter your MQTT broker URL (for example tcp://mosquitto:1883), optional username/password, and discovery prefix (default homeassistant).',
-        'Click Test to check connectivity, then Save. Home Assistant auto-discovers hosts, stacks (via_device) and checks without restarting HA.',
-      ],
-    },
-  };
 
   // Filters
   let statusFilter = $state<'all' | 'installed' | 'enabled' | 'disabled' | 'not_installed'>('all');
@@ -213,6 +117,7 @@
     try {
       await api.setAddon(a.id, !a.enabled, a.hostId);
       await load();
+      onChanged?.();
     } catch (e) {
       rowError = { ...rowError, [key]: (e as Error).message };
     } finally {
@@ -242,6 +147,7 @@
       if (entry.kind === 'sidecar') notes.push('The add-ons stack updates automatically; switch it to notify in Updates if you prefer.');
       rowNotice = { ...rowNotice, [key]: notes.join(' ') };
       await load();
+      onChanged?.();
     } catch (e) {
       rowError = { ...rowError, [key]: (e as Error).message };
     } finally {
@@ -258,6 +164,7 @@
     try {
       await api.uninstallAddon(a.id, a.hostId);
       await load();
+      onChanged?.();
     } catch (e) {
       rowError = { ...rowError, [key]: (e as Error).message };
     } finally {
@@ -347,6 +254,7 @@
       }
       customOpen = false;
       await load();
+      onChanged?.();
     } catch (e) {
       customError = (e as Error).message;
     } finally {
@@ -704,14 +612,10 @@
                     <Icon name="info" /> {openGuide === a.id ? 'Hide guide' : 'Guide'}
                   </button>
                 {/if}
-                {#if a.id === 'prometheus-grafana' && a.enabled}
-                  <button type="button" class="btn btn-sm" onclick={() => (openPanel = openPanel === a.id ? null : a.id)}>
-                    <Icon name="code" /> {openPanel === a.id ? 'Hide generators' : 'Generators'}
-                  </button>
-                {:else if (a.id === 'stack-scheduler' || a.id === 'socket-proxy-check' || a.id === 'registry-webhooks' || a.id === 'mcp-server' || a.id === 'status-snapshot' || a.id === 'assistant' || a.id === 'home-assistant-mqtt') && a.enabled}
-                  <button type="button" class="btn btn-sm" onclick={() => (openPanel = openPanel === a.id ? null : a.id)}>
-                    <Icon name="settings" /> {openPanel === a.id ? 'Hide' : 'Configure'}
-                  </button>
+                {#if isConfigurableAddon(a.id) && a.enabled}
+                  <a class="btn btn-sm" href={addonSettingsHref(a.id)}>
+                    <Icon name="settings" /> Configure
+                  </a>
                 {/if}
                 {#if a.kind === 'sidecar' && a.custom}
                   <button type="button" class="btn btn-sm" onclick={() => openEditCustom(a)} disabled={busy[key]}>
@@ -763,17 +667,6 @@
                   {/if}
                 {/if}
               </div>
-            {/if}
-            {#if openPanel === a.id && a.id === 'prometheus-grafana' && a.enabled}
-              <PromGenPanel />
-            {:else if openPanel === a.id && a.id === 'assistant' && a.enabled}
-              <AssistantSettingsPanel />
-            {:else if openPanel === a.id && a.id === 'status-snapshot' && a.enabled}
-              <StatusSnapshotPanel />
-            {:else if openPanel === a.id && a.id === 'home-assistant-mqtt' && a.enabled}
-              <HomeAssistantPanel />
-            {:else if openPanel === a.id && (a.id === 'stack-scheduler' || a.id === 'socket-proxy-check' || a.id === 'registry-webhooks' || a.id === 'mcp-server') && a.enabled}
-              <BuiltinAddonPanel addonId={a.id} />
             {/if}
           </section>
         {/each}

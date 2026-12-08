@@ -27,7 +27,8 @@
   void load();
 
   const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-  const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+  // sshd only unescapes \" in command="…"; every other backslash is literal.
+  const esc = (s: string) => s.replace(/"/g, '\\"');
   const line = $derived(key?.publicKey ? `restrict,command="${esc(command)}" ${key.publicKey}` : '');
   const addCmd = $derived(
     line ? `mkdir -p ~/.ssh && chmod 700 ~/.ssh && printf '%s\\n' ${q(line)} >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys` : '',

@@ -2,16 +2,22 @@
   import { untrack } from 'svelte';
   import { api, formatBytes, type MetricPoint, type MetricRange } from './api';
   import { app } from './state.svelte';
+  import Select from './Select.svelte';
 
   // M21I / M23 B: resource history as an interactive plain SVG line with points,
   // crosshair tooltip, keyboard navigation, and Variant E granularity.
-  let { stack, compact = false }: { stack?: string; compact?: boolean } = $props();
+  let { stack, services = [], compact = false }: { stack?: string; services?: string[]; compact?: boolean } = $props();
 
-  const ranges: MetricRange[] = ['1h', '24h', '7d', '30d', '1y'];
+  let service = $state('');
+  let containersOnly = $state(false);
   let range = $state<MetricRange>('24h');
   let points = $state<MetricPoint[] | null>(null);
   let error = $state('');
-  let metric = $state<'mem' | 'cpu' | 'disk'>('mem');
+  let metric = $state<'mem' | 'cpu' | 'disk' | 'net'>('mem');
+  // per service and host CPU / network are kept for 30 days at most
+  const ranges = $derived<MetricRange[]>(
+    service || (!stack && (metric === 'cpu' || metric === 'net')) ? ['1h', '24h', '7d', '30d'] : ['1h', '24h', '7d', '30d', '1y'],
+  );
 
   let svgW = $state(320);
   let hoverIdx = $state<number | null>(null);
@@ -19,16 +25,19 @@
   let nowMs = $state(Date.now());
 
   $effect(() => {
+    if (!ranges.includes(range)) range = '30d';
     const r = range;
     void app.host;
     const s = stack;
+    const extra = s ? { service } : { series: metric === 'cpu' || metric === 'net' ? metric : undefined };
     hoverIdx = null;
     focusIdx = null;
     nowMs = Date.now();
     untrack(() => {
-      api.metrics(r, s)
+      api.metrics(r, s, extra)
         .then((x) => {
           points = x.points;
+          containersOnly = !!x.containers;
           error = '';
           nowMs = Date.now();
         })
@@ -40,12 +49,16 @@
   const padY = 6;
   const vw = $derived(Math.max(120, svgW));
   const H = $derived(compact ? 54 : 96);
-  const value = (p: MetricPoint) => (stack ? (metric === 'cpu' ? p.cpu : p.mem) : metric === 'disk' ? p.diskPct : p.memPct);
-  const peak = (p: MetricPoint) => (stack ? (metric === 'cpu' ? p.cpuMax : p.memMax) : metric === 'disk' ? p.diskPct : p.memPctMax);
+  // network has two lines: received (the main one) and sent (in place of the peak)
+  const value = (p: MetricPoint) =>
+    stack ? (metric === 'cpu' ? p.cpu : p.mem) : metric === 'net' ? p.mem : metric === 'cpu' ? p.cpu : metric === 'disk' ? p.diskPct : p.memPct;
+  const peak = (p: MetricPoint) =>
+    stack ? (metric === 'cpu' ? p.cpuMax : p.memMax) : metric === 'net' ? p.cpu : metric === 'cpu' ? p.cpuMax : metric === 'disk' ? p.diskPct : p.memPctMax;
+  const second = $derived(metric === 'net' ? 'sent' : 'peak');
   const top = $derived.by(() => {
     if (!points?.length) return 1;
-    const m = Math.max(...points.map(peak));
-    return !stack ? 100 : m > 0 ? m * 1.1 : 1;
+    const m = Math.max(...points.map(peak), ...points.map(value));
+    return !stack && metric !== 'net' ? 100 : m > 0 ? m * 1.1 : 1;
   });
   const span = $derived(points && points.length > 1 ? points[points.length - 1].t - points[0].t || 1 : 1);
   const px = (p: MetricPoint) => padX + ((p.t - (points?.[0].t ?? 0)) / span) * (vw - padX * 2);
@@ -74,11 +87,13 @@
   const activeIdx = $derived(hoverIdx ?? focusIdx);
   const activeCoord = $derived(activeIdx !== null && coords[activeIdx] ? coords[activeIdx] : null);
 
-  const fmt = (v: number) => (stack && metric === 'mem' ? formatBytes(v) : `${Math.round(v)} %`);
+  const fmt = (v: number) => (metric === 'net' ? `${formatBytes(v)}/s` : stack && metric === 'mem' ? formatBytes(v) : `${Math.round(v)} %`);
   const last = $derived(points?.length ? points[points.length - 1] : null);
   const maxVal = $derived(points?.length ? Math.max(...points.map(peak)) : 0);
   const metrics = $derived<{ id: typeof metric; label: string }[]>(
-    stack ? [{ id: 'mem', label: 'RAM' }, { id: 'cpu', label: 'CPU' }] : [{ id: 'mem', label: 'RAM' }, { id: 'disk', label: 'Disk' }],
+    stack
+      ? [{ id: 'mem', label: 'RAM' }, { id: 'cpu', label: 'CPU' }]
+      : [{ id: 'mem', label: 'RAM' }, { id: 'cpu', label: 'CPU' }, { id: 'net', label: 'Network' }, { id: 'disk', label: 'Disk' }],
   );
 
   function fmtStamp(unixSec: number): string {
@@ -158,12 +173,12 @@
     const p = activeCoord.p;
     const val = fmt(value(p));
     const pk = fmt(peak(p));
-    const metricTxt = pk !== val ? `${val} (peak ${pk})` : val;
+    const metricTxt = pk !== val ? `${val} (${second} ${pk})` : val;
     return `${metricTxt} · ${fmtStamp(p.t)} · ${relAge(p.t)}`;
   });
 
   // C8: draw-in key changes only on range/metric/stack change, never on routine data updates
-  const drawKey = $derived(`${stack ?? ''}:${range}:${metric}`);
+  const drawKey = $derived(`${stack ?? ''}:${service}:${range}:${metric}`);
 
   const tipLeftPct = $derived.by(() => {
     if (!activeCoord) return 50;
@@ -185,10 +200,19 @@
       {/each}
     </div>
   </div>
+  {#if services.length > 1}
+    <Select label="Service" value={service} onchange={(v) => (service = v)}
+      items={[{ value: '', label: 'Whole stack' }, ...services.map((s) => ({ value: s, label: s }))]} />
+  {/if}
+  {#if containersOnly && metric === 'net'}
+    <p class="meta">Traffic of the containers: the host's own interfaces aren't visible from Moorage's container network.</p>
+  {/if}
   {#if error}
     <p class="meta">{error}</p>
   {:else if points === null}
     <div class="skeleton" aria-busy="true" style="height:{H}px"></div>
+  {:else if points.length === 0 && !stack && (metric === 'cpu' || metric === 'net')}
+    <p class="meta">Nothing recorded yet. It takes two minutes to start; an older agent doesn't send it at all.</p>
   {:else if points.length < 2}
     <p class="meta">No history yet – Moorage records it every minute.</p>
   {:else}
@@ -230,7 +254,7 @@
           <div class="mc-tip-val">
             <strong>{fmt(value(activeCoord.p))}</strong>
             {#if fmt(peak(activeCoord.p)) !== fmt(value(activeCoord.p))}
-              <span class="mc-tip-peak">peak {fmt(peak(activeCoord.p))}</span>
+              <span class="mc-tip-peak">{second} {fmt(peak(activeCoord.p))}</span>
             {/if}
           </div>
           <div class="mc-tip-time">{fmtStamp(activeCoord.p.t)} · {relAge(activeCoord.p.t)}</div>
@@ -242,7 +266,11 @@
       {#if activeCoord}
         {fmtStamp(activeCoord.p.t)} · {relAge(activeCoord.p.t)} · {fmt(value(activeCoord.p))}
       {:else}
-        now {fmt(last ? value(last) : 0)} · peak {fmt(maxVal)}
+        {#if metric === 'net'}
+          received {fmt(last ? value(last) : 0)} · sent {fmt(last ? peak(last) : 0)}
+        {:else}
+          now {fmt(last ? value(last) : 0)} · peak {fmt(maxVal)}
+        {/if}
       {/if}
     </p>
   {/if}

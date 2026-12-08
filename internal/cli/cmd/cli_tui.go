@@ -17,6 +17,9 @@ func newCLITuiCmd(opts *rootOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// a broken file was already reported by opts.client()
+			cfg, _, _ := loadConfig()
+			tui.Configure(cfg.TUI)
 			return tui.Run(ctx, c, opts.version, opts.host)
 		},
 	}

@@ -147,7 +147,17 @@ func (f *fakeUpdaterHost) RollbackImages(_ context.Context, stack string, target
 	return engine.OpInfo{ID: "rb-" + stack, Stack: stack, Action: "rollback"}, nil
 }
 
-func (f *fakeUpdaterHost) ChangeImage(context.Context, string, string, string, string, string) (*engine.Version, error) {
+func (f *fakeUpdaterHost) ChangeImage(_ context.Context, stack, service, oldRef, newRef, _ string) (*engine.Version, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if st, ok := f.stackDetails[stack]; ok && st.Compose != "" {
+		out, err := engine.RewriteComposeImage(st.Compose, service, oldRef, newRef)
+		if err != nil {
+			return nil, err
+		}
+		st.Compose = out
+		f.stackDetails[stack] = st
+	}
 	return &engine.Version{Short: "1234567"}, nil
 }
 func (f *fakeUpdaterHost) Terminal(context.Context, string, string, string, int, int) (engine.TerminalSession, engine.Container, error) {

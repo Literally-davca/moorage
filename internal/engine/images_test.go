@@ -43,6 +43,7 @@ type fakeRemoteImage struct {
 	err        error
 	newerTag   string
 	newerMajor string
+	newerPatch string
 }
 
 func newFakeImageBackend() *fakeImageBackend {
@@ -73,13 +74,13 @@ func (f *fakeImageBackend) InspectRemote(_ context.Context, ref string, _ Regist
 	return "", errors.New("404 not found")
 }
 
-func (f *fakeImageBackend) SelectRemoteTags(_ context.Context, ref, _ string, _ RegistryCreds) (string, string, error) {
+func (f *fakeImageBackend) SelectRemoteTags(_ context.Context, ref, _ string, _ RegistryCreds) (string, string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if ri, ok := f.remote[ref]; ok {
-		return ri.newerTag, ri.newerMajor, nil
+		return ri.newerTag, ri.newerMajor, ri.newerPatch, nil
 	}
-	return "", "", nil
+	return "", "", "", nil
 }
 
 func (f *fakeImageBackend) PullImage(_ context.Context, ref string, _ RegistryCreds) error {
@@ -463,7 +464,7 @@ func TestSelectNewerTagsFromRegistry(t *testing.T) {
 
 	regAddr := strings.TrimPrefix(srv.URL, "http://")
 	creds := RegistryCreds{Username: "testuser", Password: "testpass"}
-	same, major, err := SelectNewerTagsFromRegistry(context.Background(), regAddr+"/org/app:v1.10", "v1.10", creds, srv.Client())
+	same, major, _, err := SelectNewerTagsFromRegistry(context.Background(), regAddr+"/org/app:v1.10", "v1.10", creds, srv.Client())
 	if err != nil {
 		t.Fatalf("SelectNewerTagsFromRegistry: %v", err)
 	}
@@ -487,7 +488,7 @@ func TestSelectNewerTagsFromRegistry(t *testing.T) {
 	}))
 	defer bigSrv.Close()
 	bigAddr := strings.TrimPrefix(bigSrv.URL, "http://")
-	same, _, err = SelectNewerTagsFromRegistry(context.Background(), bigAddr+"/lib/big:1.1", "1.1", RegistryCreds{}, bigSrv.Client())
+	same, _, _, err = SelectNewerTagsFromRegistry(context.Background(), bigAddr+"/lib/big:1.1", "1.1", RegistryCreds{}, bigSrv.Client())
 	if err != nil {
 		t.Fatalf("big registry: %v", err)
 	}
@@ -499,7 +500,7 @@ func TestSelectNewerTagsFromRegistry(t *testing.T) {
 	}
 
 	// SSRF protection: link-local metadata IP 169.254.169.254 must be blocked by netguard.
-	_, _, err = SelectNewerTagsFromRegistry(context.Background(), "169.254.169.254/x:1.0", "1.0", RegistryCreds{}, nil)
+	_, _, _, err = SelectNewerTagsFromRegistry(context.Background(), "169.254.169.254/x:1.0", "1.0", RegistryCreds{}, nil)
 	if err == nil || classifyRegistryError(err) != "blocked address" {
 		t.Fatalf("expected netguard blocked address error for 169.254.169.254, got %v", err)
 	}
@@ -564,5 +565,15 @@ func TestRewriteComposeImageAndCommit(t *testing.T) {
 	wantMsg := "Change web image traefik/whoami v1.10 → v1.11"
 	if ver.Message != wantMsg || ver.Author != "bob" {
 		t.Fatalf("version = %+v, want msg=%q author=bob", ver, wantMsg)
+	}
+}
+
+func TestPatchCandidate(t *testing.T) {
+	u := NewTagCandidateUpdater("1.2.3-alpine")
+	for _, tag := range []string{"1.2.4-alpine", "1.2.9", "1.3.0-alpine", "1.2.5-alpine", "2.0.0-alpine", "1.2.2-alpine"} {
+		u.Consider(tag)
+	}
+	if same, _ := u.Result(); same != "1.3.0-alpine" || u.Patch() != "1.2.5-alpine" {
+		t.Fatalf("same %q patch %q", same, u.Patch())
 	}
 }

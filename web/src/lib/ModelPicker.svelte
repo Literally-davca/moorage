@@ -42,7 +42,7 @@
 
 {#if chat.info?.admin}
   <div class="picker"><Select {items} {value} label="Model" compact onchange={pick} ontoggle={toggle} /></div>
-  {#if error || groups?.some((g) => g.error)}<a class="meta" href="#/settings/addons?open=assistant">Assistant settings</a>{/if}
+  {#if error || groups?.some((g) => g.error)}<a class="meta" href="#/settings/addon/assistant">Assistant settings</a>{/if}
 {:else if chat.info?.model}
   <span class="meta">{chat.info.model}</span>
 {/if}

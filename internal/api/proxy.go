@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/mail"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -21,7 +23,7 @@ import (
 // External (the user's own proxy: Moorage only writes labels in its style). One managed
 // proxy per host, since only one program can hold 80/443. A domain on a service writes
 // proxy labels and joins it to the proxy network (diff first, saved as a version).
-// Certificates: HTTP-01 by default; DNS-01 with a Cloudflare token for Traefik (Caddy's
+// Certificates: HTTP-01 by default; DNS-01 (dnsProviders) for Traefik (Caddy's
 // common image has no DNS module, so DNS-01 isn't offered there – M21E open question).
 
 const (
@@ -30,15 +32,45 @@ const (
 	proxyResolver     = "le"
 )
 
+// dnsProviders: the lego environment variables of each DNS-01 provider.
+var dnsProviders = map[string]struct {
+	required []string
+	optional map[string]string // name -> default
+}{
+	"cloudflare": {required: []string{"CF_DNS_API_TOKEN"}},
+	"desec":      {required: []string{"DESEC_TOKEN"}},
+	"hetzner":    {required: []string{"HETZNER_API_TOKEN"}},
+	"route53": {required: []string{"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"},
+		optional: map[string]string{"AWS_REGION": "us-east-1", "AWS_HOSTED_ZONE_ID": ""}},
+}
+
+func (c proxyConfig) dnsProvider() string {
+	if c.DNSProvider == "" {
+		return "cloudflare" // set up before there was a choice
+	}
+	return c.DNSProvider
+}
+
+func envHasValue(env, name string) bool {
+	for _, l := range strings.Split(env, "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(l), "=")
+		if ok && strings.TrimSpace(k) == name && strings.Trim(strings.TrimSpace(v), `"'`) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 type proxyConfig struct {
-	Kind      string   `json:"kind"`              // caddy | traefik | external
-	Style     string   `json:"style,omitempty"`   // external only: caddy | traefik labels
-	Network   string   `json:"network,omitempty"` // external only: the network the proxy is in
-	Email     string   `json:"email,omitempty"`   // ACME account e-mail
-	Challenge string   `json:"challenge"`         // http | dns
-	DNSSet    bool     `json:"dnsTokenSet,omitempty"`
-	Tunnel    bool     `json:"tunnel,omitempty"`        // M21F: cloudflared runs on this host
-	Public    []string `json:"publicDomains,omitempty"` // M21F: domains the admin marked public via the tunnel
+	Kind        string   `json:"kind"`                  // caddy | traefik | external
+	Style       string   `json:"style,omitempty"`       // external only: caddy | traefik labels
+	Network     string   `json:"network,omitempty"`     // external only: the network the proxy is in
+	Email       string   `json:"email,omitempty"`       // ACME account e-mail
+	Challenge   string   `json:"challenge"`             // http | dns
+	DNSProvider string   `json:"dnsProvider,omitempty"` // dnsProviders, "" = cloudflare
+	DNSSet      bool     `json:"dnsTokenSet,omitempty"`
+	Tunnel      bool     `json:"tunnel,omitempty"`        // M21F: cloudflared runs on this host
+	Public      []string `json:"publicDomains,omitempty"` // M21F: domains the admin marked public via the tunnel
 }
 
 func (c proxyConfig) style() string {
@@ -110,12 +142,20 @@ volumes:
 	challenge := "      - --certificatesresolvers.le.acme.httpchallenge.entrypoint=web\n"
 	env := ""
 	if c.Challenge == "dns" {
-		challenge = "      - --certificatesresolvers.le.acme.dnschallenge.provider=cloudflare\n"
-		env = "    environment:\n      CF_DNS_API_TOKEN: \"${CF_DNS_API_TOKEN}\"\n"
+		p := dnsProviders[c.dnsProvider()]
+		challenge = "      - --certificatesresolvers.le.acme.dnschallenge.provider=" + c.dnsProvider() + "\n"
+		env = "    environment:\n"
+		for _, v := range p.required {
+			env += "      " + v + ": \"${" + v + "}\"\n"
+		}
+		for _, v := range slices.Sorted(maps.Keys(p.optional)) {
+			env += "      " + v + ": \"${" + v + ":-" + p.optional[v] + "}\"\n"
+		}
 	}
+	// before 3.6 Traefik speaks Docker API 1.24, which Docker Engine 29 refuses
 	return `services:
   reverse-proxy:
-    image: traefik:v3.3
+    image: traefik:v3.6
     restart: unless-stopped
     command:
       - --providers.docker=true
@@ -232,7 +272,7 @@ func (s *Server) getProxy(w http.ResponseWriter, r *http.Request) {
 
 type putProxyReq struct {
 	proxyConfig
-	DNSToken string `json:"dnsToken,omitempty"`
+	DNS map[string]string `json:"dns,omitempty"` // variable name -> value, empty keeps the stored one
 }
 
 // putProxy: PUT /api/hosts/{host}/proxy (admin) – install or change the proxy.
@@ -305,11 +345,27 @@ func (s *Server) putProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	kv := map[string]string{"PROXY_ACME_EMAIL": c.Email}
 	if c.Challenge == "dns" {
-		if req.DNSToken != "" {
-			kv["CF_DNS_API_TOKEN"] = req.DNSToken
-		} else if !strings.Contains(prevEnv, "CF_DNS_API_TOKEN=") {
-			writeErr(w, http.StatusBadRequest, "The DNS challenge needs a Cloudflare API token (Zone · DNS · Edit).")
+		prov, ok := dnsProviders[c.dnsProvider()]
+		if !ok {
+			writeErr(w, http.StatusBadRequest, "Unknown DNS provider.")
 			return
+		}
+		// only the provider's own variables reach .env
+		for _, name := range append(slices.Collect(maps.Keys(prov.optional)), prov.required...) {
+			v := strings.TrimSpace(req.DNS[name])
+			if strings.ContainsAny(v, "\r\n") {
+				writeErr(w, http.StatusBadRequest, name+" must be one line.")
+				return
+			}
+			if v != "" {
+				kv[name] = v
+			}
+		}
+		for _, name := range prov.required {
+			if kv[name] == "" && !envHasValue(prevEnv, name) {
+				writeErr(w, http.StatusBadRequest, "The DNS challenge needs "+name+".")
+				return
+			}
 		}
 		c.DNSSet = true
 	}

@@ -378,6 +378,16 @@ export interface ConnectionsConfig {
     fromEnv: Record<string, boolean>;
   };
 }
+export interface StandbyStatus {
+  available: boolean;
+  name?: string;
+  pairedAt?: string;
+  lastCopy?: string;
+  version?: string;
+  stale: boolean;
+  soloAgents: string[];
+}
+
 export interface RemoteBackupLastStatus {
   at: string;
   ok: boolean;
@@ -672,7 +682,7 @@ export interface WatchdogSettings {
   maintenanceUntil?: string;
   agents: WatchdogAgent[];
 }
-export type CheckKind = 'http' | 'tcp' | 'ping' | 'dns' | 'stack' | 'log' | 'resources';
+export type CheckKind = 'http' | 'tcp' | 'ping' | 'dns' | 'stack' | 'log' | 'resources' | 'push' | 'tls' | 'domain' | 'plugin';
 export type CheckStatus = 'up' | 'down' | 'degraded' | 'pending' | 'paused' | 'unknown' | 'maintenance';
 export interface LogLine {
   t: string;
@@ -707,6 +717,33 @@ export interface CheckSettings {
   diskWarnPct?: number;
   diskCritPct?: number;
   memCritPct?: number;
+  /** push: seconds a heartbeat may be late; a cron schedule replaces the interval. */
+  grace?: number;
+  cron?: string;
+  tz?: string;
+  maxRuntime?: number;
+  /** The module that answers a plugin check. */
+  plugin?: string;
+  /** Alerts even during a channel's quiet hours. */
+  critical?: boolean;
+  /** tls/domain/https: warn this many days before the end. */
+  warnDays?: number[];
+  /** tls/https: a CA from Settings, or the SHA-256 of the one accepted certificate. */
+  caId?: string;
+  certPin?: string;
+  /** tls: name to ask for and verify when it differs from the host. */
+  serverName?: string;
+}
+export interface CertAuthority {
+  id: string;
+  name: string;
+  subject: string;
+  notAfter: string;
+}
+export interface CheckExpiry {
+  at: string;
+  issuer?: string;
+  what: string;
 }
 export interface CheckInput {
   name: string;
@@ -735,6 +772,7 @@ export interface LocationResult {
   msg: string;
 }
 export interface CheckTestResult {
+  warn?: string;
   ok: boolean;
   paused: boolean;
   unknown?: boolean;
@@ -778,6 +816,7 @@ export interface LintIssue {
   line?: number;
   message: string;
   fix?: LintFix;
+  alt?: LintFix;
 }
 export interface LintResult {
   compose: string;
@@ -814,6 +853,7 @@ export interface NavSummary {
   updatesAvailable: number;
   failing: { id: number; name: string; status: CheckStatus; msg?: string }[];
   mcpDrafts?: number;
+  mqttApprovals?: number;
   /** M21D: one-line state per Settings section (admins only), keyed by the tab id. */
   settings?: Record<string, SectionState>;
   /** M22: non-fatal startup configuration warnings (admins only). */
@@ -824,9 +864,21 @@ export interface MoveCheck {
   warnings: string[];
   outside: string[];
   bytes: number;
+  arch?: string[];
+  git?: { branch: string };
+  split?: {
+    services: string[];
+    added: { service: string; reason: string }[];
+    hints: { from: string; to: string; where: string; port?: number; published?: string; address?: string }[];
+    compose: string;
+    diff: string;
+  };
 }
 export interface MoveStatus {
+  branch?: string;
   target: string;
+  name: string;
+  services?: string[];
   step: string;
   done: boolean;
   error?: string;
@@ -866,6 +918,7 @@ export interface ProxyConfig {
   network?: string;
   email?: string;
   challenge: 'http' | 'dns';
+  dnsProvider?: string;
   dnsTokenSet?: boolean;
   tunnel?: boolean;
   publicDomains?: string[];
@@ -941,6 +994,8 @@ export interface Incident {
     matches?: LogLine[];
     logs?: LogLine[];
     note?: string;
+    /** push: output of the failing job (signed-in admins only). */
+    body?: string;
     locations?: LocationResult[];
     targets?: TargetResult[];
   };
@@ -950,7 +1005,7 @@ export interface Check extends CheckInput {
   state: {
     status: CheckStatus;
     since?: string;
-    last?: { at: string; status: string; latencyMs: number; msg: string };
+    last?: { at: string; status: string; latencyMs: number; msg: string; warn?: string; expiry?: CheckExpiry };
     locations?: LocationResult[];
     targets?: TargetResult[];
   };
@@ -968,6 +1023,8 @@ export interface Check extends CheckInput {
   maintenance?: ActiveMaintenance;
   /** Newest results per location of a multi-location check (detail view only). */
   locationTicks?: Record<string, Tick[]>;
+  /** Heartbeat check, signed-in admins only. */
+  push?: { url: string; lastPing?: string; output?: string };
 }
 export interface ActiveMaintenance {
   id: number;
@@ -1018,8 +1075,10 @@ export interface StackMaintenance {
   active?: ActiveMaintenance;
   events: { at: string; detail: string }[];
 }
-export type ChannelKind = 'webhook' | 'ntfy' | 'telegram' | 'discord' | 'smtp' | 'slack' | 'gotify' | 'pushover' | 'matrix';
+export type ChannelKind = 'webhook' | 'ntfy' | 'telegram' | 'discord' | 'smtp' | 'slack' | 'gotify' | 'pushover' | 'matrix' | 'plugin';
 export interface ChannelConfig {
+  /** The module of a plugin channel. */
+  plugin?: string;
   url?: string;
   token?: string;
   chatId?: string;
@@ -1038,6 +1097,23 @@ export interface ChannelConfig {
   format?: 'rich' | 'plain';
   /** M19L: who to mention on Discord / Slack and when (empty = nobody). */
   mentions?: MentionRule[];
+  /** Quiet hours in the hub's time zone, "22:00"; both empty = off. */
+  quietFrom?: string;
+  quietTo?: string;
+  /** Repeat a lasting outage every N hours; 0 = never. */
+  remindHours?: number;
+}
+export interface Plugin {
+  name: string;
+  sha256: string;
+  size: number;
+  allow: string[];
+  enabled: boolean;
+  usedBy: string[];
+}
+export interface Deliveries {
+  lastDelivered: Record<string, string>;
+  undelivered: { channelId: number; title: string; error: string; at: string; next?: string }[];
 }
 export interface MentionRule {
   who: string[];
@@ -1191,6 +1267,7 @@ export interface SnapshotPlan {
 }
 export interface SnapshotSettings {
   beforeUpdates: boolean;
+  updateImages: boolean;
   extraBinds: string[];
   retainAuto: number;
   minFreePct: number;
@@ -1256,6 +1333,13 @@ export interface AssistantLink {
   url: string;
   label?: string;
   primary?: boolean;
+  down?: boolean;
+}
+/** A file of a chat message: text, or an image as base64. Kept in the browser only. */
+export interface Attachment {
+  name: string;
+  text?: string;
+  data?: string;
 }
 export interface AssistantAction {
   draftId?: number;
@@ -1358,6 +1442,15 @@ export interface HomeAssistantLast {
   broker?: string;
   entities?: number;
 }
+export type HaAction = 'restart' | 'update' | 'start' | 'stop';
+export type HaRule = '' | 'off' | 'allow' | 'approve';
+export interface HaApproval {
+  id: number;
+  hostId: string;
+  stack: string;
+  action: HaAction;
+  expiresAt: string;
+}
 export interface HomeAssistantInput {
   brokerUrl: string;
   username: string;
@@ -1365,6 +1458,11 @@ export interface HomeAssistantInput {
   prefix: string;
   commands?: boolean;
   commandStacks?: string[];
+  commandActions?: HaAction[];
+  commandRequireApproval?: boolean;
+  commandSwitch?: boolean;
+  /** stack "hostId/stack" -> action -> rule ('' = default) */
+  commandRules?: Record<string, Partial<Record<HaAction, HaRule>>>;
   /** ask for a new secret topic segment (buttons are published again) */
   newSecret?: boolean;
 }
@@ -1377,6 +1475,10 @@ export interface HomeAssistantConfig {
   prefix: string;
   commands?: boolean;
   commandStacks?: string[];
+  commandActions?: HaAction[];
+  commandRequireApproval?: boolean;
+  commandSwitch?: boolean;
+  commandRules?: HomeAssistantInput['commandRules'];
   broker?: string;
   last?: HomeAssistantLast;
 }
@@ -1505,6 +1607,7 @@ export interface PublicStatusPage {
   incidents?: PublicStatusIncident[];
 }
 export type ImagePolicy = 'off' | 'notify' | 'auto';
+export type TagLevel = '' | 'patch' | 'minor';
 export type ImageStatus =
   | 'up-to-date'
   | 'update-available'
@@ -1779,6 +1882,7 @@ export interface StackImages {
   status: Status;
   running: number;
   policy: ImagePolicy;
+  tagLevel: TagLevel;
   autoReason?: string;
   checkedAt?: string;
   services: ImageCheckRow[];
@@ -1857,8 +1961,28 @@ export interface TemplateSourceInfo {
 }
 export interface TemplateCatalog {
   templates: TemplateEntry[];
+  sets: TemplateSet[];
   sources: TemplateSourceInfo[];
   localDir?: string;
+}
+export interface HistoryBackup {
+  url: string;
+  publicKey: string;
+  hasToken: boolean;
+  hosts: { host: string; name: string; at: string; pushedAt?: string; error?: string }[];
+}
+export interface TemplateSet {
+  source: string;
+  sourceLabel: string;
+  id: string;
+  name: string;
+  description?: string;
+  templates: string[];
+}
+export interface TemplateSetCheck {
+  members: { template: string; name: string; compose: string; env: string; notes?: string; attachStack?: string }[];
+  problems: string[];
+  warnings: string[];
 }
 export interface TemplateVariable {
   name: string;
@@ -2167,8 +2291,8 @@ export const api = {
   stack: (name: string) => request<Stack>('GET', `${H()}/stacks/${enc(name)}`),
   stats: (name: string) => request<Stat[]>('GET', `${H()}/stacks/${enc(name)}/stats`),
   /** M21I: resource history of the host (no stack) or of a stack. */
-  metrics: (range: MetricRange, stack?: string) =>
-    request<{ points: MetricPoint[]; bucket: number }>('GET', `${H()}/metrics?range=${range}${stack ? '&stack=' + enc(stack) : ''}`),
+  metrics: (range: MetricRange, stack?: string, extra: { service?: string; series?: 'cpu' | 'net' } = {}) =>
+    request<{ points: MetricPoint[]; bucket: number; containers?: boolean }>('GET', `${H()}/metrics?range=${range}${stack ? '&stack=' + enc(stack) : ''}${extra.service ? '&service=' + enc(extra.service) : ''}${extra.series ? '&series=' + extra.series : ''}`),
   stacksMemory: () => request<Record<string, number[]>>('GET', `${H()}/metrics/stacks`),
   validate: (name: string, compose: string, env: string, deploy = false) =>
     request<{ ok: boolean; error?: string; issues?: LintIssue[] }>('POST', `${H()}/stacks/${enc(name)}/validate`, { compose, env, deploy }),
@@ -2283,7 +2407,7 @@ export const api = {
     ),
   /** M21E/M21F: the host's reverse proxy and tunnel, and the domains in use. */
   proxy: () => request<ProxyInfo>('GET', `${H()}/proxy`),
-  setProxy: (c: ProxyConfig & { dnsToken?: string }) => request<{ config: ProxyConfig }>('PUT', `${H()}/proxy`, c),
+  setProxy: (c: ProxyConfig & { dns?: Record<string, string> }) => request<{ config: ProxyConfig }>('PUT', `${H()}/proxy`, c),
   removeProxy: () => request<void>('DELETE', `${H()}/proxy`),
   proxyCert: (domain: string, fresh = false) =>
     request<ProxyCert>('GET', `${H()}/proxy/cert?domain=${enc(domain)}${fresh ? '&fresh=1' : ''}`),
@@ -2298,10 +2422,20 @@ export const api = {
   setTunnelPublic: (domain: string, isPublic: boolean, confirm: boolean) =>
     request<void>('POST', `${H()}/tunnel/public`, { domain, public: isPublic, confirm }),
   /** M21K: check (confirm false) or start a move to another host. */
-  checkMove: (name: string, target: string) => request<MoveCheck>('POST', `${H()}/stacks/${enc(name)}/move`, { target, confirm: false }),
-  startMove: (name: string, target: string, acceptOutside: boolean) =>
-    request<MoveStatus>('POST', `${H()}/stacks/${enc(name)}/move`, { target, confirm: true, acceptOutside }),
-  moveState: (name: string) => request<MoveStatus | null>('GET', `${H()}/stacks/${enc(name)}/move`),
+  checkMove: (name: string, target: string, part?: { services: string[]; targetName: string }) =>
+    request<MoveCheck>('POST', `${H()}/stacks/${enc(name)}/move`, { target, confirm: false, ...part }),
+  startMove: (name: string, target: string, accept: { acceptOutside: boolean; acceptArch: boolean; gitToken?: string }, part?: { services: string[]; targetName: string }) =>
+    request<MoveStatus>('POST', `${H()}/stacks/${enc(name)}/move`, { target, confirm: true, ...accept, ...part }),
+  moveState: (name: string) => request<{ status: MoveStatus | null; services: string[] }>('GET', `${H()}/stacks/${enc(name)}/move`),
+  resticSnapshots: (host: string) => request<{ on: boolean; why?: string }>('GET', `/api/hosts/${enc(host)}/addons/restic-snapshots`),
+  setResticSnapshots: (host: string, on: boolean) => request<void>('PUT', `/api/hosts/${enc(host)}/addons/restic-snapshots`, { on }),
+  historyBackup: () => request<HistoryBackup>('GET', '/api/history-backup'),
+  setHistoryBackup: (url: string, publicKey: string, token: string) => request<void>('PUT', '/api/history-backup', { url, publicKey, token }),
+  pushHistoryBackup: () => request<HistoryBackup['hosts']>('POST', '/api/history-backup/push'),
+  selfImageKey: () => request<{ publicKey: string }>('GET', '/api/self-image-key'),
+  setSelfImageKey: (publicKey: string) => request<void>('PUT', '/api/self-image-key', { publicKey }),
+  moveCleanup: (name: string, target: string, targetName: string, services: string[]) =>
+    request<void>('POST', `${H()}/stacks/${enc(name)}/move/cleanup`, { target, targetName, services }),
   /** M21G / M23#13: the stack's Git link and branch inspection. */
   gitInspect: (spec: { url: string; branch: string; path: string; auth: 'none' | 'token' | 'ssh'; secret?: string; stackName?: string }) =>
     request<GitInspectResult>('POST', `${H()}/git/inspect`, spec),
@@ -2319,6 +2453,8 @@ export const api = {
     request<{ op?: Op; deployError?: string }>('POST', `/api/hosts/${enc(hostId)}/trials/${enc(name)}/keep`),
   removeTrial: (hostId: string, name: string) => request<{ op: Op }>('POST', `/api/hosts/${enc(hostId)}/trials/${enc(name)}/remove`),
   templates: () => request<TemplateCatalog>('GET', '/api/templates'),
+  checkTemplateSet: (source: string, set: string, names: Record<string, string>, values: Record<string, Record<string, string>>) =>
+    request<TemplateSetCheck>('POST', `${H()}/template-sets/check`, { source, set, names, values }),
   template: (source: string, id: string, host?: string) =>
     request<TemplateDetail>('GET', `/api/templates/${enc(source)}/${enc(id)}?host=${enc(host ?? app.host)}`),
   renderTemplate: (source: string, id: string, values: Record<string, string>, hostId?: string, attachStack?: string) =>
@@ -2335,6 +2471,9 @@ export const api = {
   saveTemplateSource: (id: number, url: string, allowLocal: boolean) =>
     request<void>('PUT', `/api/templates/sources/${id}`, { url, allowLocal }),
   deleteTemplateSource: (id: number) => request<void>('DELETE', `/api/templates/sources/${id}`),
+  tlsCAs: () => request<CertAuthority[]>('GET', '/api/tls-cas'),
+  addTlsCA: (name: string, pem: string) => request<CertAuthority>('POST', '/api/tls-cas', { name, pem }),
+  deleteTlsCA: (id: string) => request<void>('DELETE', `/api/tls-cas/${id}`),
   refreshTemplateSource: (id: number) => request<void>('POST', `/api/templates/sources/${id}/refresh`),
   save: (name: string, compose: string, env: string) =>
     request<{ generated: GeneratedValue[]; generatedNote: string; compose: string; env: string } | undefined>('PUT', `${H()}/stacks/${enc(name)}`, { compose, env }),
@@ -2373,6 +2512,7 @@ export const api = {
     request<{ id: number }>(id ? 'PUT' : 'POST', id ? `/api/checks/${id}` : '/api/checks', c),
   deleteCheck: (id: number) => request<void>('DELETE', `/api/checks/${id}`),
   testCheck: (c: CheckInput) => request<CheckTestResult>('POST', '/api/checks/test', c),
+  rotatePushToken: (id: number) => request<{ url: string }>('POST', `/api/checks/${id}/rotate-token`),
   // M18A: causal incident timeline & rollback & verify
   incidentTimeline: (checkId: number, incidentId: number) =>
     request<CausalTimeline>('GET', `/api/checks/${checkId}/incidents/${incidentId}/timeline`),
@@ -2382,7 +2522,14 @@ export const api = {
     request<RollbackVerifyState>('GET', `/api/checks/${checkId}/incidents/${incidentId}/rollback-state`),
   rollbackIncident: (checkId: number, incidentId: number, type: string) =>
     request<RollbackVerifyState>('POST', `/api/checks/${checkId}/incidents/${incidentId}/rollback`, { type }),
+  plugins: () => request<Plugin[]>('GET', '/api/plugins'),
+  uploadPlugin: (p: { name: string; wasm: string; allow: string[] }) => request<void>('POST', '/api/plugins', p),
+  savePlugin: (name: string, p: { enabled: boolean; allow: string[] }) => request<void>('PUT', `/api/plugins/${name}`, p),
+  deletePlugin: (name: string) => request<void>('DELETE', `/api/plugins/${name}`),
   channels: () => request<Channel[]>('GET', '/api/channels'),
+  deliveries: () => request<Deliveries>('GET', '/api/channels/deliveries'),
+  reportSchedule: () => request<{ channelId: number }>('GET', '/api/reports/sla/schedule'),
+  saveReportSchedule: (channelId: number) => request<void>('PUT', '/api/reports/sla/schedule', { channelId }),
   saveChannel: (c: Omit<Channel, 'id'> & { id?: number }) =>
     request<{ id: number }>(c.id ? 'PUT' : 'POST', c.id ? `/api/channels/${c.id}` : '/api/channels', c),
   deleteChannel: (id: number) => request<void>('DELETE', `/api/channels/${id}`),
@@ -2419,6 +2566,8 @@ export const api = {
       `${hostId ? `/api/hosts/${enc(hostId)}` : H()}/stacks/${enc(name)}/images/policy`,
       { policy },
     ),
+  saveStackTagLevel: (name: string, tagLevel: TagLevel) =>
+    request<{ tagLevel: TagLevel }>('PUT', `${H()}/stacks/${enc(name)}/images/policy`, { tagLevel }),
   checkStackImages: (name: string) =>
     request<{ services: ImageCheckRow[] }>('POST', `${H()}/stacks/${enc(name)}/images/check`),
   updateStackImages: (name: string) => request<Op>('POST', `${H()}/stacks/${enc(name)}/images/update`),
@@ -2565,6 +2714,8 @@ export const api = {
   saveHomeAssistant: (c: HomeAssistantInput) => request<HomeAssistantConfig>('PUT', '/api/addons/home-assistant', c),
   testHomeAssistant: (c: HomeAssistantInput) => request<{ ok: boolean; broker: string }>('POST', '/api/addons/home-assistant/test', c),
   publishHomeAssistant: () => request<HomeAssistantLast>('POST', '/api/addons/home-assistant/publish'),
+  haApprovals: () => request<HaApproval[]>('GET', '/api/addons/home-assistant/approvals'),
+  decideHaApproval: (id: number, decision: 'approve' | 'reject') => request<void>('POST', `/api/addons/home-assistant/approvals/${id}/${decision}`),
   widgetTokenStatus: () => request<{ configured: boolean }>('GET', '/api/settings/widget-token'),
   generateWidgetToken: () => request<{ token: string; configured: boolean }>('POST', '/api/settings/widget-token'),
   revokeWidgetToken: () => request<void>('DELETE', '/api/settings/widget-token'),
@@ -2608,6 +2759,9 @@ export const api = {
     request<{ ok: boolean }>('POST', '/api/settings/connections/registry/test', body),
   testGrafana: (body: { url: string; token?: string; allowPrivate: boolean }) =>
     request<{ ok: boolean }>('POST', '/api/settings/connections/grafana/test', body),
+  standby: () => request<StandbyStatus>('GET', '/api/standby'),
+  standbyCode: () => request<{ code: string; expiresAt: string }>('POST', '/api/standby/code'),
+  removeStandby: () => request<void>('DELETE', '/api/standby'),
   remoteBackup: () => request<RemoteBackupConfig>('GET', '/api/settings/backup/remote'),
   saveRemoteBackup: (body: Record<string, unknown>) =>
     request<RemoteBackupConfig>('PUT', '/api/settings/backup/remote', body),

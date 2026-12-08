@@ -1467,7 +1467,7 @@
     z-index: 4;
     width: min(340px, calc(100% - 24px));
     padding: 14px 16px;
-    border-radius: var(--r-lg);
+    border-radius: var(--r-card);
     background: var(--pier-raised);
     box-shadow: 0 0 0 1px var(--rope-stronger);
     display: grid;
