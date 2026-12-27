@@ -40,6 +40,7 @@ export type ChatItem =
     }
   | { kind: 'action'; action: AssistantAction; state: 'pending' | 'applied' | 'rejected' | 'done' | 'stale'; error?: string; result?: string }
   | { kind: 'permission'; what: string; granted: boolean }
+  | { kind: 'memory'; text: string; state: 'proposed' | 'saved' | 'forgotten' | 'kept' | 'dismissed'; error?: string }
   | { kind: 'choice'; question: string; options: string[]; answered?: string }
   | { kind: 'error'; text: string; code?: string; detail?: string; model?: string }
   | { kind: 'note'; text: string };
@@ -364,6 +365,24 @@ export async function grant(what: string) {
   }
 }
 
+export type MemoryItem = Extract<ChatItem, { kind: 'memory' }>;
+
+/** Patch 5: confirm or dismiss a proposed memory from its card in the chat. */
+export async function decideMemory(it: MemoryItem, keep: boolean) {
+  if (it.state !== 'proposed') return;
+  if (!keep) {
+    it.state = 'dismissed';
+    return;
+  }
+  it.error = undefined;
+  try {
+    await api.addAssistantMemory(it.text);
+    it.state = 'kept';
+  } catch (e) {
+    it.error = (e as Error).message;
+  }
+}
+
 export function revoke(what: string) {
   chat.allow = chat.allow.filter((a) => a !== what);
 }
@@ -562,6 +581,9 @@ async function run() {
           }
           case 'action':
             if (ev.action) chat.items.push({ kind: 'action', action: ev.action, state: ev.action.done ? 'done' : 'pending' });
+            break;
+          case 'memory':
+            if (ev.memory) chat.items.push({ kind: 'memory', text: ev.memory.text, state: ev.memory.state });
             break;
           case 'permission':
             if (ev.permission && !chat.allow.includes(ev.permission) && !chat.items.some((x) => x.kind === 'permission' && x.what === ev.permission && !x.granted))

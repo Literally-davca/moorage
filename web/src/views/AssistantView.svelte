@@ -5,9 +5,12 @@
   import EffortPicker from '../lib/EffortPicker.svelte';
   import { chat, reset, loadStatus, loadCommands, open } from '../lib/assistantStore.svelte';
   import { api } from '../lib/api';
+  import AssistantSettingsPanel from './AssistantSettingsPanel.svelte';
+  import AssistantMemoryPanel from './AssistantMemoryPanel.svelte';
+  import { t } from '../lib/i18n/index.svelte';
 
   // #/assistant (M19E): the same chat as the panel, on a whole page for longer work.
-  // Below the chat: the user's saved commands (M19I).
+  // Below the chat: memory and settings (Patch 5) and the user's saved commands (M19I).
 
   $effect(() => {
     void loadStatus();
@@ -49,6 +52,17 @@
     <p class="meta">The assistant add-on is off. An admin turns it on in <a href="#/settings/addon/assistant">Settings → Add-on settings → AI Assistant</a>.</p>
   {:else}
     <div class="card card-pad chatbox"><AssistantChat /></div>
+    <details class="card card-pad cmds">
+      <summary><strong><Icon name="brain" /> {t('assistant.memory')}</strong></summary>
+      <AssistantMemoryPanel />
+    </details>
+    {#if chat.info?.admin}
+      <details class="card card-pad cmds">
+        <summary><strong><Icon name="settings" /> {t('assistant.settings')}</strong></summary>
+        <p class="meta">{t('assistant.settingsHint')}</p>
+        <AssistantSettingsPanel />
+      </details>
+    {/if}
     <details class="card card-pad cmds">
       <summary><strong>Your commands</strong> <span class="meta">({chat.commands.length} / 50) – run with /name</span></summary>
       <p class="meta">Built in: <code>/why</code>, <code>/logs</code>, <code>/explain</code>, <code>/link</code>. Your own commands can use {'{stack}'}, {'{host}'} and {'{container}'} from the page. A command is only the text of a message: it changes no permission.</p>

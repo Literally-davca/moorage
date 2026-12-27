@@ -834,6 +834,23 @@ var migrations = []string{
 		created_at INTEGER NOT NULL,
 		created_by TEXT NOT NULL DEFAULT ''
 	);`,
+	// Patch 5: assistant memory across chats, per user. source is 'user' (typed or
+	// confirmed in the settings) or 'assistant' (saved by the remember tool in auto
+	// mode). Secrets never belong here; the API refuses secret-looking text.
+	// assistant_memory_prefs.mode: 'ask' (default, propose in chat), 'auto', 'off'.
+	`CREATE TABLE assistant_memories (
+		id INTEGER PRIMARY KEY,
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		text TEXT NOT NULL,
+		source TEXT NOT NULL DEFAULT 'user',
+		created INTEGER NOT NULL,
+		updated INTEGER NOT NULL
+	);
+	CREATE INDEX assistant_memories_user ON assistant_memories(user_id, id);
+	CREATE TABLE assistant_memory_prefs (
+		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+		mode TEXT NOT NULL DEFAULT 'ask'
+	);`,
 }
 
 // Open opens (and migrates) moorage.db in dataDir.

@@ -87,10 +87,19 @@ type Action struct {
 	SelfApply bool `json:"selfApply,omitempty"`
 }
 
+// MemoryNote is a memory change shown in the chat (Patch 5): a proposal the user
+// confirms, one saved automatically, or one forgotten. Text is the memory itself,
+// so the user always sees exactly what is (or would be) kept.
+type MemoryNote struct {
+	ID    int64  `json:"id,omitempty"`
+	Text  string `json:"text"`
+	State string `json:"state"` // proposed | saved | forgotten
+}
+
 // Event is streamed to the browser (SSE).
 type Event struct {
 	// text | delta | thinking | tool | tool_done | action | permission | choice | usage |
-	// note | error | done
+	// note | memory | error | done
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
 	Tool string `json:"tool,omitempty"`
@@ -111,6 +120,8 @@ type Event struct {
 	Failed bool            `json:"failed,omitempty"`
 	Links  []Link          `json:"links,omitempty"`
 	Choice *Choice         `json:"choice,omitempty"`
+	// Memory is a proposed, saved or forgotten memory (Patch 5).
+	Memory *MemoryNote `json:"memory,omitempty"`
 	// M19E: errors carry a code for a human sentence and the technical detail.
 	Code   string `json:"code,omitempty"`
 	Detail string `json:"detail,omitempty"`

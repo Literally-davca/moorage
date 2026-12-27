@@ -80,6 +80,9 @@ func normalizeProviders(a *assistantSettings) {
 	if a.Default.Model == "" {
 		a.Default.Model = assistant.DefaultModel[a.providerByID(a.Default.Provider).Type]
 	}
+	if a.FallbackEnabled && (a.providerByID(a.Fallback.Provider) == nil || a.Fallback.Model == "") {
+		a.FallbackEnabled = false // the fallback provider was removed
+	}
 	// legacy fields mirror the default (downgrade, status checks)
 	p := a.providerByID(a.Default.Provider)
 	a.Provider, a.BaseURL, a.Model = p.Type, p.BaseURL, a.Default.Model

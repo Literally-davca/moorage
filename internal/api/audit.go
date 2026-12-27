@@ -157,6 +157,11 @@ var auditActions = map[string]string{
 	"POST /api/hosts/{host}/self-apply/ack":                       "stack.self_apply_ack",
 	"PUT /api/addons/assistant/settings":                          "addon.assistant_settings",
 	"POST /api/assistant/chat":                                    auditSkip,
+	"POST /api/assistant/memory":                                  "assistant.memory_save",
+	"PUT /api/assistant/memory/mode":                              "assistant.memory_mode",
+	"PUT /api/assistant/memory/{id}":                              "assistant.memory_save",
+	"DELETE /api/assistant/memory/{id}":                           "assistant.memory_delete",
+	"DELETE /api/assistant/memory":                                "assistant.memory_clear",
 	"PUT /api/assistant/commands/{name}":                          "assistant.command_save",
 	"DELETE /api/assistant/commands/{name}":                       "assistant.command_delete",
 	"POST /api/addons/assistant/test":                             auditSkip, // a test question, nothing changes

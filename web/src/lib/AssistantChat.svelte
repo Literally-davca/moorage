@@ -4,6 +4,7 @@
   import Markdown from './Markdown.svelte';
   import QrLink from './QrLink.svelte';
   import { app, isKnownRoute } from './state.svelte';
+  import { t } from './i18n/index.svelte';
   import type { LinkCheck } from './markdown';
   import {
     chat,
@@ -15,6 +16,7 @@
     cancelEdit,
     grant,
     decide,
+    decideMemory,
     answerChoice,
     reset,
     builtinCommands,
@@ -497,6 +499,25 @@
             </div>
           {/if}
         </div>
+      {:else if it.kind === 'memory'}
+        <div class="card-act memory-card">
+          <span class="mem-head"><Icon name="brain" />
+            {#if it.state === 'proposed'}{t('assistant.memoryProposed')}
+            {:else if it.state === 'saved' || it.state === 'kept'}{t('assistant.memorySaved')}
+            {:else if it.state === 'forgotten'}{t('assistant.memoryForgotten')}
+            {:else}{t('assistant.memoryDismiss')}{/if}
+          </span>
+          <span>{it.text}</span>
+          {#if it.state === 'proposed'}
+            <div class="acts wrap">
+              <button type="button" class="btn btn-sm btn-primary" onclick={() => decideMemory(it, true)}>{t('assistant.memoryRemember')}</button>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => decideMemory(it, false)}>{t('assistant.memoryDismiss')}</button>
+            </div>
+          {:else if it.state === 'kept'}
+            <span class="meta">{t('assistant.memoryKept')}</span>
+          {/if}
+          {#if it.error}<p class="error-text">{it.error}</p>{/if}
+        </div>
       {:else if it.kind === 'error'}
         <div class="bubble err" role="alert">
           <p>{(it.code && errorText[it.code]) || it.text}</p>
@@ -509,7 +530,7 @@
           <div class="acts wrap">
             <button type="button" class="btn btn-sm" onclick={regenerate} disabled={chat.busy}>Retry</button>
             {#if chat.info?.admin}
-              <a class="btn btn-sm btn-ghost" href="#/settings/addon/assistant">Assistant settings</a>
+              <a class="btn btn-sm btn-ghost" href="#/assistant">Assistant settings</a>
 <span class="meta">or pick another model above.</span>
             {:else}
               <span class="meta">If it keeps failing, ask an admin.</span>
@@ -862,6 +883,27 @@
   }
   .card-act.self {
     box-shadow: inset 0 0 0 1px var(--signal);
+  }
+  .memory-card {
+    box-shadow: inset 0 0 0 1px var(--rope-strong);
+    animation: mem-in 180ms ease-out;
+  }
+  .mem-head {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    font-weight: 600;
+  }
+  @keyframes mem-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .memory-card {
+      animation: none;
+    }
   }
   .act-head {
     display: flex;

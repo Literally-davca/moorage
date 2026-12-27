@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"moorage/internal/assistant"
+	"moorage/internal/auth"
 	"moorage/internal/engine"
 	"moorage/internal/host"
 	"moorage/internal/store"
@@ -77,6 +78,10 @@ type assistantSettings struct {
 	// ThinkingEffort is the default thinking depth (off/low/medium/high, Patch 4);
 	// a chat may override it per message.
 	ThinkingEffort string `json:"thinkingEffort,omitempty"`
+	// Patch 5: when the chosen provider fails before answering, the chat retries
+	// once on this provider+model (only when FallbackEnabled).
+	Fallback        assistantDefault `json:"fallback"`
+	FallbackEnabled bool             `json:"fallbackEnabled,omitempty"`
 }
 
 func (a assistantSettings) thinking() bool { return a.ShowThinking == nil || *a.ShowThinking }
@@ -216,6 +221,17 @@ func (s *Server) putAssistantSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Unknown thinking effort.")
 		return
 	}
+	in.Fallback.Model = strings.TrimSpace(in.Fallback.Model)
+	if in.FallbackEnabled {
+		if in.providerByID(in.Fallback.Provider) == nil || in.Fallback.Model == "" || len(in.Fallback.Model) > 120 {
+			writeErr(w, http.StatusBadRequest, "Choose a fallback provider and model, or turn the fallback off.")
+			return
+		}
+		if in.Fallback.Provider == in.Default.Provider && in.Fallback.Model == in.Default.Model {
+			writeErr(w, http.StatusBadRequest, "The fallback is the same provider and model as the default. Choose a different one.")
+			return
+		}
+	}
 	in.UsageMonth, in.UsageTokens = cur.UsageMonth, cur.UsageTokens
 	if err := s.saveAssistantSettings(ctx, in); err != nil {
 		s.engErr(w, err)
@@ -320,12 +336,29 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	}
 	user := currentUser(r)
 	prov, model, note := s.pickModel(ctx, set, user.Role == "admin", req.Provider, req.Model)
-	cfg := s.providerConfig(ctx, prov, model)
-	if hasImage && !assistant.AcceptsImages(ctx, cfg) {
+	if hasImage && !assistant.AcceptsImages(ctx, s.providerConfig(ctx, prov, model)) {
 		writeErr(w, http.StatusBadRequest, "The model "+model+" doesn't accept images. Remove the image or pick another model.")
 		return
 	}
 	tools := s.assistantTools(r, set, req)
+	defs := toolDefs(tools)
+	if len(defs) > 0 {
+		defs = append(defs, assistant.AskChoiceTool)
+	}
+	// Patch 5: the chosen provider first, then the configured fallback. The retry
+	// happens only when the first attempt failed before anything reached the user
+	// (no text, thinking or tool call), so nothing is answered or done twice.
+	type attempt struct {
+		prov  *assistantProvider
+		model string
+	}
+	attempts := []attempt{{prov, model}}
+	if set.FallbackEnabled {
+		if fb := set.providerByID(set.Fallback.Provider); fb != nil && set.Fallback.Model != "" &&
+			!(fb.ID == prov.ID && set.Fallback.Model == model) {
+			attempts = append(attempts, attempt{fb, set.Fallback.Model})
+		}
+	}
 
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -336,32 +369,50 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
+	started := false // anything the user saw or a tool did: no fallback after this
 	emit := func(e assistant.Event) {
+		switch e.Type {
+		case "delta", "thinking", "text", "tool", "tool_done", "action", "choice", "permission", "memory":
+			started = true
+		}
 		b, _ := json.Marshal(e)
 		fmt.Fprintf(w, "data: %s\n\n", b)
 		fl.Flush()
 	}
-	modelName := prov.Name + " · " + model
-	emit(assistant.Event{Type: "model", Model: modelName, Text: note})
-
-	cfg.OnDelta = func(t string) { emit(assistant.Event{Type: "delta", Text: t}) }
-	cfg.Effort = set.effort(req.Effort)
-	if set.thinking() {
-		cfg.OnThinking = func(t string) { emit(assistant.Event{Type: "thinking", Text: t}) }
-	}
-	cfg.OnNote = func(msg string) {
-		s.log.Info("assistant fallback", "provider", prov.Type, "model", model, "note", msg)
-		emit(assistant.Event{Type: "note", Text: msg})
-	}
-	defs := toolDefs(tools)
-	if len(defs) > 0 {
-		defs = append(defs, assistant.AskChoiceTool)
-	}
-	sess, err := assistant.NewSession(cfg, assistant.SystemPrompt(), s.assistantContext(ctx, user.Role, req), req.Messages, defs)
 	var in, out int64
-	if err == nil {
-		// an attached file or picture is foreign text too: Auto turns into Propose
-		in, out, err = assistant.Run(ctx, sess, tools, emit, noticesForeign(req.Notices) || hasFile || hasImage)
+	var err error
+	modelName := ""
+	for i, at := range attempts {
+		cfg := s.providerConfig(ctx, at.prov, at.model)
+		modelName = at.prov.Name + " · " + at.model
+		if i == 0 {
+			emit(assistant.Event{Type: "model", Model: modelName, Text: note})
+		} else {
+			emit(assistant.Event{Type: "note", Text: attempts[0].prov.Name + " · " + attempts[0].model + " didn't answer, so " + modelName + " took over."})
+			emit(assistant.Event{Type: "model", Model: modelName})
+		}
+		cfg.OnDelta = func(t string) { emit(assistant.Event{Type: "delta", Text: t}) }
+		cfg.Effort = set.effort(req.Effort)
+		if set.thinking() {
+			cfg.OnThinking = func(t string) { emit(assistant.Event{Type: "thinking", Text: t}) }
+		}
+		cfg.OnNote = func(msg string) {
+			s.log.Info("assistant fallback", "provider", at.prov.Type, "model", at.model, "note", msg)
+			emit(assistant.Event{Type: "note", Text: msg})
+		}
+		var sess assistant.Session
+		sess, err = assistant.NewSession(cfg, assistant.SystemPrompt(), s.assistantContext(ctx, user, req), req.Messages, defs)
+		if err == nil {
+			// an attached file or picture is foreign text too: Auto turns into Propose
+			var ai, ao int64
+			ai, ao, err = assistant.Run(ctx, sess, tools, emit, noticesForeign(req.Notices) || hasFile || hasImage)
+			in, out = in+ai, out+ao
+		}
+		if err == nil || started || ctx.Err() != nil {
+			break
+		}
+		code, _ := assistant.ErrorCode(err)
+		s.log.Warn("assistant provider failed, trying fallback", "provider", at.prov.Type, "model", at.model, "code", code)
 	}
 	if in+out > 0 {
 		cur := s.loadAssistantSettings(context.WithoutCancel(ctx))
@@ -371,7 +422,8 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	if err != nil && ctx.Err() == nil {
 		// the status, never the conversation
 		code, detail := assistant.ErrorCode(err)
-		s.log.Warn("assistant provider error", "provider", prov.Type, "model", model, "code", code)
+		last := attempts[len(attempts)-1]
+		s.log.Warn("assistant provider error", "provider", last.prov.Type, "model", last.model, "code", code)
 		emit(assistant.Event{Type: "error", Text: capitalize(err.Error()) + ".", Code: code, Detail: detail, Model: modelName})
 	}
 	emit(assistant.Event{Type: "done", InTokens: in, OutTokens: out, Model: modelName})
@@ -421,13 +473,13 @@ func cleanNotices(in []pageNotice) []pageNotice {
 var originRe = regexp.MustCompile(`^https?://[A-Za-z0-9.\-\[\]:]+$`)
 
 // assistantContext is the per-request part of the prompt (after the cache breakpoint).
-func (s *Server) assistantContext(ctx context.Context, role string, req assistantChatReq) string {
+func (s *Server) assistantContext(ctx context.Context, user auth.User, req assistantChatReq) string {
 	var b strings.Builder
 	origin := strings.TrimSuffix(req.Context.Origin, "/")
 	if !originRe.MatchString(origin) {
 		origin = ""
 	}
-	fmt.Fprintf(&b, "## Session context\n- Moorage version: %s\n- Origin (links start with it): %s\n- User role: %s\n", s.version, origin, role)
+	fmt.Fprintf(&b, "## Session context\n- Moorage version: %s\n- Origin (links start with it): %s\n- User role: %s\n", s.version, origin, user.Role)
 	if p := req.Context.Page; len(p) < 300 {
 		fmt.Fprintf(&b, "- Current page: %s\n", p)
 	}
@@ -447,6 +499,9 @@ func (s *Server) assistantContext(ctx context.Context, role string, req assistan
 				}
 			}
 		}
+	}
+	if user.ID > 0 && user.Source != "token" && user.Source != "" {
+		b.WriteString(s.assistantMemoryContext(ctx, user.ID))
 	}
 	if len(req.Notices) > 0 {
 		// M19I: what the user sees; quoted container output stays marked as data
@@ -621,6 +676,7 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 	}
 
 	s.addReadTools(add, set, allowed)
+	s.addMemoryTools(add, r)
 
 	// ---- actions (admins only, per category level) ----
 	if !admin {

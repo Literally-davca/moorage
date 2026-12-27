@@ -1295,6 +1295,23 @@ export interface AssistantSettings {
   showThinking?: boolean;
   /** Patch 4: default thinking depth; a chat may override it per message. */
   thinkingEffort?: AssistantEffort;
+  /** Patch 5: retry once on this provider+model when the chosen one fails. */
+  fallback?: { provider: string; model: string };
+  fallbackEnabled?: boolean;
+}
+/** Patch 5: one remembered fact/preference of the signed-in user. */
+export interface AssistantMemory {
+  id: number;
+  text: string;
+  source: 'user' | 'assistant';
+  created: string;
+  updated: string;
+}
+export type AssistantMemoryMode = 'ask' | 'auto' | 'off';
+export interface AssistantMemoryState {
+  memories: AssistantMemory[];
+  mode: AssistantMemoryMode;
+  max: number;
 }
 export type AssistantEffort = 'off' | 'low' | 'medium' | 'high';
 export type AssistantProviderType = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'openai-compatible';
@@ -1375,6 +1392,7 @@ export interface AssistantEvent {
     | 'choice'
     | 'usage'
     | 'note'
+    | 'memory'
     | 'error'
     | 'done';
   text?: string;
@@ -1394,6 +1412,8 @@ export interface AssistantEvent {
   failed?: boolean;
   links?: AssistantLink[];
   choice?: { question: string; options: string[] };
+  /** Patch 5: a proposed, saved or forgotten memory. */
+  memory?: { id?: number; text: string; state: 'proposed' | 'saved' | 'forgotten' };
   code?: string;
   detail?: string;
   model?: string;
@@ -2342,6 +2362,13 @@ export const api = {
   saveAssistantCommand: (name: string, text: string) =>
     request<{ commands: AssistantCommand[]; max: number }>('PUT', `/api/assistant/commands/${enc(name)}`, { text }),
   deleteAssistantCommand: (name: string) => request<void>('DELETE', `/api/assistant/commands/${enc(name)}`),
+  /** Patch 5: the signed-in user's assistant memory. */
+  assistantMemory: () => request<AssistantMemoryState>('GET', '/api/assistant/memory'),
+  addAssistantMemory: (text: string) => request<{ memory: AssistantMemory; created: boolean }>('POST', '/api/assistant/memory', { text }),
+  updateAssistantMemory: (id: number, text: string) => request<{ memory: AssistantMemory }>('PUT', `/api/assistant/memory/${id}`, { text }),
+  deleteAssistantMemory: (id: number) => request<void>('DELETE', `/api/assistant/memory/${id}`),
+  clearAssistantMemory: () => request<{ deleted: number }>('DELETE', '/api/assistant/memory'),
+  setAssistantMemoryMode: (mode: AssistantMemoryMode) => request<AssistantMemoryState>('PUT', '/api/assistant/memory/mode', { mode }),
   problemsSummary: () => request<unknown>('GET', '/api/problems'),
   tailscaleStatus: () =>
     request<{ available: boolean; reason?: string; dnsName?: string; entries: { port: number; url: string; target: string; moorage: boolean }[] }>(

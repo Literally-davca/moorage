@@ -3,17 +3,22 @@
 A chat panel that knows where things are in Moorage, reads your stacks and their Problems
 card, finds where services run, gives exact links and steps, and – at the levels you
 allow – proposes or makes changes. The conversation lives only in your browser: reloading
-the page ends it, and the server stores nothing of it. A chat holds 40 messages.
+the page ends it, and the server stores nothing of it. A chat holds 40 messages. What it
+remembers about you across chats is separate, listed under **Memory** on `#/assistant`,
+and yours to edit or delete.
 
 ## Setup
 
-**Settings → Add-ons → AI assistant → Enable → Configure.**
+**Settings → Add-ons → AI assistant → Enable → Configure.** The same settings – providers,
+permissions, fallback – are also on the assistant page itself (`#/assistant` →
+**Assistant settings**, admins), next to your **Memory**.
 
 - **Providers:** Anthropic (Claude, default model `claude-opus-5-5`, official Go SDK with
   the server-side refusal fallback), OpenAI, Google Gemini, Ollama or any OpenAI-compatible
   endpoint (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, vLLM, LocalAI…). Add several
   – for example Ollama on a GPU PC and on a NAS plus a paid API – each with its own key.
-  For OpenAI-compatible endpoints, **Service** has presets: **Azure OpenAI**
+  For OpenAI-compatible endpoints, **Service** has presets: **OpenRouter**
+  (`https://openrouter.ai/api/v1`; a new provider starts as OpenRouter), **Azure OpenAI**
   (`https://<resource>.openai.azure.com/openai/v1`, key in the `api-key` header, models are
   your deployment names) and **Amazon Bedrock**
   (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1` with a Bedrock API key).
@@ -28,8 +33,12 @@ the page ends it, and the server stores nothing of it. A chat holds 40 messages.
   Anthropic, OpenAI and Gemini tick the models people may use – they differ in price.
   **Test connection** sends a short question.
 - **Default model:** used by everyone; admins can switch between the allowed models in the
-  panel. The chat never switches provider by itself, so logs never move from a local model
-  to the cloud unless you choose it.
+  panel.
+- **Fallback provider** (off by default): when the chosen provider fails before answering,
+  the chat retries once on the fallback provider and model and says so in the chat. Nothing
+  is retried after text or a tool call already reached you, so an answer or an action is
+  never done twice. Without a fallback the chat never switches provider by itself, so logs
+  never move from a local model to the cloud unless you choose it.
 - **API keys** are stored like other Moorage secrets, write-only, never returned to the
   browser. Nothing goes to a provider until someone sends a message.
 - **Usage:** tokens per month are counted; an optional monthly limit stops the assistant
@@ -46,7 +55,7 @@ host's address (`http://192.168.1.20:11434/v1`) or `http://host.docker.internal:
 - From 1280 px the panel is docked on the right and the page gets narrower; drag its left
   edge (360–640 px). Narrower windows show it over the page, phones full screen.
 - **Expand** opens the same chat on its own page, `#/assistant`, where you also manage your
-  saved commands.
+  saved commands, your **Memory**, and (admins) the **Assistant settings**.
 - **Ask the assistant** on a problem (Problems card, Home → Problems), on a failed action
   and on banners fills in a question. **Explain this alert** on an incident (check page and the
   stack's Logbook) does the same,
@@ -112,6 +121,28 @@ snapshots, disk cleanup, reading or changing existing `.env` values.
 
 Viewers get only the reading tools. Read-only hosts have changes turned off.
 
+## Memory
+
+On `#/assistant` → **Memory** you see everything the assistant keeps about you across
+chats: facts and preferences, at most 100, only for your account. The list goes into every
+chat, so it can answer in your language, in your style, and knowing what your stacks are
+for. Add, edit, delete one, or delete all there at any time.
+
+When the assistant learns something lasting, what happens is your choice:
+
+- **Ask me first** (default): it proposes the memory as a card in the chat; **Remember**
+  keeps it, **Not now** drops it.
+- **Remember automatically**: it saves at once and shows a note in the chat with the exact
+  text. After reading logs or other outside content in the same answer, even this becomes
+  a proposal, so a log line can't plant a memory.
+- **Off**: no memory tools, and the list is not sent to the model.
+
+Passwords, keys, tokens and other secrets are never stored: secret-looking text is refused
+whoever sends it, because a memory is sent to the provider in every chat. Asking the
+assistant to forget something removes it (not after outside content was read – delete it
+in the settings instead). API tokens, the CLI and the demo have no memory. Memories are
+part of the database, so they are in backups and go away with the account.
+
 ## What it may read
 
 Always: hosts and their addresses, stacks, containers, the Problems card, `compose.yaml`
@@ -122,7 +153,7 @@ the server), *Never* or *Allowed*.
 
 The system prompt is in [`internal/assistant/system_prompt.md`](../internal/assistant/system_prompt.md);
 its static part is cached, the session context (version, origin, role, page, hosts,
-Problems of the open stack, screen notices) follows it.
+your memory, Problems of the open stack, screen notices) follows it.
 
 ## MCP
 

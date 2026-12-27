@@ -4,6 +4,7 @@
   import Icon from '../lib/Icon.svelte';
   import Select from '../lib/Select.svelte';
   import ModelList from '../lib/ModelList.svelte';
+  import { t } from '../lib/i18n/index.svelte';
 
   // Assistant settings (M18G, M19E): several providers with their own keys, models found
   // automatically (Ollama and OpenAI-compatible endpoints) or ticked (paid APIs), the
@@ -51,19 +52,24 @@
   const ticksOnly = (p: AssistantProvider) => paid(p.type) || (p.type === 'openai-compatible' && !!p.onlyTicked);
   // Presets over OpenAI-compatible: only the endpoint pattern and the key header differ.
   const presetItems = [
+    { value: 'openrouter', label: 'OpenRouter' },
     { value: 'custom', label: 'Custom endpoint' },
     { value: 'azure', label: 'Azure OpenAI' },
     { value: 'bedrock', label: 'Amazon Bedrock' },
   ];
   const isBedrock = (u?: string) => /bedrock-runtime\./.test(u ?? '');
-  const presetOf = (p: AssistantProvider) => (p.authHeader === 'api-key' ? 'azure' : isBedrock(p.baseUrl) ? 'bedrock' : 'custom');
+  const isOpenRouter = (u?: string) => /^https:\/\/openrouter\.ai\//.test(u ?? '');
+  const presetOf = (p: AssistantProvider) =>
+    p.authHeader === 'api-key' ? 'azure' : isBedrock(p.baseUrl) ? 'bedrock' : isOpenRouter(p.baseUrl) ? 'openrouter' : 'custom';
   function applyPreset(p: AssistantProvider, v: string) {
-    const generic = !p.name || /^(OpenAI-compatible|Azure OpenAI|Amazon Bedrock)/.test(p.name);
+    const generic = !p.name || /^(OpenAI-compatible|Azure OpenAI|Amazon Bedrock|OpenRouter)/.test(p.name);
     p.authHeader = v === 'azure' ? 'api-key' : '';
+    if (v === 'openrouter') p.baseUrl = 'https://openrouter.ai/api/v1';
     if (v === 'bedrock' && !isBedrock(p.baseUrl)) p.baseUrl = 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1';
     if (v === 'azure' && !/\.openai\.azure\.com/.test(p.baseUrl ?? '')) p.baseUrl = '';
     if (v !== 'bedrock' && isBedrock(p.baseUrl)) p.baseUrl = '';
-    if (generic && v !== 'custom') p.name = v === 'azure' ? 'Azure OpenAI' : 'Amazon Bedrock';
+    if (v !== 'openrouter' && isOpenRouter(p.baseUrl)) p.baseUrl = '';
+    if (generic && v !== 'custom') p.name = v === 'azure' ? 'Azure OpenAI' : v === 'bedrock' ? 'Amazon Bedrock' : 'OpenRouter';
   }
   function endpointHint(p: AssistantProvider): string {
     if (p.type === 'ollama') return 'http://192.168.1.20:11434/v1';
@@ -77,28 +83,39 @@
     { value: 'all', label: 'Offer all models' },
     { value: 'ticked', label: 'Only ticked' },
   ];
-  const catLabel: Record<string, string> = {
-    stack: 'Start / restart / stop / pull stacks',
-    compose: 'Compose edits & deploy',
-    generate: 'Create new stacks from a generated compose.yaml',
-  };
-  const levels = [
-    { value: 'off', label: 'Off' },
-    { value: 'advise', label: 'Advise (explain + link)' },
-    { value: 'propose', label: 'Propose (Apply in chat)' },
-    { value: 'auto', label: 'Auto (does it)' },
-  ];
+  const catLabel = $derived<Record<string, string>>({
+    stack: t('assistant.catStack'),
+    compose: t('assistant.catCompose'),
+    generate: t('assistant.catGenerate'),
+  });
+  const levels = $derived([
+    { value: 'off', label: t('assistant.levelOff') },
+    { value: 'advise', label: t('assistant.levelAdvise') },
+    { value: 'propose', label: t('assistant.levelPropose') },
+    { value: 'auto', label: t('assistant.levelAuto') },
+  ]);
+  const neverList = $derived([
+    t('assistant.neverDelete'),
+    t('assistant.neverDown'),
+    t('assistant.neverTerminal'),
+    t('assistant.neverUsers'),
+    t('assistant.neverSignIn'),
+    t('assistant.neverRestore'),
+    t('assistant.neverSelfUpdate'),
+    t('assistant.neverEnv'),
+    t('assistant.neverCleanup'),
+  ]);
   const efforts = [
     { value: 'off', label: 'Off (fastest)' },
     { value: 'low', label: 'Low' },
     { value: 'medium', label: 'Medium' },
     { value: 'high', label: 'High (slowest, most tokens)' },
   ];
-  const dataLevels = [
-    { value: 'never', label: 'Never' },
-    { value: 'ask', label: 'Ask in chat' },
-    { value: 'allowed', label: 'Allowed' },
-  ];
+  const dataLevels = $derived([
+    { value: 'never', label: t('assistant.dataNever') },
+    { value: 'ask', label: t('assistant.dataAsk') },
+    { value: 'allowed', label: t('assistant.dataAllowed') },
+  ]);
 
   // type and endpoint as saved: Load models and Test send the form values only when they
   // differ, so the server cache (5 min) serves the common case (M20H)
@@ -115,6 +132,8 @@
   async function load() {
     try {
       s = await api.assistantSettings();
+      s.fallback ??= { provider: s.default.provider, model: '' };
+      s.fallbackEnabled ??= false;
       remember();
       for (const p of s.providers) void detect(p, false);
     } catch (e) {
@@ -160,7 +179,7 @@
     if (!s) return;
     let n = s.providers.length + 1;
     while (s.providers.some((p) => p.id === 'p' + n)) n++;
-    s.providers.push({ id: 'p' + n, name: 'Ollama ' + n, type: 'ollama', baseUrl: '', models: [] });
+    s.providers.push({ id: 'p' + n, name: 'OpenRouter', type: 'openai-compatible', baseUrl: 'https://openrouter.ai/api/v1', models: [] });
   }
   function removeProvider(id: string) {
     if (!s || s.default.provider === id) return;
@@ -189,6 +208,12 @@
   const defModels = $derived.by(() => {
     if (!defProvider) return [];
     const list = ticksOnly(defProvider) ? (defProvider.models ?? []) : (found[defProvider.id]?.models ?? []).map((m) => m.id);
+    return list.map((m) => ({ value: m, label: m }));
+  });
+  const fbProvider = $derived(s?.providers.find((p) => p.id === s?.fallback?.provider));
+  const fbModels = $derived.by(() => {
+    if (!fbProvider) return [];
+    const list = ticksOnly(fbProvider) ? (fbProvider.models ?? []) : (found[fbProvider.id]?.models ?? []).map((m) => m.id);
     return list.map((m) => ({ value: m, label: m }));
   });
   const newPaid = (p: AssistantProvider) => (paid(p.type) ? (found[p.id]?.models ?? []).filter((m) => !(p.models ?? []).includes(m.id)).length : 0);
@@ -281,7 +306,7 @@
       </div>
     {/each}
     <div class="acts">
-      <button type="button" class="btn btn-sm" onclick={addProvider} disabled={s.providers.length >= 10}><Icon name="plus" /> Add provider</button>
+      <button type="button" class="btn btn-sm" onclick={addProvider} disabled={s.providers.length >= 10}><Icon name="plus" /> {t('assistant.addProvider')}</button>
       <span class="meta">Keys are stored like other Moorage secrets and never sent back to the browser. New models and keys apply after Save.</span>
     </div>
 
@@ -294,7 +319,21 @@
         <Select label="Default model" value={s.default.model} items={defModels} allowCustom customPlaceholder="Model name" onchange={(v) => (s!.default.model = v)} />
       </div>
     </div>
-    <p class="meta">Admins can switch between the allowed models in the assistant panel; others use the default. The chat never switches provider by itself.</p>
+    <p class="meta">Admins can switch between the allowed models in the assistant panel; others use the default.</p>
+
+    <h4>{t('assistant.fallback')}</h4>
+    <label class="check"><input type="checkbox" bind:checked={s.fallbackEnabled} /> {t('assistant.fallbackEnable')}</label>
+    {#if s.fallbackEnabled && s.fallback}
+      <div class="grid">
+        <div class="sel-wrap">
+          <Select label={t('assistant.fallbackProvider')} value={s.fallback.provider} items={s.providers.map((p) => ({ value: p.id, label: p.name }))} onchange={(v) => (s!.fallback!.provider = v)} />
+        </div>
+        <div class="sel-wrap">
+          <Select label={t('assistant.fallbackModel')} value={s.fallback.model} items={fbModels} allowCustom customPlaceholder="Model name" onchange={(v) => (s!.fallback!.model = v)} />
+        </div>
+      </div>
+    {/if}
+    <p class="meta">{t('assistant.fallbackHint')}</p>
 
     <div class="row">
       <span>Thinking effort (default; each chat can override it next to the model)</span>
@@ -302,7 +341,14 @@
     </div>
     <label class="check"><input type="checkbox" checked={s.showThinking !== false} onchange={(e) => (s!.showThinking = (e.target as HTMLInputElement).checked)} /> Show model thinking live in the chat (never stored)</label>
 
-    <h4>What the assistant may do</h4>
+    <h4>{t('assistant.permissions')}</h4>
+    <h5>{t('assistant.permReading')}</h5>
+    <p class="meta">{t('assistant.permAlwaysRead')}</p>
+    <div class="row">
+      <span>{t('assistant.permLogs')}</span>
+      <div class="sel-wrap"><Select label={t('assistant.permLogs')} value={s.data.logs} items={dataLevels} onchange={(v) => (s!.data.logs = v as 'ask')} /></div>
+    </div>
+    <h5>{t('assistant.permActions')}</h5>
     {#each s.categories ?? Object.keys(catLabel) as c (c)}
       <div class="row">
         <span>{catLabel[c] ?? c}</span>
@@ -315,14 +361,14 @@
         {/if}
       {/if}
     {/each}
-    <p class="meta">Never possible: deleting stacks, volumes or snapshots, down, terminals, users, roles, tokens, sign-in, updating Moorage, restores, disk cleanup, reading or changing .env values. A change of Moorage's own compose file is only proposed (never Auto) and never changes its image.</p>
-
-    <h4>What the assistant may read</h4>
-    <div class="row">
-      <span>Container logs (masked, at most 200 lines; also log lines in Problems)</span>
-      <div class="sel-wrap"><Select label="Container logs" value={s.data.logs} items={dataLevels} onchange={(v) => (s!.data.logs = v as 'ask')} /></div>
-    </div>
-    <p class="meta">Stack state, Problems, compose.yaml (with .env values hidden), host addresses, service links, the port map and the notices on the user's screen are always available to it.</p>
+    <h5>{t('assistant.permNever')}</h5>
+    <p class="meta">{t('assistant.permNeverHint')}</p>
+    <ul class="never">
+      {#each neverList as item (item)}
+        <li><Icon name="lock" /> <span>{item}</span></li>
+      {/each}
+    </ul>
+    <p class="meta">A change of Moorage's own compose file is only proposed (never Auto) and never changes its image.</p>
 
     <h4>Usage</h4>
     <div class="row">
@@ -347,6 +393,25 @@
   }
   .apanel h4 {
     margin: 8px 0 0;
+  }
+  .apanel h5 {
+    margin: 6px 0 0;
+    font-size: 13px;
+    color: var(--mist, inherit);
+  }
+  .never {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 4px 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .never li {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    color: var(--haze, inherit);
   }
   .prov {
     display: grid;

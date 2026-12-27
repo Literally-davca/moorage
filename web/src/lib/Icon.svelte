@@ -75,9 +75,10 @@
   import minimize from '@tabler/icons/outline/arrows-diagonal-minimize-2.svg?raw';
   import message from '@tabler/icons/outline/message-circle-question.svg?raw';
   import help from '@tabler/icons/outline/help.svg?raw';
+  import brain from '@tabler/icons/outline/brain.svg?raw';
 
   const icons = {
-    qr, maximize, minimize, message, help, home,
+    qr, maximize, minimize, message, help, home, brain,
     anchor, search, plus, play, stop, refresh, download, trash, lock, dots, x, check, alert, logout, sun, moon,
     arrowDown, arrowUp, pause, eraser, terminal, server, power, cloudDown, wand, menu, chevronLeft, chevronRight, gripVertical, wrap, history, rollback, selector, copy, plug, pulse, bell, world, clipboardList, tool, hierarchy,
     template, eye, eyeOff, external, users, userCircle, key, chevronDown, settings,
