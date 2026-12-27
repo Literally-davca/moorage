@@ -50,7 +50,7 @@
     grid-template-columns: 112px minmax(110px, 1fr) minmax(140px, 1.3fr) minmax(120px, 1.2fr) minmax(80px, 1fr) 64px;
     gap: 12px;
     align-items: center;
-    padding: 8px 16px;
+    padding: 7px 14px;
   }
   .nowhere .hrow,
   .nowhere .arow {

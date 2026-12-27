@@ -178,14 +178,14 @@
     padding: 12px 0;
   }
   .gate {
-    padding: 18px 20px;
+    padding: 14px;
     display: grid;
-    gap: 14px;
+    gap: 12px;
     border-left: 3px solid var(--buoy);
   }
   .gate-head {
     display: flex;
-    gap: 14px;
+    gap: 12px;
     align-items: flex-start;
   }
   .gate-badge {
@@ -206,6 +206,7 @@
   .gate-copy h3 {
     margin: 0;
     font-size: 15px;
+    font-weight: 600;
     color: var(--foam);
   }
   .gate-why {

@@ -460,7 +460,7 @@
   .quiet {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 16px;
+    gap: 8px 12px;
     align-items: center;
     font-size: 13px;
   }
@@ -517,8 +517,8 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 12px 20px;
+    gap: 12px;
+    padding: 8px 14px;
   }
   .row + .row {
     border-top: 1px solid var(--rope);
@@ -590,7 +590,7 @@
   }
   .form {
     display: grid;
-    gap: 16px;
+    gap: 12px;
   }
   .two {
     display: grid;
@@ -611,7 +611,7 @@
     display: flex;
     gap: 10px;
     align-items: center;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
     font-size: 13px;
   }

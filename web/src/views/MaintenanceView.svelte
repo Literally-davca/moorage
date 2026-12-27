@@ -88,7 +88,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .title {
@@ -110,8 +110,8 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 14px 20px;
+    gap: 12px;
+    padding: 8px 14px;
     color: inherit;
     text-decoration: none;
   }
@@ -144,6 +144,7 @@
   }
   .sub {
     font-size: 12px;
+    color: var(--haze);
     overflow-wrap: anywhere;
   }
   .badge {

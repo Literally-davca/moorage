@@ -307,7 +307,9 @@
   }
 </script>
 
-<!-- Patch 2 (Home clarity): hosts, then one compact header with the summary
+<!-- Patch 6 (Home density): one-line summary strip and a tighter tile grid
+     (more columns on wide screens); problems still come first below the head.
+     Patch 2 (Home clarity): hosts, then one compact header with the summary
      strip, everything that needs a decision, the stacks, and only then the
      reference cards (services, standalone). Nothing is stated twice: the
      header meta no longer repeats the stack count, updates live in the
@@ -720,10 +722,15 @@
   .home {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
   }
   .head {
-    padding: 14px 20px 12px;
+    padding: 12px 14px 10px;
+  }
+  .head .btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12.5px;
   }
   .head-row {
     display: flex;
@@ -742,20 +749,37 @@
   .trial-row > * {
     min-width: 0;
   }
+  /* Patch 6: the summary is one compact strip (label + value on one line,
+     hairline dividers), scrolling sideways instead of wrapping tall. */
   .summary {
     display: flex;
-    align-items: stretch;
-    gap: 8px 28px;
-    flex-wrap: wrap;
-    margin-top: 12px;
-    padding-top: 10px;
+    align-items: center;
+    gap: 6px 18px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-top: 10px;
+    padding-top: 9px;
     border-top: 1px solid var(--rope);
   }
+  .summary::-webkit-scrollbar {
+    display: none;
+  }
+  /* the resource history chart needs the full width when opened */
+  .summary:has(.hist[open]) {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .summary > .stat + .stat {
+    box-shadow: -1px 0 0 var(--rope);
+  }
   .stat {
-    display: grid;
-    gap: 1px;
-    padding: 2px 6px;
-    margin: -2px -6px;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 7px;
+    flex: none;
+    padding: 3px 8px;
+    margin: -3px -8px;
     border: 0;
     border-radius: var(--r-md);
     background: transparent;
@@ -782,8 +806,8 @@
   .stat-value {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    font-size: 16px;
+    gap: 6px;
+    font-size: 15px;
     font-weight: 600;
     letter-spacing: -0.01em;
     color: var(--foam);
@@ -796,7 +820,7 @@
   }
   .stat-value.ok {
     color: var(--afloat-text);
-    font-size: 14px;
+    font-size: 13px;
   }
   .hist {
     margin-left: auto;
@@ -818,13 +842,13 @@
     justify-content: space-between;
     align-items: baseline;
     gap: 12px;
-    margin-bottom: 6px;
+    margin-bottom: 4px;
   }
   .empty {
     display: grid;
     justify-items: start;
     gap: 12px;
-    padding: 40px;
+    padding: 28px;
     max-width: 640px;
   }
   .mark {
@@ -840,7 +864,7 @@
   }
   .empty h1,
   .title {
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 600;
     letter-spacing: -0.015em;
   }
@@ -853,15 +877,15 @@
   }
   .hostrow {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .hostchip {
     display: inline-flex;
     align-items: center;
     gap: 7px;
-    padding: 6px 11px;
+    padding: 5px 10px;
     border: 0;
     border-radius: var(--r-card);
     background: var(--pier);
@@ -929,12 +953,12 @@
   }
   .stacks {
     display: grid;
-    gap: 8px;
+    gap: 6px;
   }
   .stacks-bar {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .stacks-title {
@@ -944,7 +968,7 @@
   }
   .chips {
     display: flex;
-    gap: 6px;
+    gap: 4px;
     flex-wrap: wrap;
     margin-right: auto;
   }
@@ -952,8 +976,8 @@
     display: inline-flex;
     gap: 6px;
     align-items: center;
-    height: 28px;
-    padding: 0 12px;
+    height: 26px;
+    padding: 0 10px;
     border: 0;
     border-radius: 999px;
     background: transparent;
@@ -984,8 +1008,8 @@
     background: var(--well);
   }
   .seg button {
-    height: 26px;
-    padding: 0 10px;
+    height: 24px;
+    padding: 0 9px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -1005,16 +1029,23 @@
     margin: 0;
     padding: 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(198px, 100%), 1fr));
-    gap: 8px;
+    grid-template-columns: repeat(auto-fill, minmax(min(172px, 100%), 1fr));
+    gap: 6px;
   }
   .tile {
     position: relative;
     display: grid;
-    gap: 5px;
+    gap: 3px;
     align-content: start;
-    padding: 10px 12px;
-    transition: box-shadow 150ms var(--ease-out);
+    padding: 9px 12px;
+    transition:
+      box-shadow 150ms var(--ease-out),
+      transform 150ms var(--ease-out);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .tile:hover {
+      transform: translateY(-1px);
+    }
   }
   .tile.bad {
     box-shadow: inset 0 0 0 1px var(--signal);
@@ -1066,8 +1097,13 @@
   .tile-foot {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 20px;
+    gap: 7px;
+    min-height: 17px;
+    white-space: nowrap;
+  }
+  .tile-foot .meta,
+  .tile-foot .upd {
+    flex: none;
   }
   .trial-row {
     display: flex;
@@ -1095,8 +1131,8 @@
   }
   .spark {
     flex: 1;
-    min-width: 40px;
-    height: 20px;
+    min-width: 24px;
+    height: 16px;
     display: block;
   }
   .spark polyline {
@@ -1121,7 +1157,7 @@
     white-space: nowrap;
   }
   .rows.list {
-    padding: 4px 20px;
+    padding: 2px 14px;
   }
   .grow-url {
     max-width: 30%;
@@ -1138,11 +1174,11 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    /* the hover fill reaches 12px into the card padding on both sides, never past it */
-    width: calc(100% + 24px);
-    min-height: 36px;
-    padding: 4px 12px;
-    margin: 0 -12px;
+    /* the hover fill reaches 10px into the card padding on both sides, never past it */
+    width: calc(100% + 20px);
+    min-height: 32px;
+    padding: 2px 10px;
+    margin: 0 -10px;
     border: 0;
     background: transparent;
     border-radius: var(--r-md);
@@ -1176,9 +1212,9 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
-    padding: 6px 0;
+    padding: 5px 0;
     border-top: 1px solid var(--rope);
   }
   .svc-row:first-child {
@@ -1233,7 +1269,7 @@
   }
   .rollback-banner {
     display: grid;
-    gap: 10px;
+    gap: 8px;
     box-shadow: inset 3px 0 0 var(--signal);
   }
   .rb-row {

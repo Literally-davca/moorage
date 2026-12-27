@@ -1098,7 +1098,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .head-actions {
@@ -1120,7 +1120,7 @@
     color: var(--mist);
     font: 500 12px var(--font);
     padding: 5px 10px;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     cursor: pointer;
   }
   .seg button.active {
@@ -1238,7 +1238,7 @@
   .empty {
     display: grid;
     gap: 8px;
-    padding: 16px 4px;
+    padding: 12px 4px;
   }
   .empty .meta {
     max-width: 64ch;
@@ -1262,7 +1262,7 @@
   .chip {
     height: 28px;
     padding: 0 10px;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     border: 0;
     background: var(--well);
     box-shadow: inset 0 0 0 1px var(--rope-strong);
@@ -1281,7 +1281,7 @@
   }
   .legend {
     display: flex;
-    gap: 14px;
+    gap: 12px;
     flex-wrap: wrap;
     align-items: center;
     font-size: 12px;
@@ -1466,7 +1466,7 @@
     bottom: 12px;
     z-index: 4;
     width: min(340px, calc(100% - 24px));
-    padding: 14px 16px;
+    padding: 12px 14px;
     border-radius: var(--r-card);
     background: var(--pier-raised);
     box-shadow: 0 0 0 1px var(--rope-stronger);
@@ -1511,7 +1511,7 @@
   }
   .fp-chip {
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     padding: 3px 8px;
     font: 500 12px var(--font);
     background: var(--well);
@@ -1547,7 +1547,7 @@
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
-    padding: 12px 20px;
+    padding: 8px 14px;
   }
   .row + .row {
     border-top: 1px solid var(--rope);
@@ -1585,6 +1585,7 @@
   }
   .sub {
     font-size: 12px;
+    color: var(--haze);
     overflow-wrap: anywhere;
   }
   @media (prefers-reduced-motion: reduce) {

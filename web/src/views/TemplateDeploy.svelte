@@ -399,7 +399,7 @@
   .steps {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 16px;
+    gap: 6px 12px;
     list-style: none;
     margin: 0;
     padding: 0 4px;
@@ -413,7 +413,7 @@
   .grid1 {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
+    gap: 12px;
   }
   .field-wrap {
     max-width: 480px;
@@ -452,7 +452,7 @@
   .warns {
     list-style: none;
     margin: 0;
-    padding: 10px 14px;
+    padding: 8px 12px;
     display: grid;
     gap: 6px;
     border-radius: var(--r-md);
@@ -468,7 +468,7 @@
   .invalid {
     display: flex;
     gap: 10px;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
     background: var(--adrift-wash);
     color: var(--adrift-text);
@@ -490,7 +490,7 @@
   }
   .notes {
     margin: 0;
-    padding: 12px 14px;
+    padding: 10px 12px;
     border-radius: var(--r-md);
     background: var(--well);
     font: 400 13px/1.6 var(--font);

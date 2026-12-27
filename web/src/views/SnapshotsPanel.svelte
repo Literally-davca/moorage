@@ -401,7 +401,7 @@
   }
   .settings {
     display: flex;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
     align-items: end;
   }

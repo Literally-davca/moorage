@@ -165,7 +165,7 @@
     gap: 8px;
     border: 1px solid var(--rope-stronger);
     border-radius: var(--r-md);
-    padding: 10px 12px;
+    padding: 7px 12px;
     min-width: 0;
   }
   .member legend {

@@ -76,7 +76,7 @@
         <button type="button" class="btn btn-sm" disabled={running} onclick={() => run('stop')}><Icon name="stop" /> Stop</button>
         <button type="button" class="btn btn-sm" disabled={running} onclick={() => run('update')}><Icon name="cloudDown" /> Update</button>
       </div>
-      <div class="acts">
+      <div class="acts policy">
         <span class="meta">Image updates:</span>
         <button type="button" class="btn btn-sm btn-ghost" disabled={running} onclick={() => run('off')}>Off</button>
         <button type="button" class="btn btn-sm btn-ghost" disabled={running} onclick={() => run('notify')}>Notify</button>
@@ -101,32 +101,61 @@
 {/if}
 
 <style>
+  /* Patch 6: fits the 200px sidebar - actions in a 2x2 grid, the image
+     policy as one segmented row instead of three loose buttons. */
   .bar {
     display: grid;
-    gap: 6px;
-    padding: 8px 0 0;
-    margin-top: 8px;
+    gap: 5px;
+    padding: 7px 0 0;
+    margin-top: 7px;
     border-top: 1px solid var(--rope);
   }
   .top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 13px;
+    font-size: 12.5px;
   }
   .acts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+  }
+  .acts .btn {
+    justify-content: flex-start;
+    padding: 0 8px;
+  }
+  .acts.policy {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
     align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: var(--r-md);
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px var(--rope);
+  }
+  .acts.policy .meta {
+    flex-basis: 100%;
+    padding: 2px 6px 0;
+    white-space: nowrap;
+  }
+  .acts.policy .btn {
+    flex: 1;
+    justify-content: center;
+    height: 24px;
+    padding: 0 4px;
+  }
+  .acts.policy .btn:hover {
+    background: var(--pier-raised);
   }
   .res {
     list-style: none;
     margin: 0;
     padding: 0;
     display: grid;
-    gap: 4px;
-    max-height: 160px;
+    gap: 3px;
+    max-height: 140px;
     overflow-y: auto;
     font-size: 12px;
   }

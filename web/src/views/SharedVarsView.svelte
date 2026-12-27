@@ -206,7 +206,7 @@
     height: 24px;
     padding: 0 8px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--r-sm);
     background: var(--well);
     box-shadow: inset 0 0 0 1px var(--rope-strong);
     color: var(--foam);

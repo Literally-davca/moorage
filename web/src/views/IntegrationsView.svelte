@@ -430,20 +430,20 @@
 <style>
   .page {
     display: grid;
-    gap: 14px;
+    gap: 12px;
     max-width: 960px;
   }
   .stack-col,
   .builder {
     display: grid;
-    gap: 14px;
+    gap: 12px;
   }
   .title {
     font-size: 20px;
     font-weight: 600;
   }
   .section-title {
-    font-size: 16px;
+    font-size: 13px;
     font-weight: 600;
   }
   .head-row {
@@ -485,7 +485,7 @@
   .controls {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 16px;
+    gap: 12px;
     align-items: start;
   }
   .ctrl,
@@ -525,7 +525,7 @@
   .compact-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 16px;
+    gap: 12px;
   }
   .kpi {
     display: grid;

@@ -14,65 +14,74 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  /* OKLCH tokens (patch 1): every neutral shares --hue (220, blue-teal
-     "deep water"); surfaces differ only in lightness, borders are alpha
-     tints of the text colour, and dark depth is layered surfaces
-     (well < deep-water < pier < pier-raised), never pure black. Semantic
-     colours keep their own hues. Values are the previous hex palette
-     converted to OKLCH, neutrals re-hued to 220. */
+  /* Patch 6 palette (Open Workspace direction): neutrals keep --hue 220 but
+     are far less saturated and the app background drops well below the
+     content, so the layers read at a glance:
+     deep-water (app bg) < panel (sidebar / top bar / section nav)
+     < card (= --pier, kept as the alias other views already use)
+     < pier-raised (menus, dialogs). --well is sunken into a card.
+     Text steps are spread wider (foam / mist / haze / murk) and the alpha
+     borders are stronger, so hierarchy survives the darker background.
+     Buoy orange stays the only accent; semantic hues are unchanged, only
+     lifted a touch for the darker ground. */
   --hue: 220;
-  --deep-water: oklch(0.21 0.019 var(--hue));
-  --pier: oklch(0.25 0.022 var(--hue));
-  --pier-raised: oklch(0.285 0.026 var(--hue));
-  --well: oklch(0.184 0.016 var(--hue));
-  --foam: oklch(0.945 0.006 var(--hue));
-  --mist: oklch(0.811 0.015 var(--hue));
-  --haze: oklch(0.637 0.022 var(--hue));
-  --murk: oklch(0.532 0.022 var(--hue));
-  --rope: oklch(0.945 0.006 var(--hue) / 0.06);
-  --rope-strong: oklch(0.945 0.006 var(--hue) / 0.1);
-  --rope-stronger: oklch(0.945 0.006 var(--hue) / 0.14);
+  --deep-water: oklch(0.155 0.006 var(--hue));
+  --panel: oklch(0.198 0.007 var(--hue));
+  --card: oklch(0.238 0.008 var(--hue));
+  --pier: var(--card);
+  --pier-raised: oklch(0.29 0.009 var(--hue));
+  --well: oklch(0.172 0.006 var(--hue));
+  --foam: oklch(0.972 0.004 var(--hue));
+  --mist: oklch(0.802 0.008 var(--hue));
+  --haze: oklch(0.585 0.01 var(--hue));
+  --murk: oklch(0.455 0.01 var(--hue));
+  --rope: oklch(0.972 0.004 var(--hue) / 0.09);
+  --rope-strong: oklch(0.972 0.004 var(--hue) / 0.15);
+  --rope-stronger: oklch(0.972 0.004 var(--hue) / 0.23);
   --buoy: oklch(0.727 0.176 41);
   --buoy-hover: oklch(0.755 0.154 42);
   --buoy-ink: oklch(0.215 0.045 47);
-  --buoy-wash: oklch(0.727 0.176 41 / 0.12);
-  --buoy-text: oklch(0.782 0.135 44);
-  --afloat: oklch(0.735 0.136 159);
-  --afloat-wash: oklch(0.735 0.136 159 / 0.14);
-  --afloat-text: oklch(0.814 0.108 161);
-  --adrift: oklch(0.663 0.193 22);
-  --adrift-wash: oklch(0.663 0.193 22 / 0.15);
-  --adrift-text: oklch(0.762 0.142 19);
-  --signal: oklch(0.843 0.141 86);
-  --signal-wash: oklch(0.843 0.141 86 / 0.14);
-  --signal-text: oklch(0.877 0.115 87);
-  --info: oklch(0.705 0.159 252);
-  --info-text: oklch(0.804 0.102 250);
-  --info-wash: oklch(0.705 0.159 252 / 0.16);
-  --becalmed: oklch(0.637 0.022 var(--hue));
-  --becalmed-wash: oklch(0.637 0.022 var(--hue) / 0.16);
-  --scrim: oklch(0.14 0.02 var(--hue) / 0.62);
-  --lift: 0 0 0 1px var(--rope);
+  --buoy-wash: oklch(0.727 0.176 41 / 0.15);
+  --buoy-text: oklch(0.8 0.13 44);
+  --afloat: oklch(0.76 0.136 159);
+  --afloat-wash: oklch(0.76 0.136 159 / 0.15);
+  --afloat-text: oklch(0.835 0.108 161);
+  --adrift: oklch(0.685 0.193 22);
+  --adrift-wash: oklch(0.685 0.193 22 / 0.16);
+  --adrift-text: oklch(0.785 0.142 19);
+  --signal: oklch(0.855 0.141 86);
+  --signal-wash: oklch(0.855 0.141 86 / 0.15);
+  --signal-text: oklch(0.885 0.115 87);
+  --info: oklch(0.73 0.159 252);
+  --info-text: oklch(0.825 0.102 250);
+  --info-wash: oklch(0.73 0.159 252 / 0.17);
+  --becalmed: oklch(0.585 0.01 var(--hue));
+  --becalmed-wash: oklch(0.585 0.01 var(--hue) / 0.16);
+  --scrim: oklch(0.08 0.008 var(--hue) / 0.66);
+  --lift: 0 0 0 1px var(--rope), 0 1px 3px oklch(0.06 0.006 var(--hue) / 0.4);
   /* raised layer: alpha ring + top light edge + soft tinted shadow */
   --lift-raised:
-    0 0 0 1px var(--rope-strong), inset 0 1px 0 oklch(0.945 0.006 var(--hue) / 0.05),
-    0 12px 32px oklch(0.12 0.02 var(--hue) / 0.45);
+    0 0 0 1px var(--rope-strong), inset 0 1px 0 oklch(0.972 0.004 var(--hue) / 0.06),
+    0 14px 36px oklch(0.05 0.006 var(--hue) / 0.55);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  /* Same --hue neutrals as dark; only lightness flips (see dark block). */
-  --deep-water: oklch(0.965 0.007 var(--hue));
-  --pier: oklch(1 0 0);
+  /* Light mirror of the dark layering: grey app background, near-white
+     panel, white cards on top; same wider text steps and stronger borders. */
+  --deep-water: oklch(0.918 0.005 var(--hue));
+  --panel: oklch(0.962 0.004 var(--hue));
+  --card: oklch(1 0 0);
+  --pier: var(--card);
   --pier-raised: oklch(1 0 0);
-  --well: oklch(0.941 0.01 var(--hue));
-  --foam: oklch(0.246 0.024 var(--hue));
-  --mist: oklch(0.424 0.027 var(--hue));
-  --haze: oklch(0.573 0.022 var(--hue));
-  --murk: oklch(0.709 0.015 var(--hue));
-  --rope: oklch(0.246 0.024 var(--hue) / 0.08);
-  --rope-strong: oklch(0.246 0.024 var(--hue) / 0.12);
-  --rope-stronger: oklch(0.246 0.024 var(--hue) / 0.18);
+  --well: oklch(0.945 0.006 var(--hue));
+  --foam: oklch(0.198 0.012 var(--hue));
+  --mist: oklch(0.378 0.014 var(--hue));
+  --haze: oklch(0.525 0.013 var(--hue));
+  --murk: oklch(0.665 0.01 var(--hue));
+  --rope: oklch(0.198 0.012 var(--hue) / 0.1);
+  --rope-strong: oklch(0.198 0.012 var(--hue) / 0.16);
+  --rope-stronger: oklch(0.198 0.012 var(--hue) / 0.24);
   --buoy-wash: oklch(0.727 0.176 41 / 0.14);
   --buoy-text: oklch(0.553 0.174 38);
   --afloat: oklch(0.574 0.126 157);
@@ -87,13 +96,13 @@
   --info: oklch(0.554 0.178 257);
   --info-text: oklch(0.47 0.149 257);
   --info-wash: oklch(0.554 0.178 257 / 0.12);
-  --becalmed: oklch(0.573 0.022 var(--hue));
-  --becalmed-wash: oklch(0.573 0.022 var(--hue) / 0.12);
-  --scrim: oklch(0.246 0.024 var(--hue) / 0.45);
+  --becalmed: oklch(0.525 0.013 var(--hue));
+  --becalmed-wash: oklch(0.525 0.013 var(--hue) / 0.12);
+  --scrim: oklch(0.198 0.012 var(--hue) / 0.45);
   --lift:
-    0 0 0 1px var(--rope), 0 1px 2px -1px oklch(0.246 0.024 var(--hue) / 0.06),
-    0 2px 4px oklch(0.246 0.024 var(--hue) / 0.04);
-  --lift-raised: 0 0 0 1px var(--rope-strong), 0 8px 24px oklch(0.246 0.024 var(--hue) / 0.1);
+    0 0 0 1px var(--rope), 0 1px 2px -1px oklch(0.198 0.012 var(--hue) / 0.08),
+    0 3px 8px oklch(0.198 0.012 var(--hue) / 0.06);
+  --lift-raised: 0 0 0 1px var(--rope-strong), 0 10px 28px oklch(0.198 0.012 var(--hue) / 0.14);
 }
 
 :root {
@@ -101,10 +110,10 @@
   --mono: 'JetBrains Mono', ui-monospace, monospace;
   --r-sm: 6px;
   --r-md: 8px;
-  --r-card: 12px;
-  --r-shell: 16px;
+  --r-card: 10px;
+  --r-shell: 14px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --sidebar: 228px;
+  --sidebar: 200px;
 }
 
 *,
@@ -161,12 +170,18 @@ code,
 
 /* ---- surfaces ---- */
 .card {
-  background: var(--pier);
+  background: var(--card);
+  border-radius: var(--r-card);
+  box-shadow: var(--lift);
+}
+/* navigation surfaces (sidebar, top bar, section nav): one step below a card */
+.panel {
+  background: var(--panel);
   border-radius: var(--r-card);
   box-shadow: var(--lift);
 }
 .card-pad {
-  padding: 16px 20px;
+  padding: 14px;
 }
 .section-title {
   font-size: 13px;
@@ -184,8 +199,8 @@ code,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 11px;
   border: 0;
   border-radius: var(--r-md);
   font: 500 13px/1 var(--font);
@@ -242,22 +257,22 @@ code,
   font-size: 14px;
 }
 .btn-icon {
-  width: 32px;
+  width: 30px;
   padding: 0;
 }
 /* compact button for banners/toolbars (was referenced but only defined
    scoped inside two views, so it did nothing in the shell) */
 .btn-sm {
-  height: 28px;
-  padding: 0 10px;
+  height: 26px;
+  padding: 0 9px;
   font-size: 12px;
 }
 
 /* ---- inputs ---- */
 .field {
   width: 100%;
-  height: 36px;
-  padding: 0 12px;
+  height: 34px;
+  padding: 0 11px;
   border: 0;
   border-radius: var(--r-md);
   background: var(--well);
@@ -271,7 +286,7 @@ code,
 }
 textarea.field {
   height: auto;
-  padding: 10px 12px;
+  padding: 9px 11px;
   font: 400 13px/1.6 var(--mono);
   resize: vertical;
 }
@@ -309,7 +324,7 @@ select.field {
   font-size: 12px;
   font-weight: 500;
   color: var(--mist);
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 .hint {
   font-size: 12px;
@@ -349,13 +364,13 @@ select.field {
 }
 @keyframes down-pulse {
   0% {
-    box-shadow: 0 0 0 0 oklch(0.663 0.193 22 / 0.5);
+    box-shadow: 0 0 0 0 oklch(0.685 0.193 22 / 0.5);
   }
   70% {
-    box-shadow: 0 0 0 5px oklch(0.663 0.193 22 / 0);
+    box-shadow: 0 0 0 5px oklch(0.685 0.193 22 / 0);
   }
   100% {
-    box-shadow: 0 0 0 0 oklch(0.663 0.193 22 / 0);
+    box-shadow: 0 0 0 0 oklch(0.685 0.193 22 / 0);
   }
 }
 .dot.maintenance {
@@ -365,9 +380,9 @@ select.field {
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 22px;
-  padding: 0 9px;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
@@ -398,8 +413,8 @@ select.field {
   gap: 4px;
 }
 .tab {
-  height: 32px;
-  padding: 0 12px;
+  height: 30px;
+  padding: 0 11px;
   border: 0;
   border-radius: var(--r-md);
   background: transparent;

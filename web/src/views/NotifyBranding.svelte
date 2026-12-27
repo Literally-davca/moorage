@@ -106,7 +106,7 @@
   }
   .logos {
     display: flex;
-    gap: 16px;
+    gap: 12px;
   }
   figure {
     margin: 0;

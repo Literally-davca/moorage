@@ -497,7 +497,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
-    gap: 14px;
+    gap: 12px;
   }
   .head-row {
     display: flex;
@@ -509,12 +509,12 @@
   .grid-2 {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-    gap: 12px 16px;
+    gap: 12px;
   }
   .grid-3 {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    gap: 12px 16px;
+    gap: 12px;
   }
   .field-wrap {
     display: grid;

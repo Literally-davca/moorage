@@ -111,7 +111,7 @@
   .onboard {
     width: min(760px, 100%);
     display: grid;
-    gap: 16px;
+    gap: 12px;
     background: var(--pier-raised);
     box-shadow: var(--lift-raised);
   }
@@ -133,6 +133,7 @@
   .onboard-head h2 {
     margin: 0 0 4px;
     font-size: 18px;
+    font-weight: 600;
     color: var(--foam);
   }
   .onboard-head p {
@@ -153,7 +154,7 @@
     gap: 10px;
     align-content: start;
     text-align: left;
-    padding: 16px;
+    padding: 14px;
     border-radius: var(--r-card);
     border: 1px solid var(--rope-strong);
     background: var(--well);

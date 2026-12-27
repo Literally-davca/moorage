@@ -408,7 +408,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .head .meta {
@@ -422,7 +422,7 @@
   }
   .settings-form {
     display: grid;
-    gap: 14px;
+    gap: 12px;
     margin-top: 12px;
   }
   .check-row {
@@ -466,7 +466,7 @@
     display: flex;
     gap: 10px;
     align-items: center;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
     font-size: 13px;
   }
@@ -490,12 +490,12 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 14px 20px;
+    padding: 10px 14px;
     border-bottom: 1px solid var(--rope);
     background: var(--well);
   }
   .stack-block {
-    padding: 14px 20px;
+    padding: 10px 14px;
     display: grid;
     gap: 10px;
   }

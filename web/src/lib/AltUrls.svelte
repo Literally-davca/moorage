@@ -72,7 +72,7 @@
     height: 24px;
     padding: 0 8px;
     border: 0;
-    border-radius: var(--r-sm, 6px);
+    border-radius: var(--r-sm);
     background: transparent;
     box-shadow: inset 0 0 0 1px var(--rope-strong);
     color: var(--haze);
@@ -102,7 +102,7 @@
     min-width: 240px;
     max-width: min(420px, calc(100vw - 32px));
     padding: 6px;
-    border-radius: var(--r-card, 12px);
+    border-radius: var(--r-card);
     background: var(--pier-raised);
     box-shadow: 0 0 0 1px var(--rope-stronger), var(--lift);
     transform-origin: top left;
@@ -142,7 +142,7 @@
     align-items: center;
     gap: 6px;
     padding: 6px 8px;
-    border-radius: var(--r-md, 8px);
+    border-radius: var(--r-md);
     color: var(--foam);
     font-size: 12px;
     text-decoration: none;

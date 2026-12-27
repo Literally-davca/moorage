@@ -109,7 +109,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .title {
@@ -138,9 +138,9 @@
   .row {
     display: grid;
     grid-template-columns: 8px minmax(180px, 1fr) minmax(120px, 340px) 76px;
-    gap: 16px;
+    gap: 12px;
     align-items: center;
-    padding: 12px 20px;
+    padding: 8px 14px;
     color: inherit;
     text-decoration: none;
   }

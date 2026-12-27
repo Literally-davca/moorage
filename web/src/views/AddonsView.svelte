@@ -874,7 +874,7 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .addon-main {
@@ -901,7 +901,7 @@
   }
   .detail {
     font-size: 12px;
-    color: var(--mist);
+    color: var(--haze);
     overflow-wrap: anywhere;
   }
   .f-sel {
@@ -909,7 +909,7 @@
   }
   .guide-box {
     margin-top: 8px;
-    padding: 12px 14px;
+    padding: 10px 12px;
     border-radius: var(--r-md);
     background: var(--well);
     border-left: 3px solid var(--buoy);

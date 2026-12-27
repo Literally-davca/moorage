@@ -484,12 +484,12 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     min-width: 0;
-    gap: 14px;
+    gap: 12px;
   }
   .grid-form {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    gap: 12px 16px;
+    gap: 12px;
     align-items: end;
   }
   .grid-form .check-row,

@@ -125,7 +125,7 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .title {
@@ -147,8 +147,8 @@
   .row {
     display: flex;
     align-items: center;
-    gap: 14px;
-    padding: 14px 20px;
+    gap: 12px;
+    padding: 8px 14px;
   }
   .row + .row {
     border-top: 1px solid var(--rope);
@@ -193,6 +193,7 @@
     flex-wrap: wrap;
     gap: 6px;
     font-size: 12px;
+    color: var(--haze);
   }
   .actions {
     display: flex;

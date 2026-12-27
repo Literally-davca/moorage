@@ -9,30 +9,53 @@
   // The assistant panel (M18G, M19E): docked on the right from 1280 px (the page gets
   // narrower), an overlay below, full screen under 768 px. Expand opens the same chat on
   // #/assistant. The chat lives in assistantChat.svelte.ts, so it survives page changes.
+  // Patch 6: ~360 px by default (OW side-panel width) and collapsible to a slim
+  // rail; the collapsed state is remembered for the session only. The chat
+  // stays mounted while collapsed, so streaming/scroll state is untouched.
 
-  const MIN_W = 360;
-  const MAX_W = 640;
+  const MIN_W = 320;
+  const MAX_W = 560;
+  const RAIL_W = 44;
   let width = $state(readWidth());
+  let collapsed = $state(readCollapsed());
   let vw = $state(typeof window !== 'undefined' ? window.innerWidth : 1400);
   const onPage = $derived((app.route as { page: string }).page === 'assistant');
   const shown = $derived(chat.open && !onPage);
   const docked = $derived(shown && vw >= 1280);
   const mobile = $derived(vw < 768);
+  const railed = $derived(collapsed && !mobile);
+  const panelW = $derived(railed ? RAIL_W : width);
 
   function readWidth(): number {
     try {
-      const n = Number(localStorage.getItem('moorage-assistant-width'));
+      // v2: patch 6 narrowed the default; an old 420+ preference is not kept
+      const n = Number(localStorage.getItem('moorage-assistant-width-2'));
       if (n >= MIN_W && n <= MAX_W) return n;
     } catch {
       /* storage blocked */
     }
-    return 420;
+    return 360;
+  }
+  function readCollapsed(): boolean {
+    try {
+      return sessionStorage.getItem('moorage-assistant-collapsed') === '1';
+    } catch {
+      return false;
+    }
+  }
+  function toggleCollapsed() {
+    collapsed = !collapsed;
+    try {
+      sessionStorage.setItem('moorage-assistant-collapsed', collapsed ? '1' : '0');
+    } catch {
+      /* storage blocked */
+    }
   }
 
   // the page makes room for the docked panel
   $effect(() => {
     const root = document.documentElement;
-    if (docked) root.style.setProperty('--assistant-dock', width + 'px');
+    if (docked) root.style.setProperty('--assistant-dock', panelW + 'px');
     else root.style.removeProperty('--assistant-dock');
     return () => root.style.removeProperty('--assistant-dock');
   });
@@ -44,7 +67,7 @@
     }
   });
 
-  let dragging = false;
+  let dragging = $state(false);
   function startDrag(e: PointerEvent) {
     dragging = true;
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
@@ -56,7 +79,7 @@
   function endDrag() {
     dragging = false;
     try {
-      localStorage.setItem('moorage-assistant-width', String(width));
+      localStorage.setItem('moorage-assistant-width-2', String(width));
     } catch {
       /* storage blocked */
     }
@@ -94,8 +117,17 @@
 
 {#if shown}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <aside class="assistant card panel-enter" class:docked class:mobile style:width={mobile ? undefined : width + 'px'} aria-label="Assistant" onkeydown={onKey}>
-    {#if !mobile}
+  <aside
+    class="assistant card panel-enter"
+    class:docked
+    class:mobile
+    class:railed
+    class:dragging
+    style:width={mobile ? undefined : panelW + 'px'}
+    aria-label="Assistant"
+    onkeydown={onKey}
+  >
+    {#if !mobile && !railed}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
         class="grip"
@@ -113,10 +145,22 @@
       ></div>
     {/if}
     <header class="ahead">
-      <strong><Icon name="wand" /> Assistant</strong>
-      <button type="button" class="btn btn-ghost btn-sm" onclick={reset} title="New chat (Ctrl+Shift+O)" disabled={chat.items.length === 0}>New chat</button>
-      <button type="button" class="btn btn-ghost btn-sm btn-icon" onclick={() => go('assistant')} aria-label="Expand to a page"><Icon name="maximize" /></button>
-      <button type="button" class="btn btn-ghost btn-sm btn-icon" onclick={close} aria-label="Close assistant (Esc)"><Icon name="x" /></button>
+      <strong><Icon name="wand" /> <span class="ahead-title">Assistant</span>{#if railed && chat.busy}<span class="rail-busy" aria-label="Working"></span>{/if}</strong>
+      {#if !mobile}
+        <button
+          type="button"
+          class="btn btn-ghost btn-sm btn-icon"
+          onclick={toggleCollapsed}
+          aria-expanded={!railed}
+          aria-label={railed ? 'Expand assistant' : 'Collapse assistant'}
+          title={railed ? 'Expand assistant' : 'Collapse assistant'}
+        >
+          <Icon name={railed ? 'chevronLeft' : 'chevronRight'} />
+        </button>
+      {/if}
+      <button type="button" class="btn btn-ghost btn-sm hide-railed" onclick={reset} title="New chat (Ctrl+Shift+O)" disabled={chat.items.length === 0}>New chat</button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon hide-railed" onclick={() => go('assistant')} aria-label="Expand to a page"><Icon name="maximize" /></button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon hide-railed" onclick={close} aria-label="Close assistant (Esc)"><Icon name="x" /></button>
     </header>
     <div class="sub">
       <ModelPicker />
@@ -133,16 +177,53 @@
 <style>
   .assistant {
     position: fixed;
-    right: 12px;
-    top: 72px;
-    bottom: 12px;
-    max-width: calc(100vw - 24px);
+    right: 8px;
+    top: 46px;
+    bottom: 8px;
+    max-width: calc(100vw - 16px);
     z-index: 60;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
-    gap: 6px;
+    gap: 5px;
     padding: 10px 12px;
+    transition: width 180ms var(--ease-out);
+  }
+  .assistant.dragging {
+    transition: none;
+  }
+  /* collapsed rail: only the wand, the busy dot and the expand button;
+     the chat stays mounted (display:none) so nothing restarts */
+  .assistant.railed {
+    padding: 10px 6px;
+    grid-template-rows: auto;
+  }
+  .assistant.railed .sub,
+  .assistant.railed :global(.chat),
+  .assistant.railed .ahead-title,
+  .assistant.railed .hide-railed {
+    display: none;
+  }
+  .assistant.railed .ahead {
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .assistant.railed .ahead strong {
+    flex-direction: column;
+    margin-right: 0;
+  }
+  .rail-busy {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--buoy);
+    animation: rail-pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes rail-pulse {
+    50% {
+      opacity: 0.25;
+    }
   }
   .assistant.docked {
     right: 0;
@@ -172,19 +253,22 @@
   .ahead {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 3px;
   }
   .ahead strong {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     margin-right: auto;
+    font-size: 13.5px;
   }
   .sub {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 4px;
     align-items: center;
+    padding-bottom: 5px;
+    border-bottom: 1px solid var(--rope);
   }
   .chip {
     display: inline-flex;

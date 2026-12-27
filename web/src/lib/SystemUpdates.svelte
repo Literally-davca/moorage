@@ -4,6 +4,21 @@
   import { startHubRestart } from './state.svelte';
   import Confirm from './Confirm.svelte';
   import Icon from './Icon.svelte';
+  import Markdown from './Markdown.svelte';
+  import type { LinkCheck } from './markdown';
+
+  // Release notes are Markdown from the signed release; render them through the
+  // shared node renderer (never raw HTML). Only web links and in-app routes pass.
+  const releaseLinkCheck: LinkCheck = (url) => {
+    if (url.startsWith('#/')) return { href: url, external: false };
+    try {
+      const u = new URL(url);
+      if (u.protocol === 'https:' || u.protocol === 'http:') return { href: u.href, external: true };
+    } catch {
+      /* not a URL: drop the link, keep the text */
+    }
+    return null;
+  };
 
   let {
     primaryBusy = false,
@@ -262,7 +277,7 @@
         {/if}
       </div>
       {#if data.release.notes}
-        <p class="su-notes">{data.release.notes}</p>
+        <div class="su-notes"><Markdown text={data.release.notes} check={releaseLinkCheck} /></div>
       {/if}
     </div>
   {:else if !loading}
@@ -308,7 +323,7 @@
               <div class="su-manual">
                 <span class="meta">MOORAGE_SELF_UPDATE=false – update it on the host:</span>
                 <code class="mono su-cmd">docker compose pull && docker compose up -d</code>
-                <button type="button" class="btn btn-ghost" onclick={() => copyCmd(n.id, 'docker compose pull && docker compose up -d')}>
+                <button type="button" class="btn btn-ghost btn-sm" onclick={() => copyCmd(n.id, 'docker compose pull && docker compose up -d')}>
                   <Icon name="copy" /> <span>{copiedId === n.id ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
@@ -317,7 +332,7 @@
               <div class="su-manual">
                 <span class="meta">Update manually:</span>
                 <code class="mono su-cmd">{n.manualCommand}</code>
-                <button type="button" class="btn btn-ghost" onclick={() => copyCmd(n.id, n.manualCommand!)}>
+                <button type="button" class="btn btn-ghost btn-sm" onclick={() => copyCmd(n.id, n.manualCommand!)}>
                   <Icon name="copy" /> <span>{copiedId === n.id ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
@@ -328,7 +343,7 @@
             {#if n.prevVersion}
               <button
                 type="button"
-                class="btn btn-ghost"
+                class="btn btn-ghost btn-sm"
                 disabled={applying || !n.connected || !n.selfUpdate || !n.supported || n.job?.status === 'running' || n.job?.status === 'restarting'}
                 onclick={() => promptRollback(n)}
               >
@@ -374,18 +389,18 @@
 <style>
   .sysupd {
     display: grid;
-    gap: 12px;
+    gap: 10px;
   }
   .su-head {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 12px;
+    gap: 10px;
     flex-wrap: wrap;
   }
   .su-head .meta {
     max-width: 68ch;
-    margin-top: 4px;
+    margin-top: 2px;
   }
   .su-head-actions {
     display: flex;
@@ -442,8 +457,9 @@
   .su-notes {
     font-size: 13px;
     color: var(--mist);
-    white-space: pre-line;
-    overflow-wrap: anywhere;
+    max-height: 340px;
+    overflow-y: auto;
+    padding-right: 4px;
   }
   .su-list {
     display: grid;
@@ -453,8 +469,8 @@
     display: flex;
     align-items: flex-start;
     justify-content: space-between;
-    gap: 12px;
-    padding: 12px 0;
+    gap: 10px;
+    padding: 10px 0;
   }
   .su-row + .su-row {
     border-top: 1px solid var(--rope);
@@ -511,9 +527,10 @@
   .badge {
     display: inline-flex;
     align-items: center;
+    height: 20px;
     font-size: 11px;
     font-weight: 500;
-    padding: 2px 8px;
+    padding: 0 8px;
     border-radius: 999px;
   }
   .badge.ok {
@@ -534,7 +551,7 @@
   }
   .su-compose-hint {
     border-top: 1px solid var(--rope);
-    padding-top: 10px;
+    padding-top: 8px;
     font-size: 12px;
   }
 

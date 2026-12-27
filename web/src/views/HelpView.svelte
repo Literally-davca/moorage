@@ -150,7 +150,7 @@
 <style>
   .help-page {
     display: grid;
-    gap: 16px;
+    gap: 12px;
   }
   .help-head {
     display: flex;
@@ -195,7 +195,7 @@
   }
   .help-card-head h2 {
     margin: 0;
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--foam);
   }

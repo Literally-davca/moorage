@@ -843,7 +843,7 @@
   }
   .grid {
     display: grid;
-    gap: 18px;
+    gap: 14px;
   }
   .kinds {
     border: 0;
@@ -910,7 +910,7 @@
   }
   .toggles {
     display: flex;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .rule-row {
@@ -999,7 +999,7 @@
   }
   .adv {
     display: grid;
-    gap: 14px;
+    gap: 12px;
     padding: 14px;
     border-radius: var(--r-md);
     box-shadow: inset 0 0 0 1px var(--rope);
@@ -1008,7 +1008,7 @@
     display: flex;
     gap: 10px;
     align-items: center;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
     font-size: 13px;
   }

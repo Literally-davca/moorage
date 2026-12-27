@@ -43,7 +43,7 @@
     width: min(440px, calc(100vw - 32px));
   }
   .box {
-    padding: 22px 24px 20px;
+    padding: 18px 20px 16px;
     display: grid;
     gap: 10px;
   }

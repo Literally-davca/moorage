@@ -63,7 +63,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 12px 10px 18px;
+    padding: 8px 12px 8px 14px;
   }
   .t {
     font-weight: 600;

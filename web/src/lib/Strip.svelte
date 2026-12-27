@@ -153,7 +153,7 @@
   .legend {
     display: flex;
     flex-wrap: wrap;
-    gap: 14px;
+    gap: 12px;
     justify-content: flex-end;
     margin-top: 6px;
     font-size: 11px;

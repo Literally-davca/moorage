@@ -403,6 +403,6 @@
     font-size: 12px;
   }
   .pal-empty {
-    padding: 16px 12px;
+    padding: 12px;
   }
 </style>

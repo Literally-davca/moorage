@@ -25,7 +25,7 @@
   }
   .panel {
     width: min(400px, 100%);
-    padding: 28px 28px 24px;
+    padding: 24px 24px 20px;
   }
   .brand {
     display: flex;
@@ -36,7 +36,7 @@
   .logo {
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: var(--r-md);
     background: var(--buoy);
     color: var(--buoy-ink);
     display: inline-flex;

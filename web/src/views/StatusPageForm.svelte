@@ -509,7 +509,7 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .head-actions {
@@ -530,7 +530,7 @@
   }
   .grid {
     display: grid;
-    gap: 16px;
+    gap: 12px;
   }
   .two {
     display: grid;
@@ -556,7 +556,7 @@
     gap: 10px;
   }
   .item-row {
-    padding: 12px 14px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
     background: var(--well);
     box-shadow: inset 0 0 0 1px var(--rope);
@@ -596,7 +596,7 @@
   }
   .preview {
     display: grid;
-    gap: 14px;
+    gap: 12px;
   }
   .prev-head {
     display: flex;

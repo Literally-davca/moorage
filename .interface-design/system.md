@@ -16,41 +16,43 @@
 
 ## Tokeny
 
-### Tmavý režim (výchozí) – „deep water“
+### Tmavý režim (výchozí) – „deep water“ (patch 6: OW směr, neutrální, vrstvené)
 
 | Token | Hodnota | Použití |
 |---|---|---|
-| `--deep-water` | `oklch(0.21 0.019 220)` | plátno aplikace |
-| `--pier` | `oklch(0.25 0.022 220)` | karty, postranní panel |
-| `--pier-raised` | `oklch(0.285 0.026 220)` | popover, menu, dropdown (o úroveň nad kartou) |
-| `--well` | `oklch(0.184 0.016 220)` | inputy, log viewer, hledání (zapuštěné = tmavší) |
-| `--foam` | `oklch(0.945 0.006 220)` | primární text |
-| `--mist` | `oklch(0.811 0.015 220)` | sekundární text, neaktivní položky seznamu |
-| `--haze` | `oklch(0.637 0.022 220)` | metadata, popisky, jednotky |
-| `--murk` | `oklch(0.532 0.022 220)` | časové značky, disabled |
-| `--rope` | `oklch(0.945 0.006 220 / .06)` | ring karet, jemné oddělení |
-| `--rope-strong` | `oklch(0.945 0.006 220 / .10)` | oddělovače řádků |
-| `--rope-stronger` | `oklch(0.945 0.006 220 / .14)` | ring sekundárních tlačítek, hover |
+| `--deep-water` | `oklch(0.155 0.006 220)` | plátno aplikace (výrazně tmavší a méně saturované než obsah) |
+| `--panel` | `oklch(0.198 0.007 220)` | navigační povrchy: sidebar, horní lišta, menu nastavení |
+| `--card` (= `--pier` alias) | `oklch(0.238 0.008 220)` | karty obsahu (znatelně světlejší než pozadí i panel) |
+| `--pier-raised` | `oklch(0.29 0.009 220)` | popover, menu, dropdown (o úroveň nad kartou) |
+| `--well` | `oklch(0.172 0.006 220)` | inputy, log viewer, hledání (zapuštěné do karty) |
+| `--foam` | `oklch(0.972 0.004 220)` | primární text |
+| `--mist` | `oklch(0.802 0.008 220)` | sekundární text, neaktivní položky seznamu |
+| `--haze` | `oklch(0.585 0.01 220)` | metadata, popisky, jednotky |
+| `--murk` | `oklch(0.455 0.01 220)` | časové značky, disabled |
+| `--rope` | `oklch(0.972 0.004 220 / .09)` | ring karet, jemné oddělení |
+| `--rope-strong` | `oklch(0.972 0.004 220 / .15)` | oddělovače řádků |
+| `--rope-stronger` | `oklch(0.972 0.004 220 / .23)` | ring sekundárních tlačítek, hover |
 | `--buoy` | `oklch(0.727 0.176 41)` | **jediný akcent**: primární akce, fokus, výběr, kotvy deployů |
 | `--buoy-ink` | `oklch(0.215 0.045 47)` | text na `--buoy` (kontrast ~7:1) |
-| `--buoy-wash` | `oklch(0.727 0.176 41 / .12)` | vybraná položka seznamu |
-| `--buoy-text` | `oklch(0.782 0.135 44)` | akcent jako text (deploy v Logbooku) |
-| `--afloat` | `oklch(0.735 0.136 159)` | Up |
-| `--adrift` | `oklch(0.663 0.193 22)` | Down (badge text `oklch(0.762 0.142 19)`, badge bg `oklch(0.663 0.193 22 / .15)`) |
-| `--signal` | `oklch(0.843 0.141 86)` | Degraded / Partially down / Maintenance |
-| `--info` | `oklch(0.705 0.159 252)` | klidný informativní stav: modrý odznak (aktivní údržba, dostupné updaty) – text `oklch(0.804 0.102 250)`, bg `oklch(0.705 0.159 252 / .16)` |
-| `--becalmed` | `oklch(0.637 0.022 220)` | Paused / Unknown |
+| `--buoy-wash` | `oklch(0.727 0.176 41 / .15)` | vybraná položka seznamu |
+| `--buoy-text` | `oklch(0.8 0.13 44)` | akcent jako text (deploy v Logbooku) |
+| `--afloat` | `oklch(0.76 0.136 159)` | Up |
+| `--adrift` | `oklch(0.685 0.193 22)` | Down (badge text `oklch(0.785 0.142 19)`, badge bg `oklch(0.685 0.193 22 / .16)`) |
+| `--signal` | `oklch(0.855 0.141 86)` | Degraded / Partially down / Maintenance |
+| `--info` | `oklch(0.73 0.159 252)` | klidný informativní stav: modrý odznak (aktivní údržba, dostupné updaty) – text `oklch(0.825 0.102 250)`, bg `oklch(0.73 0.159 252 / .17)` |
+| `--becalmed` | `oklch(0.585 0.01 220)` | Paused / Unknown |
 
 ### Světlý režim – „sailcloth“ (výchozí pro veřejnou status stránku)
 
 | Token | Hodnota |
 |---|---|
-| `--deep-water` | `oklch(0.965 0.007 220)` |
-| `--pier` | `oklch(1 0 0)` |
+| `--deep-water` | `oklch(0.918 0.005 220)` (šedé pozadí aplikace) |
+| `--panel` | `oklch(0.962 0.004 220)` (navigace) |
+| `--card` (= `--pier`) | `oklch(1 0 0)` (bílý obsahový panel/karty) |
 | `--pier-raised` | `oklch(1 0 0)` (+ stín) |
-| `--well` | `oklch(0.941 0.01 220)` |
-| `--foam` / `--mist` / `--haze` / `--murk` | `oklch(0.246 0.024 220)` / `oklch(0.424 0.027 220)` / `oklch(0.573 0.022 220)` / `oklch(0.709 0.015 220)` |
-| `--rope` … `--rope-stronger` | `oklch(0.246 0.024 220 / .08)` / `.12` / `.18` |
+| `--well` | `oklch(0.945 0.006 220)` |
+| `--foam` / `--mist` / `--haze` / `--murk` | `oklch(0.198 0.012 220)` / `oklch(0.378 0.014 220)` / `oklch(0.525 0.013 220)` / `oklch(0.665 0.01 220)` |
+| `--rope` … `--rope-stronger` | `oklch(0.198 0.012 220 / .10)` / `.16` / `.24` |
 | `--buoy` / `--buoy-ink` | `oklch(0.727 0.176 41)` / `oklch(0.215 0.045 47)` (stejné – tlačítko drží kontrast v obou režimech) |
 | `--buoy-wash` / `--buoy-text` | `oklch(0.727 0.176 41 / .14)` / `oklch(0.553 0.174 38)` |
 | `--afloat` / `--adrift` / `--signal` | `oklch(0.574 0.126 157)` / `oklch(0.585 0.192 24)` / `oklch(0.651 0.132 82)` |
@@ -58,7 +60,7 @@
 
 Odznaky v navigaci: vždy nejvýše jeden na položku. Červený (`--adrift`) = něco selhává (počet), modrý (`--info`) = jen informace (aktivní údržba, dostupné aktualizace). `0` se nikdy nevykresluje. `--info` se nesmí plést s akcentem `--buoy` ani se žlutým `--signal`.
 
-Pravidla: jeden odstín (modro-zelená hladina, OKLCH hue 220 pro všechny neutrály — `--hue` v `app.css`), mezi povrchy se mění jen světlost; hranice jsou alpha odstíny textové barvy, tmavá hloubka vrstvením povrchů (well < deep-water < pier < pier-raised) + horní světelná hrana na raised vrstvě. Žádné gradienty. Barva = význam (stav nebo akce), nikdy dekorace. Rozložení ~60/30/10: hladina / molo / bóje + stavy.
+Pravidla: jeden odstín (modro-zelená hladina, OKLCH hue 220 pro všechny neutrály — `--hue` v `app.css`), mezi povrchy se mění jen světlost; hranice jsou alpha odstíny textové barvy, hloubka vrstvením povrchů (deep-water < panel < card < pier-raised, well zapuštěný do karty) + horní světelná hrana na raised vrstvě. Žádné gradienty. Barva = význam (stav nebo akce), nikdy dekorace. Rozložení ~60/30/10: hladina / molo / bóje + stavy.
 
 ## Typografie
 
@@ -71,10 +73,10 @@ Pravidla: jeden odstín (modro-zelená hladina, OKLCH hue 220 pro všechny neutr
 
 ## Prostor, tvar, hloubka
 
-- Základní jednotka **4 px**. Mezera mezi kartami 12. Vnitřek karty 16 × 20 (vertikálně × horizontálně), kompaktní karta 14 × 18. Položka seznamu 9 × 10.
-- **Rádiusy:** 6 malé ovládací prvky · 8 tlačítka, inputy, položky seznamu · 12 karty · 16 shell a modální okna · 999 jen stavové badge. Vnořené prvky: vnější = vnitřní + padding.
-- **Hloubka:** posuny povrchů + 1px ring (`box-shadow: 0 0 0 1px var(--rope)`), v tmavém režimu žádné vržené stíny. Ve světlém: ring + `0 1px 2px -1px oklch(0.246 0.024 220 / .06), 0 2px 4px oklch(0.246 0.024 220 / .04)`. Popover o úroveň výš než rodič.
-- **Rozložení:** postranní seznam stacků **228 px** (stejné pozadí jako karta, ne jiný odstín), detail fluidní, max. šířka obsahu 1200 px. Pod 768 px: seznam je samostatná obrazovka, detail se otevírá přes něj.
+- Základní jednotka **4 px**. Mezera mezi kartami 10. Vnitřek karty (`card-pad`) 14. Řádek stacku 28 px, řádek menu nastavení 30 px, host jeden kompaktní řádek (min. 44 px).
+- **Rádiusy:** 6 malé ovládací prvky · 8 tlačítka, inputy, položky seznamu · 10 karty · 14 shell a modální okna · 999 jen stavové badge. Vnořené prvky: vnější = vnitřní + padding.
+- **Hloubka:** posuny povrchů + 1px ring (`box-shadow: 0 0 0 1px var(--rope)`), v tmavém režimu žádné vržené stíny. V tmavém ring + jemný stín `0 1px 3px …/.4`; ve světlém ring + `0 1px 2px -1px …/.08, 0 3px 8px …/.06`. Popover o úroveň výš než rodič.
+- **Rozložení:** postranní seznam stacků **200 px** (`--sidebar`, pozadí `--panel`), horní lišta jeden kompaktní řádek, menu nastavení jeden sloupec 188 px s ikonami a malými nadpisy sekcí, detail fluidní. Pod 768 px: seznam je samostatná obrazovka, detail se otevírá přes něj.
 
 ## Podpis: pásek sond (Soundings strip)
 
@@ -88,12 +90,12 @@ Pravidla: jeden odstín (modro-zelená hladina, OKLCH hue 220 pro všechny neutr
 
 | Komponenta | Míry a pravidla |
 |---|---|
-| **Stack list item** | 34 px výška (42 px na dotykových šířkách), rádius 8, padding 0 × 9, stavová tečka 8 px + název. Vybraná: `--buoy-wash`, text 500. Hover: `--rope` pozadí. |
-| **Status badge** | pill 999, 12/500, padding 3 × 9, tónové pozadí stavu + text stavu. Vždy text (Up / Down · exit 137 / Maintenance), stav nikdy jen barvou. |
-| **Button primary** | `--buoy` / `--buoy-ink`, 13/500, padding 7 × 12, rádius 8, výška 32. **Max. jeden na pohled.** |
+| **Stack list item** | 28 px výška (42 px na dotykových šířkách), rádius 8, padding 0 × 8, stavová tečka 8 px + název + počet běžících služeb `running/total` vpravo (částečný běh `--signal-text`). Vybraná: `--buoy-wash`, text 500. Hover: `--rope` pozadí. |
+| **Status badge** | pill 999, výška 20, 12/500, padding 0 × 8, tónové pozadí stavu + text stavu. Vždy text (Up / Down · exit 137 / Maintenance), stav nikdy jen barvou. |
+| **Button primary** | `--buoy` / `--buoy-ink`, 13/500, padding 0 × 11, rádius 8, výška 30 (`.btn-sm` 26). **Max. jeden na pohled.** |
 | **Button secondary** | průhledné, ring `--rope-stronger`, text `--mist`. |
 | **Button ghost** | bez ringu, hover `--rope`. Nebezpečné akce (Down, Delete) jsou secondary s textem `--adrift` a vždy s potvrzením. |
-| **Input / search** | `--well`, rádius 8, výška 32, focus ring 2 px `--buoy` + 4 px `--buoy-wash`. |
+| **Input / search** | `--well`, rádius 8, výška 34 (hledání v sidebaru 28), tab 30, focus ring 2 px `--buoy` + 4 px `--buoy-wash`. |
 | **Stack header** | název 22/600, pod ním badge + doba v mono 12 `--haze`; akce vpravo (secondary Logs, primary podle kontextu: Deploy / Roll back). |
 | **Logbook** | karta; řádek: čas mono 12 `--murk`, typ (deploy `--buoy-text`, alert `oklch(0.762 0.142 19)`, audit `--mist`), popis. Řádková výška 1,85. Filtr podle typu. |
 | **Log viewer** | `--well`, mono 12/1,7, čas `--murk`, název kontejneru `--haze`; zvýraznění shody `--buoy-wash`. Žádná animace přírůstků; auto-scroll se zastaví při ručním scrollu („Jump to latest“). |

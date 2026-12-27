@@ -388,7 +388,7 @@
 </script>
 
 <div class="hosts">
-  <section class="card card-pad head">
+  <section class="head">
     <div class="head-bar">
       <h1 class="title">Hosts</h1>
       {#if isAdmin()}
@@ -529,7 +529,7 @@
                 <a class="ext-link" href={beszelUrl} target="_blank" rel="noopener noreferrer">Open in Beszel <Icon name="external" /></a>
               {/if}
               {#if h.stacksDir}
-                <span class="mono" title={h.stacksDirs?.map((d) => `${d.path} (${d.source})`).join('\n') || h.stacksDir}>
+                <span class="mono path" title={h.stacksDirs?.map((d) => `${d.path} (${d.source})`).join('\n') || h.stacksDir}>
                   {h.defaultStacksDir && h.defaultStacksDir !== h.stacksDir ? h.defaultStacksDir : h.stacksDir}{(h.stacksDirs?.length ?? 0) > 1 ? ` (+${(h.stacksDirs?.length ?? 1) - 1})` : ''}
                 </span>
               {/if}
@@ -791,7 +791,7 @@
   .hosts {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;
   }
   .ext-link {
     display: inline-flex;
@@ -802,8 +802,7 @@
     color: var(--buoy-text);
   }
   .head {
-    display: grid;
-    gap: 6px;
+    padding: 2px 2px 0;
   }
   .head-bar {
     display: flex;
@@ -822,7 +821,7 @@
   }
   .prune-card {
     display: grid;
-    gap: 10px;
+    gap: 8px;
   }
   .prune-grid {
     display: grid;
@@ -830,22 +829,20 @@
     gap: 8px;
   }
   .title {
-    font-size: 22px;
+    font-size: 18px;
     font-weight: 600;
     letter-spacing: -0.015em;
   }
   .list {
-    padding: 4px 0;
+    padding: 2px 0;
   }
+  /* patch 6: one compact line per host — status, name, meta, actions right */
   .row {
     display: flex;
-    align-items: flex-start;
-    gap: 14px;
-    padding: 14px 20px;
-  }
-  /* aligned with the first line (the name), not the middle of the block */
-  .row > .dot {
-    margin-top: 7px;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 6px 14px;
   }
   .more {
     position: relative;
@@ -865,9 +862,9 @@
     display: grid;
     min-width: 160px;
     padding: 4px;
-    background: var(--pier);
+    background: var(--pier-raised);
     border-radius: var(--r-card);
-    box-shadow: var(--lift);
+    box-shadow: var(--lift-raised);
   }
   .menu .btn {
     justify-content: flex-start;
@@ -881,26 +878,33 @@
   .info {
     flex: 1;
     min-width: 0;
-    display: grid;
-    gap: 3px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
   }
   .name {
     display: flex;
     align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
+    gap: 6px;
+    flex: 0 1 auto;
+    min-width: 0;
     font-weight: 500;
+    white-space: nowrap;
   }
   .name a {
     color: var(--foam);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .tag {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    height: 20px;
     font-size: 11px;
     font-weight: 500;
-    padding: 2px 8px;
+    padding: 0 7px;
     border-radius: 999px;
     background: var(--rope);
     color: var(--mist);
@@ -910,24 +914,44 @@
     color: var(--signal-text);
   }
   .details {
+    flex: 1;
+    min-width: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
+    align-items: center;
+    gap: 2px 12px;
     font-size: 12px;
+    white-space: nowrap;
+    flex-wrap: wrap;
+  }
+  .details > * {
+    flex: none;
+  }
+  .details .mono.path {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .details .ok {
     color: var(--afloat-text);
   }
   .row-actions {
     display: flex;
-    gap: 4px;
+    flex: none;
+    gap: 2px;
+  }
+  .row-actions .btn {
+    height: 28px;
+    padding: 0 8px;
+    font-size: 12.5px;
   }
   .danger {
     color: var(--adrift-text);
   }
   .rename {
     display: flex;
-    gap: 8px;
+    flex: 1;
+    gap: 6px;
     flex-wrap: wrap;
   }
   .rename .field {
@@ -935,11 +959,11 @@
   }
   .add {
     display: grid;
-    gap: 12px;
+    gap: 10px;
   }
   .pending {
     display: grid;
-    gap: 10px;
+    gap: 8px;
   }
   .pending-list {
     list-style: none;
@@ -953,7 +977,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 8px 0;
+    padding: 6px 0;
     border-bottom: 1px solid var(--rope);
     flex-wrap: wrap;
   }
@@ -1021,7 +1045,7 @@
   }
   .snip {
     margin: 0;
-    padding: 12px 14px;
+    padding: 10px 12px;
     background: var(--well);
     border-radius: var(--r-md);
     font: 12px/1.6 var(--mono);
@@ -1042,7 +1066,7 @@
   }
   .watchdog {
     display: grid;
-    gap: 16px;
+    gap: 12px;
   }
   .wd-head {
     display: flex;
@@ -1100,17 +1124,30 @@
     padding-top: 12px;
   }
 
+  @media (max-width: 900px) {
+    /* meta drops to its own line instead of squeezing the name/actions */
+    .info {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
+    .details {
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      white-space: normal;
+      row-gap: 2px;
+    }
+  }
   @media (max-width: 767px) {
     .wd-grid {
       grid-template-columns: minmax(0, 1fr);
     }
     .row {
       flex-wrap: wrap;
-      padding: 12px 14px;
+      padding: 8px 12px;
     }
     .row-actions {
       width: 100%;
-      padding-left: 22px;
+      padding-left: 18px;
     }
   }
 </style>

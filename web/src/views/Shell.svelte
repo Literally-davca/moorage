@@ -610,7 +610,7 @@
 </script>
 
 <div class="shell" class:nav-open={navOpen}>
-  <header class="topnav card">
+  <header class="topnav panel">
     <button class="btn btn-ghost nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen} aria-label={t('nav.toggleStacksMenu')}>
       <Icon name={navOpen ? 'x' : 'menu'} />
     </button>
@@ -668,6 +668,7 @@
         <input type="checkbox" checked={picked.includes(s.name)} disabled={!can || pickRunning} onchange={() => togglePick(s.name)} />
         <span class="dot {s.status}" title={t(`status.${s.status}`)}></span>
         <span class="name">{disp}</span>
+        {#if s.total}<span class="svc num" class:partial={s.running > 0 && s.running < s.total} title={t('palette.running', { running: s.running, total: s.total })}>{s.running}/{s.total}</span>{/if}
       </label>
     {:else}
       <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
@@ -675,6 +676,7 @@
         <span class="dot {s.status}" title={t(`status.${s.status}`)}></span>
         <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
         <span class="name">{disp}</span>
+        {#if s.total}<span class="svc num" class:partial={s.running > 0 && s.running < s.total} title={t('palette.running', { running: s.running, total: s.total })}>{s.running}/{s.total}</span>{/if}
         {#if s.busy || s.coolifyDeploying}<span class="busy" title={t('shell.operationRunning')}></span>{/if}
         {#if !s.managed && !s.coolifyUuid}<span class="ro" title={t('shell.readOnly')}><Icon name="lock" /></span>{/if}
       </a>
@@ -682,7 +684,7 @@
   {/snippet}
 
   <div class="body" class:collapsed={sideCollapsed}>
-    <aside class="side card" aria-label={t('shell.stacks')}>
+    <aside class="side panel" aria-label={t('shell.stacks')}>
       <div class="side-top">
         <div class="hostsw" use:dismiss={() => (hostMenu = false)}>
           <button class="host-btn" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}
@@ -920,20 +922,20 @@
     min-height: 100svh;
     max-width: 1464px;
     margin: 0 auto;
-    padding: 0 10px 10px;
+    padding: 0 8px 8px;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
   }
   .topnav {
     position: sticky;
-    top: 6px;
+    top: 4px;
     z-index: 20;
     display: flex;
     align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
-    margin-top: 6px;
+    gap: 2px;
+    padding: 3px 6px;
+    margin-top: 4px;
   }
   .top-pages {
     display: flex;
@@ -944,9 +946,9 @@
   .pg {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 9px;
+    gap: 5px;
+    height: 28px;
+    padding: 0 8px;
     border-radius: var(--r-md);
     color: var(--mist);
     text-decoration: none;
@@ -979,7 +981,7 @@
   .body {
     display: grid;
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
     align-items: start;
     transition: grid-template-columns 200ms var(--ease-out);
   }
@@ -1002,7 +1004,7 @@
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 10px 12px;
+    padding: 9px 11px;
     background: var(--pier-raised);
     box-shadow: 0 0 0 1px var(--rope-strong), inset 3px 0 0 var(--adrift);
   }
@@ -1017,17 +1019,17 @@
   }
   .side {
     position: sticky;
-    top: 56px;
-    height: calc(100svh - 66px);
+    top: 46px;
+    height: calc(100svh - 54px);
     display: flex;
     flex-direction: column;
-    padding: 6px;
+    padding: 5px;
   }
   .side-top {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin-bottom: 4px;
+    gap: 3px;
+    margin-bottom: 3px;
   }
   .side-top .hostsw {
     flex: 1;
@@ -1036,40 +1038,40 @@
   }
   .collapse-btn {
     flex: none;
-    width: 32px;
-    height: 32px;
+    width: 30px;
+    height: 30px;
   }
   .brand {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     color: var(--foam);
     text-decoration: none;
-    margin-right: 10px;
+    margin-right: 8px;
     flex: none;
   }
   .logo {
-    width: 22px;
-    height: 22px;
-    border-radius: 7px;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
     background: var(--buoy);
     color: var(--buoy-ink);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 14px;
+    font-size: 13px;
   }
   .word {
     font-weight: 600;
-    font-size: 15px;
+    font-size: 14px;
   }
   .search {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     height: 28px;
-    padding: 0 9px;
-    margin-bottom: 4px;
+    padding: 0 8px;
+    margin-bottom: 3px;
     border-radius: var(--r-md);
     background: var(--well);
     color: var(--murk);
@@ -1103,9 +1105,9 @@
   .stack-item {
     display: flex;
     align-items: center;
-    gap: 8px;
-    height: 30px;
-    padding: 0 9px;
+    gap: 7px;
+    height: 28px;
+    padding: 0 8px;
     border-radius: var(--r-md);
     color: var(--mist);
     text-decoration: none;
@@ -1130,7 +1132,7 @@
   }
   .sel-btn {
     justify-self: start;
-    margin: -2px 0 6px;
+    margin: -1px 0 4px;
   }
   .stack-item:hover {
     background: var(--rope);
@@ -1161,7 +1163,7 @@
     bottom: -2px;
     width: 7px;
     height: 7px;
-    box-shadow: 0 0 0 2px var(--pier);
+    box-shadow: 0 0 0 2px var(--panel);
   }
   .body.collapsed .side-top {
     flex-direction: column;
@@ -1182,6 +1184,7 @@
   .body.collapsed .stack-item > .dot,
   .body.collapsed .stack-item .name,
   .body.collapsed .stack-item .ro,
+  .body.collapsed .stack-item .svc,
   .body.collapsed .stack-item .busy,
   .body.collapsed .sgrp-btn,
   .body.collapsed .side-foot {
@@ -1203,6 +1206,14 @@
     left: 0;
     right: auto;
     min-width: 210px;
+  }
+  .svc {
+    flex: none;
+    font-size: 11px;
+    color: var(--haze);
+  }
+  .svc.partial {
+    color: var(--signal-text);
   }
   .name {
     flex: 1;
@@ -1238,7 +1249,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 3px 8px;
+    padding: 2px 8px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -1281,8 +1292,8 @@
   }
   .side-foot {
     display: grid;
-    gap: 4px;
-    padding: 6px 6px 2px 9px;
+    gap: 3px;
+    padding: 5px 5px 1px 8px;
     border-top: 1px solid var(--rope);
   }
   .host {
@@ -1302,10 +1313,10 @@
   .host-btn {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     width: 100%;
-    height: 32px;
-    padding: 0 8px 0 9px;
+    height: 30px;
+    padding: 0 7px 0 8px;
     transition:
       transform 120ms var(--ease-out),
       background-color 120ms var(--ease-out);
@@ -1343,7 +1354,7 @@
     position: absolute;
     left: 0;
     right: 0;
-    top: 36px;
+    top: 34px;
     z-index: 20;
     padding: 4px;
     background: var(--pier-raised);
@@ -1357,9 +1368,9 @@
   .menu a {
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-height: 32px;
-    padding: 0 10px;
+    gap: 8px;
+    min-height: 30px;
+    padding: 0 9px;
     transition:
       transform 120ms var(--ease-out),
       background-color 120ms var(--ease-out),
@@ -1419,7 +1430,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    min-height: 32px;
+    min-height: 0;
   }
   .foot-row:first-of-type {
     min-height: 0;
@@ -1449,9 +1460,9 @@
   .tab {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    height: 30px;
-    padding: 0 9px;
+    gap: 5px;
+    height: 28px;
+    padding: 0 8px;
     transition:
       transform 120ms var(--ease-out),
       background-color 120ms var(--ease-out),
@@ -1506,8 +1517,8 @@
     align-items: center;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 10px 14px;
-    margin-bottom: 12px;
+    padding: 8px 12px;
+    margin-bottom: 8px;
     box-shadow: inset 0 0 0 1px var(--adrift);
   }
   .self-acts {
@@ -1517,8 +1528,8 @@
     flex-wrap: wrap;
   }
   .self-log {
-    padding: 10px;
-    margin-bottom: 12px;
+    padding: 9px;
+    margin-bottom: 8px;
     display: grid;
     gap: 8px;
   }
@@ -1533,8 +1544,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 12px;
-    margin-bottom: 12px;
+    padding: 7px 11px;
+    margin-bottom: 8px;
     font-size: 13px;
     color: var(--foam);
     background: var(--info-wash);
@@ -1546,8 +1557,8 @@
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
-    padding: 8px 12px;
-    margin-bottom: 12px;
+    padding: 7px 11px;
+    margin-bottom: 8px;
     max-width: 880px;
     background: var(--buoy-wash);
     box-shadow: inset 0 0 0 1px var(--rope-strong);

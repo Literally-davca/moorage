@@ -257,7 +257,7 @@
     display: grid;
     align-content: start;
     gap: 8px;
-    padding: 14px 18px;
+    padding: 14px;
     color: inherit;
     min-width: 0;
   }

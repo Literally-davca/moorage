@@ -470,6 +470,16 @@
     const vol = `${dir}:${dir}`;
     return /[\s:#"']/.test(dir) || dir.startsWith('-') ? `- "${vol.replace(/"/g, '\\"')}"` : `- ${vol}`;
   });
+  // Patch 6: notes/hints/errors live in their own card under the sticky head,
+  // so the sticky bar stays one compact block (name, status, actions, tabs).
+  const hasHeadNotes = $derived(
+    !!stack &&
+      (stack.self ||
+        !!actionError ||
+        (!stack.managed && !isCoolify && manageExternal && !stack.self && !!externalMountLine) ||
+        (!stack.managed && !isCoolify && !manageExternal && !stack.self && userPrefs().guidesMode === 'extended') ||
+        (!canTerminal && isAdmin() && stack.containers.length > 0 && !currentHost()?.readOnly && userPrefs().guidesMode === 'extended')),
+  );
   async function runExternal(action: string) {
     actionError = '';
     try {
@@ -732,7 +742,7 @@
               <span class="meta ro"><Icon name="lock" /> {t('stack.readOnly')}</span>
             {/if}
             {#if stack.urls?.length}
-              {#each stack.urls.slice(0, 3) as u (u)}
+              {#each stack.urls.slice(0, 2) as u (u)}
                 <a class="head-url" href={u} target="_blank" rel="noopener noreferrer" title={u}>
                   <Icon name="external" /> <span>{shortUrlLabel(u)}</span>
                 </a>
@@ -867,89 +877,6 @@
           </div>
         {/if}
       </div>
-      {#if stack.self}
-        <p class="note">
-          {t('stack.selfNoteBefore')} <strong>{t('stack.applyRestart')}</strong> {t('stack.selfNoteAfter')}
-          <a href="#/settings/hosts">{t('stack.selfNoteLink')}</a>.
-        </p>
-        {#if stack.selfPending}
-          <p class="self-pending" role="status">
-            <Icon name="alert" /> <strong>{t('stack.savedNotApplied')}</strong> {t('stack.savedNotAppliedBody')}
-            <strong>{t('stack.applyRestart')}</strong> {t('stack.savedNotAppliedAfter')}
-          </p>
-        {/if}
-        {#if selfMsg}<p class="note" role="status">{selfMsg}</p>{/if}
-        {#if stack.selfResult && !stack.selfResult.ok}
-          <p class="error-text" role="alert"
-            use:notice={{ id: 'self-result', severity: 'error', title: t('stack.lastApplyFailed'), text: stack.selfResult.message, stack: name, hostId: app.host }}>
-            {t('stack.lastApplyAt', { when: new Date(stack.selfResult.at).toLocaleString(), message: stack.selfResult.message })}
-          </p>
-        {:else if stack.selfResult?.unverified}
-          <p class="self-pending" role="status">
-            <Icon name="alert" /> {t('stack.lastApplyAt', { when: new Date(stack.selfResult.at).toLocaleString(), message: stack.selfResult.message })}
-          </p>
-        {/if}
-      {/if}
-      {#if !stack.managed && !isCoolify && manageExternal && !stack.self && externalMountLine}
-        <div
-          style="margin-top:10px"
-          use:notice={{
-            id: 'ext-mount:' + name,
-            severity: 'warning',
-            title: t('stack.extMountTitle'),
-            text: t('stack.extMountNotice', { dir: stack.location ?? '' }),
-            stack: name,
-            hostId: app.host,
-            fix: externalMountLine,
-          }}
-        >
-          <SetupHint
-            tone="warn"
-            title={t('stack.extMountTitle')}
-            detail={t('stack.extMountDetail', { dir: stack.location ?? '' })}
-            snippet={externalMountLine}
-          />
-          {#if assistantOn}
-            <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px"
-              onclick={() => askAssistant(t('stack.askAssistantMount', { name }))}>
-              <Icon name="message" /> {t('stack.askAssistant')}
-            </button>
-          {/if}
-        </div>
-      {/if}
-      {#if !stack.managed && !isCoolify && !manageExternal && !stack.self && userPrefs().guidesMode === 'extended'}
-        <div style="margin-top:10px">
-          <SetupHint
-            title={t('stack.externalTitle')}
-            detail={t('stack.externalDetail')}
-            snippet="MOORAGE_MANAGE_EXTERNAL=true"
-            actionLabel={t('stack.checkHostLocks')}
-            actionHref="#/settings/general"
-          />
-        </div>
-      {/if}
-      {#if !canTerminal && isAdmin() && stack.containers.length > 0 && !currentHost()?.readOnly && userPrefs().guidesMode === 'extended'}
-        <div style="margin-top:10px">
-          <SetupHint
-            title={t('stack.terminalDisabledTitle')}
-            detail={t('stack.terminalDisabledDetail')}
-            snippet="MOORAGE_TERMINAL=true"
-            actionLabel={t('stack.envLocks')}
-            actionHref="#/settings/general"
-          />
-        </div>
-      {/if}
-      {#if actionError}
-        <div class="err-row" use:notice={{ id: 'action-error:' + name, severity: 'error', title: t('stack.actionFailed', { name }), text: actionError, stack: name, hostId: app.host }}>
-          <p class="error-text" role="alert">{actionError}</p>
-          {#if assistantOn}
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => askAssistant(t('stack.askAssistantWhy', { name, error: actionError }))}>
-              <Icon name="message" /> {t('stack.askAssistant')}
-            </button>
-          {/if}
-        </div>
-      {/if}
-
       <div class="tabs" role="tablist" bind:this={tablistEl}>
         {#if tabBar.show}
           <span class="tab-underline" aria-hidden="true" style="transform:translate({tabBar.left}px,{tabBar.top}px);width:{tabBar.width}px"></span>
@@ -985,6 +912,93 @@
         {/if}
       </div>
     </section>
+
+    {#if hasHeadNotes}
+      <section class="card card-pad head-notes">
+        {#if stack.self}
+          <p class="note">
+            {t('stack.selfNoteBefore')} <strong>{t('stack.applyRestart')}</strong> {t('stack.selfNoteAfter')}
+            <a href="#/settings/hosts">{t('stack.selfNoteLink')}</a>.
+          </p>
+          {#if stack.selfPending}
+            <p class="self-pending" role="status">
+              <Icon name="alert" /> <strong>{t('stack.savedNotApplied')}</strong> {t('stack.savedNotAppliedBody')}
+              <strong>{t('stack.applyRestart')}</strong> {t('stack.savedNotAppliedAfter')}
+            </p>
+          {/if}
+          {#if selfMsg}<p class="note" role="status">{selfMsg}</p>{/if}
+          {#if stack.selfResult && !stack.selfResult.ok}
+            <p class="error-text" role="alert"
+              use:notice={{ id: 'self-result', severity: 'error', title: t('stack.lastApplyFailed'), text: stack.selfResult.message, stack: name, hostId: app.host }}>
+              {t('stack.lastApplyAt', { when: new Date(stack.selfResult.at).toLocaleString(), message: stack.selfResult.message })}
+            </p>
+          {:else if stack.selfResult?.unverified}
+            <p class="self-pending" role="status">
+              <Icon name="alert" /> {t('stack.lastApplyAt', { when: new Date(stack.selfResult.at).toLocaleString(), message: stack.selfResult.message })}
+            </p>
+          {/if}
+        {/if}
+        {#if !stack.managed && !isCoolify && manageExternal && !stack.self && externalMountLine}
+          <div
+
+            use:notice={{
+              id: 'ext-mount:' + name,
+              severity: 'warning',
+              title: t('stack.extMountTitle'),
+              text: t('stack.extMountNotice', { dir: stack.location ?? '' }),
+              stack: name,
+              hostId: app.host,
+              fix: externalMountLine,
+            }}
+          >
+            <SetupHint
+              tone="warn"
+              title={t('stack.extMountTitle')}
+              detail={t('stack.extMountDetail', { dir: stack.location ?? '' })}
+              snippet={externalMountLine}
+            />
+            {#if assistantOn}
+              <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px"
+                onclick={() => askAssistant(t('stack.askAssistantMount', { name }))}>
+                <Icon name="message" /> {t('stack.askAssistant')}
+              </button>
+            {/if}
+          </div>
+        {/if}
+        {#if !stack.managed && !isCoolify && !manageExternal && !stack.self && userPrefs().guidesMode === 'extended'}
+          <div>
+            <SetupHint
+              title={t('stack.externalTitle')}
+              detail={t('stack.externalDetail')}
+              snippet="MOORAGE_MANAGE_EXTERNAL=true"
+              actionLabel={t('stack.checkHostLocks')}
+              actionHref="#/settings/general"
+            />
+          </div>
+        {/if}
+        {#if !canTerminal && isAdmin() && stack.containers.length > 0 && !currentHost()?.readOnly && userPrefs().guidesMode === 'extended'}
+          <div>
+            <SetupHint
+              title={t('stack.terminalDisabledTitle')}
+              detail={t('stack.terminalDisabledDetail')}
+              snippet="MOORAGE_TERMINAL=true"
+              actionLabel={t('stack.envLocks')}
+              actionHref="#/settings/general"
+            />
+          </div>
+        {/if}
+        {#if actionError}
+          <div class="err-row" use:notice={{ id: 'action-error:' + name, severity: 'error', title: t('stack.actionFailed', { name }), text: actionError, stack: name, hostId: app.host }}>
+            <p class="error-text" role="alert">{actionError}</p>
+            {#if assistantOn}
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => askAssistant(t('stack.askAssistantWhy', { name, error: actionError }))}>
+                <Icon name="message" /> {t('stack.askAssistant')}
+              </button>
+            {/if}
+          </div>
+        {/if}
+      </section>
+    {/if}
 
     {#if moveOpen}
       <MovePanel {name} onClose={() => (moveOpen = false)} />
@@ -1035,7 +1049,6 @@
         onTab={(t) => { editingOverview = false; tab = t; }}
         onReloadStack={() => void load()}
         onTerminal={(t) => (activeTerm = t)}
-        onRunAction={(act) => void run(act)}
         onSetImgPolicy={(p) => void setImgPolicy(p)}
       onSetTagLevel={(l) => void setTagLevel(l)}
         onCheckImages={() => void checkImagesNow()}
@@ -1153,11 +1166,27 @@
   .stackview {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 8px;
   }
-  /* Denser head card: identity, actions and the tab row read as one block. */
+  /* Patch 6: the head sticks under the shell topnav (same 46px offset as
+     the sidebar) so name, status, Deploy/Restart/Stop and the tab row stay
+     reachable while the overview scrolls. Notes moved to .head-notes. */
   .head {
-    padding: 14px 18px 8px;
+    position: sticky;
+    top: 46px;
+    z-index: 15;
+    padding: 10px 14px 6px;
+    box-shadow: var(--lift), 0 10px 24px -18px oklch(0.12 0.02 var(--hue) / 0.55);
+  }
+  .head-notes {
+    display: grid;
+    gap: 8px;
+    padding: 10px 14px;
+  }
+  .head-notes .note,
+  .head-notes .self-pending,
+  .head-notes .err-row {
+    margin-top: 0;
   }
   .err-row {
     display: flex;
@@ -1183,12 +1212,20 @@
   .head-row {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 16px;
+    align-items: center;
+    gap: 8px 14px;
     flex-wrap: wrap;
   }
+  /* name and status share one line; URLs/badges wrap under only if needed */
+  .ident {
+    display: flex;
+    align-items: center;
+    gap: 4px 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
   .title {
-    font-size: 20px;
+    font-size: 17px;
     line-height: 1.2;
     font-weight: 600;
     letter-spacing: -0.015em;
@@ -1197,9 +1234,9 @@
   .sub {
     display: flex;
     align-items: center;
-    gap: 6px 8px;
-    margin-top: 6px;
+    gap: 4px 7px;
     flex-wrap: wrap;
+    min-width: 0;
   }
   .badge .dot {
     width: 6px;
@@ -1214,14 +1251,14 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    padding: 2px 9px;
+    padding: 1px 8px;
     border-radius: 999px;
     background: var(--buoy-wash);
     color: var(--buoy-text);
     font-size: 12px;
     font-weight: 500;
     text-decoration: none;
-    max-width: 240px;
+    max-width: 200px;
   }
   .head-url span {
     overflow: hidden;
@@ -1233,9 +1270,22 @@
   }
   .actions {
     display: flex;
-    gap: 6px;
+    gap: 5px;
     flex-wrap: wrap;
     align-items: center;
+    margin-left: auto;
+  }
+  .head .btn {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12.5px;
+  }
+  .head .btn-icon {
+    width: 30px;
+    padding: 0;
+  }
+  .head .split-arrow {
+    padding: 0 6px;
   }
   /* Action hierarchy: Deploy/Redeploy/Start is the filled primary, Restart an
      outline, Stop/Force-rebuild quiet (no outline, danger tint on hover). */
@@ -1343,8 +1393,10 @@
   }
   .tabs {
     position: relative;
-    margin-top: 12px;
+    margin-top: 8px;
     margin-left: -4px;
+    border-top: 1px solid var(--rope);
+    padding-top: 4px;
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
@@ -1357,7 +1409,9 @@
   }
   .tabs .tab {
     flex: none;
-    padding: 0 10px;
+    height: 28px;
+    padding: 0 9px;
+    font-size: 12.5px;
   }
   .tab-underline {
     position: absolute;
@@ -1431,5 +1485,14 @@
     height: 26px;
     padding: 0 10px;
     font-size: 12px;
+  }
+  @media (max-width: 767px) {
+    .head {
+      top: 54px;
+      padding: 9px 12px 5px;
+    }
+    .actions {
+      margin-left: 0;
+    }
   }
 </style>

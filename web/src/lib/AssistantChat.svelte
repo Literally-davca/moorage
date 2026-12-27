@@ -100,7 +100,7 @@
     if (!box) return;
     box.style.height = 'auto';
     const line = 20;
-    box.style.height = Math.min(Math.max(box.scrollHeight, line * 2 + 16), line * 8 + 16) + 'px';
+    box.style.height = Math.min(Math.max(box.scrollHeight, line + 14), line * 8 + 14) + 'px';
   }
   $effect(() => {
     void chat.input;
@@ -597,20 +597,20 @@
       <textarea
         bind:this={box}
         class="input"
-        rows="2"
+        rows="1"
         bind:value={chat.input}
         onkeydown={onKey}
         onpaste={(e) => {
           const files = e.clipboardData?.files;
           if (files?.length) { e.preventDefault(); void attach(files); }
         }}
-        placeholder="Ask… (Enter to send, / for commands)"
+        placeholder="Ask…  (Enter to send, / for commands)"
         aria-label="Message"
       ></textarea>
       {#if chat.busy}
-        <button type="button" class="btn" onclick={stop} title="Stop (Esc)">Stop</button>
+        <button type="button" class="btn send" onclick={stop} title="Stop (Esc)">Stop</button>
       {:else}
-        <button type="submit" class="btn btn-primary" disabled={(!chat.input.trim() && !chat.files.length) || bytes > MAX_MESSAGE_BYTES}>Send</button>
+        <button type="submit" class="btn btn-primary send" disabled={(!chat.input.trim() && !chat.files.length) || bytes > MAX_MESSAGE_BYTES}>Send</button>
       {/if}
     </form>
     {#if bytes > 4000}
@@ -628,26 +628,29 @@
     min-height: 0;
     height: 100%;
     position: relative;
-    gap: 6px;
+    gap: 5px;
   }
   .log {
     overflow: auto;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    gap: 12px;
+    gap: 10px;
     min-height: 0;
-    padding-right: 4px;
+    padding-right: 3px;
   }
   .empty {
     display: grid;
-    gap: 10px;
-    padding: 8px 0;
+    gap: 8px;
+    padding: 6px 0;
   }
   .sugg {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
+    gap: 5px;
+  }
+  .sugg .btn {
+    border-radius: 999px;
   }
   .small {
     font-size: 12px;
@@ -659,14 +662,16 @@
     gap: 2px;
   }
   .bubble {
-    padding: 8px 10px;
-    border-radius: var(--r-md);
+    padding: 7px 10px;
+    border-radius: 12px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
   .user {
     background: var(--info-wash);
-    max-width: 90%;
+    border-bottom-right-radius: 4px;
+    max-width: 88%;
+    font-size: 13.5px;
   }
   .paste {
     max-height: 240px;
@@ -676,16 +681,28 @@
   }
   .answer {
     display: grid;
-    gap: 6px;
+    gap: 5px;
     min-width: 0;
+    font-size: 13.5px;
   }
   .faded {
     opacity: 0.45;
   }
+  .thinking,
+  .steps {
+    max-width: calc(100% - 16px);
+    justify-self: start;
+    width: fit-content;
+    min-width: min(240px, 100%);
+    padding: 5px 8px;
+    border-radius: var(--r-md);
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px var(--rope);
+  }
   .thinking {
     display: grid;
     gap: 2px;
-    min-width: 0;
+    min-width: min(240px, calc(100% - 16px));
   }
   .think-head {
     display: flex;
@@ -696,10 +713,11 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 12px;
     text-align: left;
-    padding: 2px 0;
+    padding: 1px 0;
     cursor: pointer;
+    max-width: 100%;
   }
   .chev {
     display: inline-flex;
@@ -729,32 +747,32 @@
     min-width: 0;
   }
   .think-text {
-    margin: 2px 0 0 18px;
+    margin: 2px 0 1px 16px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 12px;
     line-height: 1.45;
     color: var(--mist, inherit);
-    max-height: 220px;
+    max-height: 160px;
     overflow: auto;
     border-left: 2px solid var(--rope-stronger);
-    padding-left: 10px;
+    padding-left: 8px;
   }
   .steps {
     list-style: none;
     margin: 0;
-    padding: 0 0 0 2px;
     display: grid;
-    gap: 4px;
-    min-width: 0;
+    gap: 0;
   }
   .step {
     display: grid;
     gap: 1px;
     min-width: 0;
-    border-left: 2px solid var(--rope-stronger);
-    padding-left: 10px;
+    padding: 3px 0;
+  }
+  .step + .step {
+    border-top: 1px solid var(--rope);
   }
   .step-head {
     display: flex;
@@ -764,11 +782,12 @@
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 12.5px;
+    font-size: 12px;
     text-align: left;
     padding: 1px 0;
     cursor: pointer;
     min-width: 0;
+    max-width: 100%;
   }
   .step-title {
     overflow: hidden;
@@ -802,14 +821,16 @@
     }
   }
   .step-args {
-    font-size: 11.5px;
+    font-size: 11px;
+    padding-left: 17px;
     opacity: 0.75;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
   .step-preview {
-    font-size: 12px;
+    font-size: 11.5px;
+    padding-left: 17px;
     opacity: 0.8;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -820,18 +841,18 @@
   }
   .read-box {
     display: grid;
-    gap: 4px;
-    margin-top: 2px;
+    gap: 3px;
+    margin: 2px 0 1px 17px;
   }
   .read-args,
   .read-result {
     margin: 0;
     max-height: 320px;
     overflow: auto;
-    font-size: 11.5px;
+    font-size: 11px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
-    padding: 6px 8px;
+    padding: 5px 7px;
     border-radius: var(--r-sm);
     background: var(--well);
   }
@@ -876,9 +897,10 @@
   }
   .card-act {
     display: grid;
-    gap: 6px;
+    gap: 5px;
     padding: 8px 10px;
-    border-radius: var(--r-md);
+    border-radius: var(--r-card);
+    font-size: 13px;
     box-shadow: inset 0 0 0 1px var(--info);
   }
   .card-act.self {
@@ -977,14 +999,14 @@
     font-style: italic;
   }
   .status {
-    font-size: 12.5px;
+    font-size: 12px;
     display: flex;
     align-items: center;
     gap: 7px;
   }
   .new-below {
     position: absolute;
-    bottom: 70px;
+    bottom: 62px;
     left: 50%;
     transform: translateX(-50%);
   }
@@ -1002,9 +1024,9 @@
   }
   .slash {
     display: grid;
-    border-radius: var(--r-md);
+    border-radius: var(--r-card);
     box-shadow: var(--lift-raised);
-    background: var(--well);
+    background: var(--pier-raised);
     overflow: hidden;
   }
   .slash button {
@@ -1031,24 +1053,54 @@
   }
   .compose {
     display: flex;
-    gap: 6px;
+    gap: 4px;
     align-items: end;
+    padding: 5px;
+    border-radius: 16px;
+    background: var(--well);
+    box-shadow: inset 0 0 0 1px var(--rope-strong);
+    transition: box-shadow 140ms var(--ease-out);
+  }
+  .compose:focus-within {
+    box-shadow:
+      inset 0 0 0 1px var(--buoy),
+      0 0 0 3px var(--buoy-wash);
+  }
+  .compose > p {
+    flex: 1;
+    padding: 6px 8px;
+  }
+  .compose .attach {
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--haze);
+    flex: none;
+  }
+  .compose .send {
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 999px;
+    flex: none;
   }
   .input {
     flex: 1;
+    min-width: 0;
     resize: none;
-    font: 400 14px/20px var(--font);
-    padding: 8px 10px;
+    font: 400 13.5px/20px var(--font);
+    padding: 6px 6px;
     border: 0;
-    border-radius: var(--r-md);
-    background: var(--well);
+    border-radius: 10px;
+    background: transparent;
     color: inherit;
-    box-shadow: inset 0 0 0 1px var(--rope-strong);
-    min-height: 56px;
+    min-height: 34px;
+  }
+  .input::placeholder {
+    color: var(--murk);
   }
   .input:focus-visible {
-    outline: 2px solid var(--buoy);
-    outline-offset: 1px;
+    outline: none;
   }
   .counter {
     font-size: 11.5px;

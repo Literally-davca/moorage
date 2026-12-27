@@ -148,7 +148,7 @@
 <style>
   .pres {
     display: grid;
-    gap: 14px;
+    gap: 12px;
   }
   .seg {
     display: grid;
@@ -205,7 +205,7 @@
   .part-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 8px 16px;
+    gap: 8px 12px;
   }
   .part {
     display: inline-flex;
@@ -222,7 +222,7 @@
   }
   .preview {
     margin-top: 6px;
-    padding: 12px 14px;
+    padding: 10px 12px;
     border-radius: var(--r-md);
     background: var(--well);
     box-shadow: inset 3px 0 0 var(--buoy), inset 0 0 0 1px var(--rope);

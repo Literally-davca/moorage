@@ -126,7 +126,6 @@
     onTab,
     onReloadStack,
     onTerminal,
-    onRunAction,
     onSetImgPolicy,
     onSetTagLevel,
     onCheckImages,
@@ -159,7 +158,6 @@
     onTab: (tab: TabId) => void;
     onReloadStack: () => void;
     onTerminal: (t: { containerId: string; containerName: string; service: string }) => void;
-    onRunAction: (action: string) => void;
     onSetImgPolicy: (p: ImagePolicy) => void;
     onSetTagLevel: (l: TagLevel) => void;
     onCheckImages: () => void;
@@ -474,7 +472,7 @@
   }
 
   const normUrl = (u: string) => u.replace(/\/+$/, '').toLowerCase();
-  const headerUrls = $derived(new Set((stack.urls ?? []).slice(0, 3).map(normUrl)));
+  const headerUrls = $derived(new Set((stack.urls ?? []).slice(0, 2).map(normUrl)));
   const ownUrls = (urls: string[] | undefined) => (urls ?? []).filter((u) => !headerUrls.has(normUrl(u)));
 
   function depHref(hostId: string, name: string): string {
@@ -760,11 +758,6 @@
                                 <Icon name={canTerminal ? 'terminal' : 'lock'} /> {t('stack.terminal')}
                               </button>
                             {/if}
-                            {#if editable && !stack.self}
-                              <button type="button" class="btn btn-sm" disabled={stack.busy || stack.running === 0} onclick={() => onRunAction('restart')}>
-                                <Icon name="refresh" /> {t('stack.restart')}
-                              </button>
-                            {/if}
                           </div>
                           <div class="svc-sub meta">
                             {#if urls.length > 0}
@@ -800,7 +793,7 @@
                         </div>
                       {/each}
                     </div>
-                    {#if statNote}<p class="meta" style="margin-top:8px">– {statNote}</p>{/if}
+                    {#if statNote}<p class="meta" style="margin-top:5px">– {statNote}</p>{/if}
                   {/if}
                 {:else if id === 'activity'}
                   <div class="sec-head">
@@ -817,7 +810,7 @@
                     <p class="meta">{t('stack.activityEmpty')}</p>
                   {:else}
                     <div class="tl">
-                      {#each activity.slice(0, 5) as e (e.key)}
+                      {#each activity.slice(0, 4) as e (e.key)}
                         <div class="tl-row">
                           <span class="meta num when">{relTime(e.at)}</span>
                           <span class="mark {activityMark(e)}"></span>
@@ -1032,14 +1025,14 @@
 <style>
   .ov-wrap {
     display: grid;
-    gap: 10px;
+    gap: 8px;
   }
   .tray {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
-    padding: 8px 12px;
+    padding: 6px 10px;
   }
   .tray.over {
     outline: 2px dashed var(--buoy);
@@ -1065,13 +1058,13 @@
   }
   .two {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 10px;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    gap: 8px;
     align-items: start;
   }
   .col {
     display: grid;
-    gap: 10px;
+    gap: 8px;
     align-content: start;
     min-height: 60px;
   }
@@ -1080,11 +1073,12 @@
     outline-offset: 4px;
     border-radius: var(--r-card);
   }
-  /* Denser cards than the global card-pad, with a short stagger on entry
-     (the global reduced-motion rule in app.css turns it off). */
+  /* Patch 6: 14px card padding everywhere, small muted section titles so
+     the content (not the headings) carries the hierarchy. Short stagger on
+     entry (the global reduced-motion rule in app.css turns it off). */
   .w {
     position: relative;
-    padding: 12px 16px;
+    padding: 14px;
     animation: m23-stagger 200ms var(--ease-out) backwards;
   }
   .col .w:nth-child(2) {
@@ -1129,25 +1123,32 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 2px 10px;
-    margin-bottom: 6px;
+    margin-bottom: 5px;
+  }
+  .w .section-title {
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--haze);
   }
   .sec-head .linkish {
     white-space: nowrap;
   }
   .attn-stack {
     display: grid;
-    gap: 8px;
+    gap: 6px;
   }
   .attn-list {
     display: grid;
-    gap: 6px;
+    gap: 5px;
   }
   .attn {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     flex-wrap: wrap;
-    padding: 8px 10px;
+    padding: 6px 9px;
     border-radius: var(--r-md);
     background: var(--signal-wash);
     color: var(--signal-text);
@@ -1170,9 +1171,9 @@
   .svc {
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto;
-    gap: 3px 10px;
+    gap: 2px 9px;
     align-items: center;
-    padding: 7px 2px;
+    padding: 5px 2px;
     border-top: 1px solid var(--rope);
   }
   .svc:first-child {
@@ -1185,7 +1186,8 @@
   .svc-main {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
+    font-size: 13px;
     flex-wrap: wrap;
     min-width: 0;
   }
@@ -1197,15 +1199,24 @@
   }
   .svc-acts {
     display: flex;
-    gap: 6px;
+    gap: 4px;
     flex-wrap: wrap;
+  }
+  .svc-acts .btn-sm {
+    box-shadow: none;
+    color: var(--haze);
+  }
+  .svc-acts .btn-sm:hover {
+    color: var(--foam);
+    background: var(--rope);
   }
   .svc-sub {
     grid-column: 2 / -1;
     display: flex;
     align-items: center;
-    gap: 8px 12px;
+    gap: 3px 10px;
     flex-wrap: wrap;
+    font-size: 12px;
   }
   .svc-url {
     display: inline-flex;
@@ -1219,13 +1230,13 @@
   }
   .tl {
     display: grid;
-    gap: 6px;
-    font-size: 13px;
+    gap: 4px;
+    font-size: 12.5px;
   }
   .tl-row {
     display: grid;
-    grid-template-columns: 70px 10px minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: 62px 8px minmax(0, 1fr);
+    gap: 7px;
     align-items: baseline;
   }
   .when {
@@ -1252,11 +1263,11 @@
   }
   .chk-list {
     display: grid;
-    gap: 8px;
+    gap: 6px;
   }
   .chk-item {
     display: grid;
-    gap: 5px;
+    gap: 3px;
     color: inherit;
     text-decoration: none;
   }
@@ -1276,9 +1287,9 @@
   }
   .kv {
     display: grid;
-    grid-template-columns: 82px minmax(0, 1fr);
-    gap: 4px 10px;
-    font-size: 13px;
+    grid-template-columns: 78px minmax(0, 1fr);
+    gap: 3px 10px;
+    font-size: 12.5px;
     margin: 0;
   }
   .kv dt {
@@ -1289,8 +1300,8 @@
     overflow-wrap: anywhere;
   }
   .img-box {
-    margin-top: 10px;
-    padding-top: 10px;
+    margin-top: 8px;
+    padding-top: 8px;
     border-top: 1px solid var(--rope);
     display: grid;
     gap: 8px;
@@ -1374,8 +1385,8 @@
   }
   .first-setup {
     display: grid;
-    gap: 8px;
-    padding: 12px 16px;
+    gap: 7px;
+    padding: 14px;
     border-left: 3px solid var(--buoy);
   }
   .fs-head {

@@ -510,13 +510,13 @@
     justify-content: space-between;
     flex-wrap: wrap;
     gap: 10px;
-    padding: 10px 16px;
+    padding: 7px 14px;
     margin-bottom: 10px;
     font-size: 13px;
     color: var(--foam);
   }
   .note {
-    padding: 8px 16px;
+    padding: 7px 14px;
     font-size: 12px;
   }
   .entry.static {
@@ -557,7 +557,7 @@
     font-size: 12px;
   }
   .more {
-    padding: 8px 16px 4px;
+    padding: 6px 14px 4px;
   }
   .history {
     display: grid;
@@ -579,7 +579,7 @@
     font-weight: 500;
     letter-spacing: 0.04em;
     color: var(--haze);
-    padding: 12px 16px 6px;
+    padding: 8px 14px 4px;
   }
   ul {
     list-style: none;
@@ -654,17 +654,17 @@
     padding-bottom: 8px;
   }
   .pad {
-    padding: 20px;
+    padding: 14px;
   }
   .pad-x {
-    padding: 0 20px 12px;
+    padding: 0 14px 10px;
   }
   .dhead {
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
-    padding: 18px 20px 14px;
+    gap: 12px;
+    padding: 12px 14px 10px;
     flex-wrap: wrap;
   }
   .dtitle {
@@ -695,7 +695,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 20px;
+    padding: 7px 14px;
     font-size: 13px;
   }
   .fstatus {

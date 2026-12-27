@@ -205,7 +205,7 @@
   .cols {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px 24px;
+    gap: 8px 16px;
   }
   .lbl {
     font-size: 12px;
@@ -235,6 +235,7 @@
   }
   .sub {
     font-size: 12px;
+    color: var(--haze);
   }
   .warn {
     display: flex;

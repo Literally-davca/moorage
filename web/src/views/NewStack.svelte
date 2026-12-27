@@ -681,7 +681,7 @@ CMD ["node", "server.js"]
   .new {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
+    gap: 12px;
     max-width: 920px;
   }
   .head {
@@ -761,7 +761,7 @@ CMD ["node", "server.js"]
     display: flex;
     gap: 10px;
     margin-top: 10px;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
     background: var(--adrift-wash);
     color: var(--adrift-text);
@@ -769,7 +769,7 @@ CMD ["node", "server.js"]
     white-space: pre-wrap;
   }
   .dlg {
-    padding: 22px 24px 20px;
+    padding: 18px 20px 16px;
     display: grid;
     gap: 12px;
   }

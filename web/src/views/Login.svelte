@@ -127,7 +127,7 @@
 <style>
   .form {
     display: grid;
-    gap: 16px;
+    gap: 12px;
   }
   .wide {
     width: 100%;

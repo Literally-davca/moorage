@@ -3,7 +3,8 @@
   import { api, type AddonInfo } from '../lib/api';
   import { app, isAdmin, type SettingsTab } from '../lib/state.svelte';
   import { CONFIGURABLE_ADDONS, addonSettingsHref } from '../lib/addonSettings';
-  import SectionNav, { type SectionGroup, type SectionItem } from '../lib/SectionNav.svelte';
+  import type { SectionGroup, SectionItem } from '../lib/SectionNav.svelte';
+  import Icon from '../lib/Icon.svelte';
   import type { IconName } from '../lib/Icon.svelte';
   import HostsView from './HostsView.svelte';
   import GeneralSettingsView from './GeneralSettingsView.svelte';
@@ -97,9 +98,33 @@
 
   const activeTab = $derived<SettingsTab>(tab !== 'hosts' && !isAdmin() ? 'hosts' : tab);
   const currentNavId = $derived(activeTab === 'addon' && addon ? `addon:${addon}` : activeTab);
+  // patch 6: one compact settings column (icon + label + state note) instead of
+  // the wide second menu; sections stay as small headings in the same column.
+  const problems = $derived(groups.flatMap((g) => g.items).filter((i) => i.tone === 'warn' || i.tone === 'bad'));
 </script>
 
-<SectionNav label="Settings sections" {groups} current={currentNavId}>
+<div class="set-page">
+  <nav class="panel set-nav" aria-label="Settings sections">
+    {#if problems.length}
+      <p class="attn">
+        <strong>{problems.length} need{problems.length === 1 ? 's' : ''} attention</strong>
+        · {problems.map((p) => p.label).join(', ')}
+      </p>
+    {/if}
+    {#each groups as g, gi (gi)}
+      {#if g.label}<div class="sect">{g.label}</div>{/if}
+      {#each g.items as it (it.id)}
+        <a class="item" href={it.href} aria-current={currentNavId === it.id ? 'page' : undefined}
+          target={it.external ? '_blank' : undefined} rel={it.external ? 'noopener noreferrer' : undefined} title={it.note ? `${it.label} · ${it.note}` : it.label}>
+          <Icon name={it.icon} />
+          <span class="lbl">{it.label}</span>
+          {#if it.external}<Icon name="external" />{/if}
+          {#if it.note}<small class="note {it.tone ?? ''}">{it.note}</small>{/if}
+        </a>
+      {/each}
+    {/each}
+  </nav>
+  <div class="set-body">
   {#if activeTab === 'hosts'}
     <HostsView onChanged={onHostsChanged} />
   {:else if activeTab === 'general'}
@@ -129,4 +154,116 @@
   {:else if activeTab === 'proxy'}
     <ProxyView />
   {/if}
-</SectionNav>
+  </div>
+</div>
+
+<style>
+  .set-page {
+    display: grid;
+    grid-template-columns: 188px minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
+  }
+  .set-nav {
+    position: sticky;
+    top: 46px;
+    display: grid;
+    gap: 1px;
+    padding: 5px;
+  }
+  .set-body {
+    min-width: 0;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+  }
+  .attn {
+    margin: 0 0 4px;
+    padding: 6px 8px;
+    border-radius: var(--r-md);
+    background: var(--well);
+    color: var(--mist);
+    font-size: 12px;
+  }
+  .attn strong {
+    color: var(--signal-text);
+    font-weight: 600;
+  }
+  .sect {
+    padding: 8px 8px 2px;
+    color: var(--murk);
+    font: 600 10.5px var(--font);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .sect:first-of-type {
+    padding-top: 3px;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: var(--r-md);
+    color: var(--mist);
+    font-size: 13px;
+    text-decoration: none;
+    transition:
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+  .item :global(.icon) {
+    font-size: 15px;
+    color: var(--haze);
+  }
+  .item:hover {
+    background: var(--rope);
+    color: var(--foam);
+    text-decoration: none;
+  }
+  .item[aria-current='page'] {
+    background: var(--buoy-wash);
+    color: var(--foam);
+    font-weight: 500;
+  }
+  .item[aria-current='page'] :global(.icon) {
+    color: var(--buoy-text);
+  }
+  .lbl {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .note {
+    flex: none;
+    max-width: 74px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--haze);
+  }
+  .note.ok {
+    color: var(--afloat-text);
+  }
+  .note.warn {
+    color: var(--signal-text);
+  }
+  .note.bad {
+    color: var(--adrift-text);
+  }
+  .note.info {
+    color: var(--info-text);
+  }
+  @media (max-width: 1023px) {
+    .set-page {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .set-nav {
+      position: static;
+    }
+  }
+</style>

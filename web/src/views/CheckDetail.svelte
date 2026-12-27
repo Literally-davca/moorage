@@ -388,7 +388,7 @@
     display: flex;
     justify-content: space-between;
     align-items: flex-start;
-    gap: 16px;
+    gap: 12px;
     flex-wrap: wrap;
   }
   .back {
@@ -425,7 +425,7 @@
   .sounding {
     display: grid;
     grid-template-columns: 160px minmax(0, 1fr);
-    gap: 24px;
+    gap: 16px;
     align-items: center;
   }
   .hero {
@@ -479,7 +479,7 @@
     margin-left: 8px;
   }
   .loc {
-    padding: 10px 20px;
+    padding: 7px 14px;
     border-top: 1px solid var(--rope);
     display: grid;
     gap: 4px;
@@ -508,13 +508,13 @@
     overflow-wrap: anywhere;
   }
   .pad {
-    padding: 18px 20px 10px;
+    padding: 14px 14px 8px;
   }
   .pad-b {
-    padding: 0 20px 18px;
+    padding: 0 14px 14px;
   }
   .inc {
-    padding: 12px 20px;
+    padding: 8px 14px;
     border-top: 1px solid var(--rope);
     display: grid;
     gap: 4px;

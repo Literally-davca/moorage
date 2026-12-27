@@ -219,7 +219,7 @@
   .picks {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px 16px;
+    gap: 6px 12px;
   }
   .warn {
     color: var(--signal);

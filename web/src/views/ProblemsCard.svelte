@@ -254,7 +254,7 @@
 
 <style>
   .problems {
-    padding: 12px 14px;
+    padding: 10px 12px;
     display: grid;
     gap: 10px;
     margin-bottom: 12px;
@@ -271,7 +271,7 @@
   .problem {
     display: grid;
     gap: 6px;
-    padding: 10px 12px;
+    padding: 7px 12px;
     border-radius: var(--r-md);
     background: var(--well);
     box-shadow: inset 0 0 0 1px var(--rope);
