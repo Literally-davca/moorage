@@ -58,3 +58,13 @@ test('catalog hygiene: keys are namespaced, templates well-formed', () => {
     }
   }
 });
+
+test('translator: stack detail keys interpolate and pluralize', () => {
+  const t = createTranslator({ en });
+  assert.equal(t('en', 'stack.running', { running: 2, total: 2 }), '2/2 running');
+  assert.equal(t('en', 'stack.confirmRestartTitle', { name: 'beszel' }), 'Restart beszel?');
+  assert.equal(t('en', 'stack.problems', { count: 1 }), '1 problem');
+  assert.equal(t('en', 'stack.problems', { count: 3 }), '3 problems');
+  assert.equal(t('en', 'stack.tabDependencies'), 'Dependencies');
+  assert.equal(t('en', 'stack.ramLimit', { used: '64 MB', limit: '512 MB' }), 'RAM 64 MB / 512 MB');
+});

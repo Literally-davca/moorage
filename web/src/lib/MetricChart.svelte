@@ -48,7 +48,7 @@
   const padX = 6;
   const padY = 6;
   const vw = $derived(Math.max(120, svgW));
-  const H = $derived(compact ? 54 : 96);
+  const H = $derived(compact ? 46 : 96);
   // network has two lines: received (the main one) and sent (in place of the peak)
   const value = (p: MetricPoint) =>
     stack ? (metric === 'cpu' ? p.cpu : p.mem) : metric === 'net' ? p.mem : metric === 'cpu' ? p.cpu : metric === 'disk' ? p.diskPct : p.memPct;

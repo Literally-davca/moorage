@@ -4,7 +4,6 @@
   import StackOverview from './StackOverview.svelte';
   import {
     api,
-    statusLabel,
     type Anchor,
     type AutoRollback,
     type Check,
@@ -30,6 +29,7 @@
   import StackFiles from './StackFiles.svelte';
   import { chat as assistantChat, ask as askAssistant } from '../lib/assistantStore.svelte';
   import { notice } from '../lib/pageNotices.svelte';
+  import { t } from '../lib/i18n/index.svelte';
   import LogViewer from './LogViewer.svelte';
   import OpPanel from './OpPanel.svelte';
   import TerminalPanel from './TerminalPanel.svelte';
@@ -185,7 +185,7 @@
     actionError = '';
     try {
       await api.coolifyPutEnvs(stack.coolifyUuid, coolifyEnvText, redeploy);
-      coolifyEnvMsg = redeploy ? 'Saved and triggered Coolify redeploy.' : 'Variables saved in Coolify.';
+      coolifyEnvMsg = redeploy ? t('stack.savedRedeploy') : t('stack.savedCoolify');
     } catch (e) {
       actionError = (e as Error).message;
     } finally {
@@ -289,7 +289,7 @@
     try {
       const res = await api.applySystemUpdates([selfNode.id]);
       if (res.restartingHub || ownHub) void waitForMoorage();
-      else selfMsg = `Updating Moorage on this host to ${selfNode.latest}: the agent restarts and reconnects within a minute.`;
+      else selfMsg = t('stack.updatingMoorageOnHost', { version: selfNode.latest ?? '' });
     } catch (e) {
       imgMsg = { ok: false, text: (e as Error).message };
     } finally {
@@ -505,7 +505,7 @@
   let selfMsg = $state('');
   const ownHub = $derived(currentHost()?.kind === 'local');
   async function waitForMoorage() {
-    selfMsg = 'Moorage is restarting… this page reloads when it is back.';
+    selfMsg = t('stack.moorageRestarting');
     let sawDown = false;
     const initialBoot = app.bootId;
     const until = Date.now() + 3 * 60 * 1000;
@@ -525,21 +525,24 @@
         sawDown = true;
       }
     }
-    selfMsg = sawDown
-      ? 'Moorage did not come back within 3 minutes. Check the host; a failed change is rolled back automatically.'
-      : 'Moorage kept running: nothing needed a restart.';
+    selfMsg = sawDown ? t('stack.moorageNotBack') : t('stack.moorageKeptRunning');
   }
   // Own builds (fork, own registry): no signed release to verify, so Moorage updates cannot
   // install them. Pull the newer image, then Apply & restart the saved files; the helper
   // rolls back if Moorage does not come back. Admins can already edit the image by hand.
   let pullApplyPending = $state(false);
   async function pullApplySelf(svc: ImageCheckRow) {
-    const short = (d?: string) => (d ? d.replace(/^sha256:/, '').slice(0, 12) : 'unknown');
+    const short = (d?: string) => (d ? d.replace(/^sha256:/, '').slice(0, 12) : t('stack.unknown'));
     const signed = !!(await api.selfImageKey().catch(() => null))?.publicKey;
     confirmAction = {
-      title: 'Pull and restart Moorage?',
-      confirmLabel: 'Pull + Apply & restart',
-      body: `${svc.ref}: ${short(svc.localDigest)} → ${short(svc.remoteDigest)}. ${signed ? 'Only an image signed with your key is pulled.' : 'This image is not an official signed Moorage release, so Moorage cannot verify it.'} Moorage restarts from a helper; if it does not come back within 2 minutes, the previous configuration is put back.`,
+      title: t('stack.pullApplyTitle'),
+      confirmLabel: t('stack.pullApplyConfirm'),
+      body: t('stack.pullApplyBody', {
+        ref: svc.ref,
+        from: short(svc.localDigest),
+        to: short(svc.remoteDigest),
+        signed: signed ? t('stack.pullApplySigned') : t('stack.pullApplyUnsigned'),
+      }),
       fn: async () => {
         pullApplyPending = true;
         await run('pull');
@@ -551,13 +554,13 @@
   async function afterSelfPull(ok: boolean) {
     pullApplyPending = false;
     if (!ok) {
-      imgMsg = { ok: false, text: 'The pull failed, so Moorage was not restarted. See the operation log.' };
+      imgMsg = { ok: false, text: t('stack.pullFailed') };
       return;
     }
     try {
       await api.selfApply(name, savedCompose, savedEnv);
       if (ownHub) void waitForMoorage();
-      else selfMsg = 'Applying: the agent restarts and reconnects within a minute. A change that breaks it is rolled back.';
+      else selfMsg = t('stack.applyingAgent');
     } catch (e) {
       actionError = (e as Error).message;
     }
@@ -565,7 +568,7 @@
   async function selfRestart() {
     await run('restart');
     if (!actionError && ownHub) void waitForMoorage();
-    else if (!actionError) selfMsg = 'The agent restarts and reconnects within a minute.';
+    else if (!actionError) selfMsg = t('stack.agentRestarts');
   }
   async function selfApply() {
     actionError = '';
@@ -575,7 +578,7 @@
       savedCompose = draftCompose;
       savedEnv = draftEnv;
       if (ownHub) void waitForMoorage();
-      else selfMsg = 'Applying: the agent restarts and reconnects within a minute. A change that breaks it is rolled back.';
+      else selfMsg = t('stack.applyingAgent');
     } catch (e) {
       actionError = (e as Error).message;
     }
@@ -644,7 +647,7 @@
   }
 </script>
 
-<svelte:window onkeydown={(e) => {
+<svelte:window onresize={syncTabBar} onkeydown={(e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === 's' && tab === 'compose' && editable) { e.preventDefault(); if (dirty && !validation) save(); }
 }} />
 
@@ -654,7 +657,7 @@
     <p class="error-text" style="margin-top:8px">{loadError}</p>
   </section>
 {:else if !stack}
-  <div class="stackview" aria-busy="true" aria-label="Loading stack">
+  <div class="stackview" aria-busy="true" aria-label={t('stack.loading')}>
     <section class="card card-pad" style="display:grid;gap:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
         <div style="display:grid;gap:8px;flex:1">
@@ -684,12 +687,12 @@
             <div style="display:flex;align-items:flex-start;gap:10px">
               <Icon name="alert" />
               <div>
-                <strong>Auto-rollback triggered ({new Date(rb.at).toLocaleString()})</strong>
-                <div class="meta">Check <code>{rb.checkName}</code> failed after auto-update ({rb.reason}). Rolled back and switched update policy to notify.</div>
+                <strong>{t('stack.autoRollbackTitle', { when: new Date(rb.at).toLocaleString() })}</strong>
+                <div class="meta">{t('stack.autoRollbackBody', { check: rb.checkName, reason: rb.reason })}</div>
               </div>
             </div>
             {#if canEdit()}
-              <button type="button" class="btn" onclick={() => ackAutoRollback(rb.id)}>Acknowledge</button>
+              <button type="button" class="btn" onclick={() => ackAutoRollback(rb.id)}>{t('stack.acknowledge')}</button>
             {/if}
           </div>
         {/each}
@@ -702,9 +705,9 @@
           <h1 class="title">{stack.displayName || stack.name}</h1>
           <div class="sub">
             <span class="badge {stack.status}">
-              <span class="dot {stack.status}"></span>{stack.coolifyDeploying ? 'Deploying (Coolify)…' : statusLabel[stack.status]}{exitInfo && stack.status !== 'up' ? ` · ${exitInfo}` : ''}
+              <span class="dot {stack.status}"></span>{stack.coolifyDeploying ? t('stack.deployingCoolify') : t(`status.${stack.status}`)}{exitInfo && stack.status !== 'up' ? ` · ${exitInfo}` : ''}
             </span>
-            <span class="meta num">{stack.running}/{stack.total} running</span>
+            <span class="meta num">{t('stack.running', { running: stack.running, total: stack.total })}</span>
             {#if stack.coolifyType}
               <span class="badge info">{stack.coolifyType}{stack.coolifyPr ? ` · ${stack.coolifyPr}` : ''}</span>
             {/if}
@@ -712,21 +715,21 @@
               <span class="meta">{stack.coolifyProject}{stack.coolifyEnv ? ` (${stack.coolifyEnv})` : ''}</span>
             {/if}
             {#if stack.displayName && stack.displayName !== stack.name}
-              <span class="meta mono" title="Immutable UUID">{stack.name}</span>
+              <span class="meta mono" title={t('stack.immutableUuid')}>{stack.name}</span>
             {/if}
             {#if stack.coolifyUrl}
               <a class="head-url" href={stack.coolifyUrl} target="_blank" rel="noopener noreferrer">
-                <Icon name="external" /> <span>Open in Coolify</span>
+                <Icon name="external" /> <span>{t('stack.openInCoolify')}</span>
               </a>
             {/if}
             {#if maint}
               <a class="badge maintenance" href={`#/maintenance/${maint.id}`} title={maint.title}>
-                <Icon name="tool" /> Maintenance until {untilText(maint.until)}
+                <Icon name="tool" /> {t('stack.maintenanceUntil', { until: untilText(maint.until) })}
               </a>
             {/if}
 
             {#if !stack.managed}
-              <span class="meta ro"><Icon name="lock" /> Read-only</span>
+              <span class="meta ro"><Icon name="lock" /> {t('stack.readOnly')}</span>
             {/if}
             {#if stack.urls?.length}
               {#each stack.urls.slice(0, 3) as u (u)}
@@ -746,33 +749,31 @@
               class="btn"
               onclick={() =>
                 maybeConfirm(
-                  `Restart ${stack?.displayName || stack?.name}?`,
-                  'Restart',
-                  'This restarts Moorage temporarily and reloads the page once it reconnects.',
+                  t('stack.confirmRestartTitle', { name: stack?.displayName || stack?.name || '' }),
+                  t('stack.restart'),
+                  t('stack.confirmRestartSelfBody'),
                   selfRestart,
                 )}
-              disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> Restart</button
+              disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> {t('stack.restart')}</button
             >
             <button
               class="btn btn-primary"
               class:pulse-attention={stack.selfPending}
               onclick={() =>
                 maybeConfirm(
-                  'Apply changes & restart Moorage?',
-                  'Apply & restart',
-                  stack?.selfRollback === false
-                    ? 'Saves compose.yaml/.env and recreates Moorage. Rollback is not available: the saved files differ from what runs and no earlier working configuration is known, so a change that breaks Moorage stays until you fix it on the host (docs/self-stack.md).'
-                    : 'Saves compose.yaml/.env and recreates Moorage. If Moorage fails to come back healthy, the configuration it runs now is put back.',
+                  t('stack.confirmApplyTitle'),
+                  t('stack.applyRestart'),
+                  stack?.selfRollback === false ? t('stack.confirmApplyBodyNoRollback') : t('stack.confirmApplyBody'),
                   selfApply,
                 )}
               disabled={stack.busy || !!validation}
-              title="Save the files and recreate Moorage; rolled back if it doesn't come back"><Icon name="play" /> Apply & restart</button
+              title={t('stack.applyRestartTitle')}><Icon name="play" /> {t('stack.applyRestart')}</button
             >
             <div class="more" use:dismiss={() => (menuOpen = false)}>
-              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label="More actions" aria-expanded={menuOpen}><Icon name="dots" /></button>
+              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label={t('stack.moreActions')} aria-expanded={menuOpen}><Icon name="dots" /></button>
               {#if menuOpen}
                 <div class="menu card" role="menu">
-                  <button role="menuitem" onclick={() => run('pull')}><Icon name="download" /> Pull images only</button>
+                  <button role="menuitem" onclick={() => run('pull')}><Icon name="download" /> {t('stack.pullImagesOnly')}</button>
                 </div>
               {/if}
             </div>
@@ -783,110 +784,109 @@
               class="btn"
               onclick={() =>
                 maybeConfirm(
-                  `Restart ${stack?.displayName || stack?.name}?`,
-                  'Restart',
-                  'Restarts all containers in this stack.',
+                  t('stack.confirmRestartTitle', { name: stack?.displayName || stack?.name || '' }),
+                  t('stack.restart'),
+                  t('stack.confirmRestartBody'),
                   () => run('restart'),
                 )}
-              disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> Restart</button
+              disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> {t('stack.restart')}</button
             >
             <button
-              class="btn"
+              class="btn btn-quiet"
               onclick={() =>
                 maybeConfirm(
-                  `Stop ${stack?.displayName || stack?.name}?`,
-                  'Stop',
-                  'Stops running containers in this stack (networks and containers stay until started again).',
+                  t('stack.confirmStopTitle', { name: stack?.displayName || stack?.name || '' }),
+                  t('stack.stop'),
+                  t('stack.confirmStopBody'),
                   () => run('stop'),
                 )}
-              disabled={stack.busy || stack.running === 0}><Icon name="stop" /> Stop</button
+              disabled={stack.busy || stack.running === 0}><Icon name="stop" /> {t('stack.stop')}</button
             >
             <div class="split" use:dismiss={() => (deployMenu = false)}>
               <button class="btn {dirty && tab === 'compose' ? '' : 'btn-primary'} split-main" onclick={() => deploy()} disabled={stack.busy}
-                title={dirty ? 'Save your changes first to deploy them' : strategy === 'rolling' ? 'Rolling / safe-swap deploy' : 'Recreate what changed'}>
-                <Icon name="play" /> Deploy{#if strategy === 'rolling'}<span class="strat">rolling</span>{/if}
+                title={dirty ? t('stack.deployTitleDirty') : strategy === 'rolling' ? t('stack.deployTitleRolling') : t('stack.deployTitleStandard')}>
+                <Icon name="play" /> {t('stack.deploy')}{#if strategy === 'rolling'}<span class="strat">{t('stack.deployRollingTag')}</span>{/if}
               </button>
-              <button class="btn {dirty && tab === 'compose' ? '' : 'btn-primary'} split-arrow" aria-label="Deploy options" aria-expanded={deployMenu}
+              <button class="btn {dirty && tab === 'compose' ? '' : 'btn-primary'} split-arrow" aria-label={t('stack.deployOptions')} aria-expanded={deployMenu}
                 onclick={() => (deployMenu = !deployMenu)} disabled={stack.busy}><Icon name="chevronDown" /></button>
               {#if deployMenu}
                 <div class="menu card" role="menu">
-                  <button role="menuitem" onclick={() => deploy('standard')}><Icon name="play" /> Deploy once: standard recreate</button>
-                  <button role="menuitem" onclick={() => deploy('rolling')}><Icon name="swap" /> Deploy once: rolling / safe-swap</button>
+                  <button role="menuitem" onclick={() => deploy('standard')}><Icon name="play" /> {t('stack.deployOnceStandard')}</button>
+                  <button role="menuitem" onclick={() => deploy('rolling')}><Icon name="swap" /> {t('stack.deployOnceRolling')}</button>
                   <hr />
-                  <span class="menu-label">Strategy of this stack (also for image updates)</span>
+                  <span class="menu-label">{t('stack.strategyLabel')}</span>
                   <button role="menuitemradio" aria-checked={strategy === 'standard'} onclick={() => setStrategy('standard')}>
-                    <Icon name={strategy === 'standard' ? 'check' : 'x'} /> Standard recreate
+                    <Icon name={strategy === 'standard' ? 'check' : 'x'} /> {t('stack.strategyStandard')}
                   </button>
                   <button role="menuitemradio" aria-checked={strategy === 'rolling'} onclick={() => setStrategy('rolling')}>
-                    <Icon name={strategy === 'rolling' ? 'check' : 'x'} /> Rolling / safe-swap with auto-rollback
+                    <Icon name={strategy === 'rolling' ? 'check' : 'x'} /> {t('stack.strategyRolling')}
                   </button>
                 </div>
               {/if}
             </div>
             <div class="more" use:dismiss={() => (menuOpen = false)}>
-              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label="More actions" aria-expanded={menuOpen}><Icon name="dots" /></button>
+              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label={t('stack.moreActions')} aria-expanded={menuOpen}><Icon name="dots" /></button>
               {#if menuOpen}
                 <div class="menu card" role="menu">
-                  <button role="menuitem" onclick={() => run('update')}><Icon name="cloudDown" /> Update images</button>
-                  <button role="menuitem" onclick={() => run('pull')}><Icon name="download" /> Pull images only</button>
+                  <button role="menuitem" onclick={() => run('update')}><Icon name="cloudDown" /> {t('stack.updateImages')}</button>
+                  <button role="menuitem" onclick={() => run('pull')}><Icon name="download" /> {t('stack.pullImagesOnly')}</button>
                   {#if !stack.self && stack.name !== 'add-ons'}
                     <button role="menuitem" onclick={() => { menuOpen = false; confirmMoveAddons = true; }} disabled={movingAddons || stack.busy}>
-                      <Icon name="puzzle" /> Move to add-ons
+                      <Icon name="puzzle" /> {t('stack.moveToAddons')}
                     </button>
                   {/if}
                   {#if !stack.self && stack.name !== 'add-ons' && app.hosts.length > 1}
                     <button role="menuitem" onclick={() => { menuOpen = false; moveOpen = true; }} disabled={stack.busy}>
-                      <Icon name="swap" /> Move to host…
+                      <Icon name="swap" /> {t('stack.moveToHost')}
                     </button>
                   {/if}
                   <hr />
-                  <button role="menuitem" class="danger" onclick={() => { menuOpen = false; confirmDown = true; }}><Icon name="power" /> Down</button>
-                  <button role="menuitem" class="danger" onclick={() => { menuOpen = false; confirmDelete = true; }}><Icon name="trash" /> Delete stack</button>
+                  <button role="menuitem" class="danger" onclick={() => { menuOpen = false; confirmDown = true; }}><Icon name="power" /> {t('stack.down')}</button>
+                  <button role="menuitem" class="danger" onclick={() => { menuOpen = false; confirmDelete = true; }}><Icon name="trash" /> {t('stack.deleteStack')}</button>
                 </div>
               {/if}
             </div>
           </div>
         {:else if canCoolifyControl}
           <div class="actions">
-            <button class="btn" onclick={() => runCoolify('restart')} disabled={coolifyBusy}><Icon name="refresh" /> Restart</button>
-            <button class="btn" onclick={() => runCoolify('stop')} disabled={coolifyBusy || stack.running === 0}><Icon name="stop" /> Stop</button>
-            <button class="btn" onclick={() => runCoolify('start')} disabled={coolifyBusy}><Icon name="play" /> Start</button>
+            <button class="btn" onclick={() => runCoolify('restart')} disabled={coolifyBusy}><Icon name="refresh" /> {t('stack.restart')}</button>
+            <button class="btn btn-quiet" onclick={() => runCoolify('stop')} disabled={coolifyBusy || stack.running === 0}><Icon name="stop" /> {t('stack.stop')}</button>
+            <button class="btn" onclick={() => runCoolify('start')} disabled={coolifyBusy}><Icon name="play" /> {t('stack.start')}</button>
             <button class="btn btn-primary" onclick={() => runCoolify('redeploy', false)} disabled={coolifyBusy}>
-              <Icon name="cloudDown" /> {coolifyBusy ? 'Working…' : 'Redeploy'}
+              <Icon name="cloudDown" /> {coolifyBusy ? t('stack.working') : t('stack.redeploy')}
             </button>
             {#if stack.coolifyType === 'application'}
-              <button class="btn" onclick={() => runCoolify('redeploy', true)} disabled={coolifyBusy} title="Force rebuild without Docker cache">Force rebuild</button>
+              <button class="btn btn-quiet" onclick={() => runCoolify('redeploy', true)} disabled={coolifyBusy} title={t('stack.forceRebuildTitle')}>{t('stack.forceRebuild')}</button>
             {/if}
           </div>
         {:else if !stack.managed && manageExternal && !stack.self}
           <div class="actions">
-            <button class="btn" onclick={() => runExternal('restart')} disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> Restart</button>
-            <button class="btn" onclick={() => runExternal('stop')} disabled={stack.busy || stack.running === 0}><Icon name="stop" /> Stop</button>
-            <button class="btn" onclick={() => runExternal('start')} disabled={stack.busy}><Icon name="play" /> Start</button>
+            <button class="btn" onclick={() => runExternal('restart')} disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> {t('stack.restart')}</button>
+            <button class="btn btn-quiet" onclick={() => runExternal('stop')} disabled={stack.busy || stack.running === 0}><Icon name="stop" /> {t('stack.stop')}</button>
+            <button class="btn btn-primary" onclick={() => runExternal('start')} disabled={stack.busy}><Icon name="play" /> {t('stack.start')}</button>
           </div>
         {/if}
       </div>
       {#if stack.self}
         <p class="note">
-          Moorage runs from this stack, so it can't be stopped, taken down or deleted here. <strong>Apply & restart</strong> saves your
-          changes and recreates Moorage from a helper container; if Moorage doesn't come back within 2 minutes, the configuration it
-          ran with is put back. To update Moorage itself, use <a href="#/settings/hosts">Moorage updates</a>.
+          {t('stack.selfNoteBefore')} <strong>{t('stack.applyRestart')}</strong> {t('stack.selfNoteAfter')}
+          <a href="#/settings/hosts">{t('stack.selfNoteLink')}</a>.
         </p>
         {#if stack.selfPending}
           <p class="self-pending" role="status">
-            <Icon name="alert" /> <strong>Saved, not applied</strong> – Moorage still runs the previous configuration. Use
-            <strong>Apply & restart</strong> to use it.
+            <Icon name="alert" /> <strong>{t('stack.savedNotApplied')}</strong> {t('stack.savedNotAppliedBody')}
+            <strong>{t('stack.applyRestart')}</strong> {t('stack.savedNotAppliedAfter')}
           </p>
         {/if}
         {#if selfMsg}<p class="note" role="status">{selfMsg}</p>{/if}
         {#if stack.selfResult && !stack.selfResult.ok}
           <p class="error-text" role="alert"
-            use:notice={{ id: 'self-result', severity: 'error', title: 'Last Apply & restart of Moorage failed', text: stack.selfResult.message, stack: name, hostId: app.host }}>
-            Last Apply & restart ({new Date(stack.selfResult.at).toLocaleString()}): {stack.selfResult.message}
+            use:notice={{ id: 'self-result', severity: 'error', title: t('stack.lastApplyFailed'), text: stack.selfResult.message, stack: name, hostId: app.host }}>
+            {t('stack.lastApplyAt', { when: new Date(stack.selfResult.at).toLocaleString(), message: stack.selfResult.message })}
           </p>
         {:else if stack.selfResult?.unverified}
           <p class="self-pending" role="status">
-            <Icon name="alert" /> Last Apply & restart ({new Date(stack.selfResult.at).toLocaleString()}): {stack.selfResult.message}
+            <Icon name="alert" /> {t('stack.lastApplyAt', { when: new Date(stack.selfResult.at).toLocaleString(), message: stack.selfResult.message })}
           </p>
         {/if}
       {/if}
@@ -896,8 +896,8 @@
           use:notice={{
             id: 'ext-mount:' + name,
             severity: 'warning',
-            title: "Moorage can't reach this stack's files",
-            text: `MOORAGE_MANAGE_EXTERNAL is on, but the compose folder ${stack.location} isn't mounted into the Moorage container, so only Start, Stop and Restart work. Add the fix line under volumes of the Moorage service in Moorage's own compose.yaml and recreate Moorage.`,
+            title: t('stack.extMountTitle'),
+            text: t('stack.extMountNotice', { dir: stack.location ?? '' }),
             stack: name,
             hostId: app.host,
             fix: externalMountLine,
@@ -905,14 +905,14 @@
         >
           <SetupHint
             tone="warn"
-            title="Moorage can't reach this stack's files"
-            detail={`MOORAGE_MANAGE_EXTERNAL is on, but the compose folder ${stack.location} isn't mounted into the Moorage container, so only Start, Stop and Restart work here. To edit and deploy this stack from Moorage, add this line under volumes of the Moorage service in its compose.yaml and recreate Moorage.`}
+            title={t('stack.extMountTitle')}
+            detail={t('stack.extMountDetail', { dir: stack.location ?? '' })}
             snippet={externalMountLine}
           />
           {#if assistantOn}
             <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px"
-              onclick={() => askAssistant(`Moorage can't reach the files of ${name}. Add the mount to Moorage's own compose.yaml for me.`)}>
-              <Icon name="message" /> Ask the assistant
+              onclick={() => askAssistant(t('stack.askAssistantMount', { name }))}>
+              <Icon name="message" /> {t('stack.askAssistant')}
             </button>
           {/if}
         </div>
@@ -920,10 +920,10 @@
       {#if !stack.managed && !isCoolify && !manageExternal && !stack.self && userPrefs().guidesMode === 'extended'}
         <div style="margin-top:10px">
           <SetupHint
-            title="External stack (read-only)"
-            detail="This stack runs outside Moorage's stacks directory. You can inspect logs and stats, or enable external Start/Stop/Restart controls on the host agent."
+            title={t('stack.externalTitle')}
+            detail={t('stack.externalDetail')}
             snippet="MOORAGE_MANAGE_EXTERNAL=true"
-            actionLabel="Check host locks"
+            actionLabel={t('stack.checkHostLocks')}
             actionHref="#/settings/general"
           />
         </div>
@@ -931,20 +931,20 @@
       {#if !canTerminal && isAdmin() && stack.containers.length > 0 && !currentHost()?.readOnly && userPrefs().guidesMode === 'extended'}
         <div style="margin-top:10px">
           <SetupHint
-            title="Interactive container terminal is disabled"
-            detail="Enable the container shell on this host's environment configuration to attach directly from the browser."
+            title={t('stack.terminalDisabledTitle')}
+            detail={t('stack.terminalDisabledDetail')}
             snippet="MOORAGE_TERMINAL=true"
-            actionLabel="Environment locks"
+            actionLabel={t('stack.envLocks')}
             actionHref="#/settings/general"
           />
         </div>
       {/if}
       {#if actionError}
-        <div class="err-row" use:notice={{ id: 'action-error:' + name, severity: 'error', title: 'Action failed on ' + name, text: actionError, stack: name, hostId: app.host }}>
+        <div class="err-row" use:notice={{ id: 'action-error:' + name, severity: 'error', title: t('stack.actionFailed', { name }), text: actionError, stack: name, hostId: app.host }}>
           <p class="error-text" role="alert">{actionError}</p>
           {#if assistantOn}
-            <button type="button" class="btn btn-ghost btn-sm" onclick={() => askAssistant(`Why did this fail on ${name}, and how do I fix it?\n${actionError}`)}>
-              <Icon name="message" /> Ask the assistant
+            <button type="button" class="btn btn-ghost btn-sm" onclick={() => askAssistant(t('stack.askAssistantWhy', { name, error: actionError }))}>
+              <Icon name="message" /> {t('stack.askAssistant')}
             </button>
           {/if}
         </div>
@@ -954,31 +954,31 @@
         {#if tabBar.show}
           <span class="tab-underline" aria-hidden="true" style="transform:translate({tabBar.left}px,{tabBar.top}px);width:{tabBar.width}px"></span>
         {/if}
-        <button class="tab" role="tab" aria-selected={tab === 'overview'} onclick={() => (tab = 'overview')}>Overview</button>
+        <button class="tab" role="tab" aria-selected={tab === 'overview'} onclick={() => (tab = 'overview')}>{t('stack.tabOverview')}</button>
         {#if stack.managed || isCoolify}
-          <button class="tab" role="tab" aria-selected={tab === 'history'} onclick={() => { editingOverview = false; tab = 'history'; }}>Logbook</button>
+          <button class="tab" role="tab" aria-selected={tab === 'history'} onclick={() => { editingOverview = false; tab = 'history'; }}>{t('stack.tabLogbook')}</button>
         {/if}
         {#if stack.managed || isCoolify}
           <button class="tab" role="tab" aria-selected={tab === 'compose'} onclick={() => { editingOverview = false; tab = 'compose'; if (isCoolify) void loadCoolifyEnvs(); }}>
-            {isCoolify ? 'Variables & Compose' : 'Compose'}{#if dirty}<span class="unsaved" title="Unsaved changes"></span>{/if}
+            {isCoolify ? t('stack.tabVariablesCompose') : t('stack.tabCompose')}{#if dirty}<span class="unsaved" title={t('stack.unsavedChanges')}></span>{/if}
           </button>
         {/if}
-        <button class="tab" role="tab" aria-selected={tab === 'logs'} onclick={() => { editingOverview = false; tab = 'logs'; }}>Logs</button>
+        <button class="tab" role="tab" aria-selected={tab === 'logs'} onclick={() => { editingOverview = false; tab = 'logs'; }}>{t('stack.tabLogs')}</button>
         {#if stack.managed && isAdmin()}
-          <button class="tab" role="tab" aria-selected={tab === 'files'} onclick={() => { editingOverview = false; tab = 'files'; }}>Files</button>
+          <button class="tab" role="tab" aria-selected={tab === 'files'} onclick={() => { editingOverview = false; tab = 'files'; }}>{t('stack.tabFiles')}</button>
         {/if}
-        <button class="tab" role="tab" aria-selected={tab === 'deps'} onclick={() => { editingOverview = false; tab = 'deps'; }}>Dependencies</button>
+        <button class="tab" role="tab" aria-selected={tab === 'deps'} onclick={() => { editingOverview = false; tab = 'deps'; }}>{t('stack.tabDependencies')}</button>
         {#if stack.managed && !stack.self}
-          <button class="tab" role="tab" aria-selected={tab === 'snapshots'} onclick={() => { editingOverview = false; tab = 'snapshots'; }}>Snapshots</button>
+          <button class="tab" role="tab" aria-selected={tab === 'snapshots'} onclick={() => { editingOverview = false; tab = 'snapshots'; }}>{t('stack.tabSnapshots')}</button>
         {/if}
         {#if tab === 'overview'}
           <span class="tab-right">
             {#if editingOverview}
-              <button type="button" class="btn btn-ghost btn-sm" onclick={() => overviewRef?.resetLayout()}>Reset to default</button>
-              <button type="button" class="btn btn-primary btn-sm" onclick={() => void overviewRef?.saveAndClose()}>Done</button>
+              <button type="button" class="btn btn-ghost btn-sm" onclick={() => overviewRef?.resetLayout()}>{t('stack.resetDefault')}</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick={() => void overviewRef?.saveAndClose()}>{t('stack.done')}</button>
             {:else}
               <button type="button" class="btn btn-ghost btn-sm" onclick={() => (editingOverview = true)}>
-                <Icon name="settings" /> Customize
+                <Icon name="settings" /> {t('stack.customize')}
               </button>
             {/if}
           </span>
@@ -1048,25 +1048,25 @@
     {:else if tab === 'compose' && isCoolify}
       <section class="card card-pad compose">
         <div class="ed-head env">
-          <span class="section-title">Environment variables (Coolify API)</span>
+          <span class="section-title">{t('stack.envVarsCoolify')}</span>
           {#if stack.coolifyUrl}
-            <a class="btn btn-sm" href={stack.coolifyUrl} target="_blank" rel="noopener noreferrer">Edit Compose in Coolify <Icon name="external" /></a>
+            <a class="btn btn-sm" href={stack.coolifyUrl} target="_blank" rel="noopener noreferrer">{t('stack.editComposeCoolify')} <Icon name="external" /></a>
           {/if}
         </div>
-        <EnvEditor bind:value={coolifyEnvText} readonly={!canCoolifyControl} label="Coolify environment variables" />
+        <EnvEditor bind:value={coolifyEnvText} readonly={!canCoolifyControl} label={t('stack.coolifyEnvLabel')} />
         {#if coolifyEnvMsg}<p class="ok" role="status"><Icon name="check" /> {coolifyEnvMsg}</p>{/if}
         {#if canCoolifyControl}
           <div class="btn-row">
-            <button type="button" class="btn" onclick={() => saveCoolifyEnvs(false)} disabled={coolifyEnvSaving}>Save</button>
-            <button type="button" class="btn btn-primary" onclick={() => saveCoolifyEnvs(true)} disabled={coolifyEnvSaving}>Save &amp; Redeploy</button>
+            <button type="button" class="btn" onclick={() => saveCoolifyEnvs(false)} disabled={coolifyEnvSaving}>{t('stack.save')}</button>
+            <button type="button" class="btn btn-primary" onclick={() => saveCoolifyEnvs(true)} disabled={coolifyEnvSaving}>{t('stack.saveRedeploy')}</button>
           </div>
         {/if}
         {#if stack.compose}
           <div class="ed-head env">
-            <span class="section-title">Compose preview (read-only)</span>
-            <span class="meta">Managed by Coolify</span>
+            <span class="section-title">{t('stack.composePreview')}</span>
+            <span class="meta">{t('stack.managedByCoolify')}</span>
           </div>
-          <ComposeEditor value={stack.compose} readonly={true} title="docker-compose.yaml (read-only)" />
+          <ComposeEditor value={stack.compose} readonly={true} title={t('stack.composeReadonlyTitle')} />
         {/if}
       </section>
     {:else if tab === 'compose'}
@@ -1076,10 +1076,10 @@
           {#snippet actions()}
             {#if editable}
               <div class="save">
-                {#if saveOk}<span class="ok"><Icon name="check" /> Saved</span>{/if}
-                {#if generatedNote}<span class="meta gen-note" title="Values are in .env"><Icon name="info" /> {generatedNote}</span>{/if}
-                {#if dirty}<button class="btn btn-ghost" onclick={() => { draftCompose = savedCompose; draftEnv = savedEnv; }}>Discard</button>{/if}
-                <button class="btn {dirty ? 'btn-primary' : ''}" onclick={() => save()} disabled={!dirty || saving || !!validation} aria-busy={saving}>Save</button>
+                {#if saveOk}<span class="ok"><Icon name="check" /> {t('stack.saved')}</span>{/if}
+                {#if generatedNote}<span class="meta gen-note" title={t('stack.generatedTitle')}><Icon name="info" /> {generatedNote}</span>{/if}
+                {#if dirty}<button class="btn btn-ghost" onclick={() => { draftCompose = savedCompose; draftEnv = savedEnv; }}>{t('stack.discard')}</button>{/if}
+                <button class="btn {dirty ? 'btn-primary' : ''}" onclick={() => save()} disabled={!dirty || saving || !!validation} aria-busy={saving}>{t('stack.save')}</button>
               </div>
             {/if}
           {/snippet}
@@ -1088,15 +1088,15 @@
           <div class="invalid" role="alert">
             <Icon name="alert" />
             <div>
-              <p>Moving values into .env: {envConflicts.conflicts.length === 1 ? 'this key is' : 'these keys are'} already in .env with another value.</p>
+              <p>{envConflicts.conflicts.length === 1 ? t('stack.envMoveOne') : t('stack.envMoveMany')}</p>
               <ul class="mono">
                 {#each envConflicts.conflicts as c (c.key + c.service)}
-                  <li>{c.key} ({c.service}): .env has <b>{c.envValue}</b>, compose has <b>{c.composeValue}</b></li>
+                  <li>{t('stack.envConflict', { key: c.key, service: c.service })} <b>{c.envValue}</b>{t('stack.envConflictCompose')} <b>{c.composeValue}</b></li>
                 {/each}
               </ul>
               <div class="btn-row">
-                <button class="btn btn-primary" onclick={() => save(true)}>Overwrite .env and save</button>
-                <button class="btn" onclick={() => save(false)}>Keep .env, leave them in compose.yaml</button>
+                <button class="btn btn-primary" onclick={() => save(true)}>{t('stack.overwriteEnv')}</button>
+                <button class="btn" onclick={() => save(false)}>{t('stack.keepEnv')}</button>
               </div>
             </div>
           </div>
@@ -1108,10 +1108,10 @@
 
         <div class="ed-head env">
           <span class="section-title">.env</span>
-          <span class="meta">Variables for <code>$&#123;VAR&#125;</code> in the compose file. Leave empty to remove the file.</span>
+          <span class="meta">{t('stack.envHint')}</span>
         </div>
         <EnvEditor bind:value={draftEnv} compose={draftCompose} readonly={!editable} />
-        {#if dirty}<p class="meta">Save, then Deploy to apply the changes.</p>{/if}
+        {#if dirty}<p class="meta">{t('stack.saveThenDeploy')}</p>{/if}
       </section>
     {:else if tab === 'snapshots'}
       <SnapshotsPanel {name} {editable} onChanged={() => load()} />
@@ -1128,18 +1128,18 @@
     {/if}
   </div>
 
-  <Confirm bind:open={confirmDown} title="Take {stack.name} down?" danger confirmLabel="Down"
-    body="Stops and removes the containers and networks. Volumes and the compose file stay." onConfirm={() => run('down')} />
-  <Confirm bind:open={confirmDelete} title="Delete {stack.name}?" danger confirmLabel="Delete stack"
-    body="Removes the stack folder, including any data stored inside it. The compose and .env files stay in the version history. Take the stack down first."
+  <Confirm bind:open={confirmDown} title={t('stack.confirmDownTitle', { name: stack.name })} danger confirmLabel={t('stack.down')}
+    body={t('stack.confirmDownBody')} onConfirm={() => run('down')} />
+  <Confirm bind:open={confirmDelete} title={t('stack.confirmDeleteTitle', { name: stack.name })} danger confirmLabel={t('stack.deleteStack')}
+    body={t('stack.confirmDeleteBody')}
     onConfirm={del} />
-  <Confirm bind:open={confirmMoveAddons} title="Move {stack.name} to add-ons?" confirmLabel="Move to add-ons"
-    body="Merges this stack into add-ons on the same host. Named Docker volumes keep their existing data (name: {stack.name}_<vol>) and relative bind mounts move under add-ons/{stack.name}/ without copying."
+  <Confirm bind:open={confirmMoveAddons} title={t('stack.confirmMoveTitle', { name: stack.name })} confirmLabel={t('stack.moveToAddons')}
+    body={t('stack.confirmMoveBody', { name: stack.name })}
     onConfirm={moveToAddons} />
   <Confirm
     bind:open={confirmActionOpen}
-    title={confirmAction?.title ?? 'Confirm action'}
-    confirmLabel={confirmAction?.confirmLabel ?? 'Confirm'}
+    title={confirmAction?.title ?? t('stack.confirmAction')}
+    confirmLabel={confirmAction?.confirmLabel ?? t('common.confirm')}
     body={confirmAction?.body ?? ''}
     onConfirm={() => {
       const fn = confirmAction?.fn;
@@ -1153,10 +1153,11 @@
   .stackview {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;
   }
+  /* Denser head card: identity, actions and the tab row read as one block. */
   .head {
-    padding-bottom: 12px;
+    padding: 14px 18px 8px;
   }
   .err-row {
     display: flex;
@@ -1187,7 +1188,8 @@
     flex-wrap: wrap;
   }
   .title {
-    font-size: 22px;
+    font-size: 20px;
+    line-height: 1.2;
     font-weight: 600;
     letter-spacing: -0.015em;
     word-break: break-word;
@@ -1195,8 +1197,8 @@
   .sub {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin-top: 8px;
+    gap: 6px 8px;
+    margin-top: 6px;
     flex-wrap: wrap;
   }
   .badge .dot {
@@ -1231,8 +1233,19 @@
   }
   .actions {
     display: flex;
-    gap: 8px;
+    gap: 6px;
     flex-wrap: wrap;
+    align-items: center;
+  }
+  /* Action hierarchy: Deploy/Redeploy/Start is the filled primary, Restart an
+     outline, Stop/Force-rebuild quiet (no outline, danger tint on hover). */
+  .btn-quiet {
+    box-shadow: none;
+    color: var(--haze);
+  }
+  .btn-quiet:hover {
+    background: var(--adrift-wash);
+    color: var(--adrift-text);
   }
   .btn:disabled {
     opacity: 0.45;
@@ -1323,19 +1336,28 @@
     margin: 4px 0;
   }
   .note {
-    margin-top: 14px;
+    margin-top: 10px;
     color: var(--mist);
     font-size: 13px;
     max-width: 70ch;
   }
   .tabs {
     position: relative;
-    margin-top: 18px;
+    margin-top: 12px;
     margin-left: -4px;
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     gap: 2px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .tabs .tab {
+    flex: none;
+    padding: 0 10px;
   }
   .tab-underline {
     position: absolute;
@@ -1348,10 +1370,15 @@
     transition: transform 180ms var(--ease-out), width 180ms var(--ease-out);
   }
   .tab-right {
+    position: sticky;
+    right: 0;
     margin-left: auto;
     display: inline-flex;
     align-items: center;
     gap: 6px;
+    flex: none;
+    padding-left: 12px;
+    background: linear-gradient(90deg, transparent, var(--pier) 12px);
   }
   .unsaved {
     display: inline-block;

@@ -1027,7 +1027,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    margin-bottom: 6px;
+    margin-bottom: 4px;
   }
   .side-top .hostsw {
     flex: 1;
@@ -1067,9 +1067,9 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 30px;
+    height: 28px;
     padding: 0 9px;
-    margin-bottom: 6px;
+    margin-bottom: 4px;
     border-radius: var(--r-md);
     background: var(--well);
     color: var(--murk);
@@ -1104,7 +1104,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 34px;
+    height: 30px;
     padding: 0 9px;
     border-radius: var(--r-md);
     color: var(--mist);
@@ -1281,8 +1281,8 @@
   }
   .side-foot {
     display: grid;
-    gap: 6px;
-    padding: 8px 6px 2px 9px;
+    gap: 4px;
+    padding: 6px 6px 2px 9px;
     border-top: 1px solid var(--rope);
   }
   .host {

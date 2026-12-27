@@ -34,6 +34,7 @@
   import { checkStatusLabel, pct } from '../lib/checks';
   import { refKey } from '../lib/deps';
   import { auditLabel } from '../lib/audit';
+  import { t, type MessageKey } from '../lib/i18n/index.svelte';
 
   type TabId = 'overview' | 'compose' | 'logs' | 'deps' | 'history' | 'snapshots' | 'files';
 
@@ -47,16 +48,17 @@
   // takes a third of the screen without changing the window width.
   let ovWidth = $state(0);
 
-  const SECTION_META: Record<StackOverviewSectionId, { title: string; defaultCol: 'left' | 'right' | 'hidden' }> = {
-    attention: { title: 'Needs attention', defaultCol: 'left' },
-    services: { title: 'Services', defaultCol: 'left' },
-    activity: { title: 'Recent activity', defaultCol: 'left' },
-    resources: { title: 'Resources', defaultCol: 'right' },
-    checks: { title: 'Checks', defaultCol: 'right' },
-    setup: { title: 'Setup', defaultCol: 'right' },
-    data: { title: 'Data', defaultCol: 'hidden' },
-    deps: { title: 'Dependencies', defaultCol: 'hidden' },
+  const SECTION_META: Record<StackOverviewSectionId, { titleKey: MessageKey; defaultCol: 'left' | 'right' | 'hidden' }> = {
+    attention: { titleKey: 'stack.sectionAttention', defaultCol: 'left' },
+    services: { titleKey: 'stack.sectionServices', defaultCol: 'left' },
+    activity: { titleKey: 'stack.sectionActivity', defaultCol: 'left' },
+    resources: { titleKey: 'stack.sectionResources', defaultCol: 'right' },
+    checks: { titleKey: 'stack.sectionChecks', defaultCol: 'right' },
+    setup: { titleKey: 'stack.sectionSetup', defaultCol: 'right' },
+    data: { titleKey: 'stack.sectionData', defaultCol: 'hidden' },
+    deps: { titleKey: 'stack.sectionDependencies', defaultCol: 'hidden' },
   };
+  const sectionTitle = (id: StackOverviewSectionId) => t(SECTION_META[id].titleKey);
 
   const ALL_SECTIONS = Object.keys(SECTION_META) as StackOverviewSectionId[];
 
@@ -377,10 +379,10 @@
 
   function relTime(iso: string): string {
     const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-    if (s < 60) return 'just now';
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    return `${Math.round(s / 86400)} d ago`;
+    if (s < 60) return t('stack.relJustNow');
+    if (s < 3600) return t('stack.relMinutes', { count: Math.round(s / 60) });
+    if (s < 86400) return t('stack.relHours', { count: Math.round(s / 3600) });
+    return t('stack.relDays', { count: Math.round(s / 86400) });
   }
 
   function shortDigest(d?: string): string {
@@ -391,23 +393,23 @@
   function imgStatusLabel(s: ImageCheckRow): string {
     switch (s.status) {
       case 'up-to-date':
-        return 'Up to date';
+        return t('stack.imgUpToDate');
       case 'update-available':
-        return 'Update available';
+        return t('stack.imgUpdateAvailable');
       case 'pulled-not-applied':
-        return 'Pulled, not applied';
+        return t('stack.imgPulledNotApplied');
       case 'pinned':
-        return 'Pinned digest';
+        return t('stack.imgPinned');
       case 'built':
-        return 'Built locally';
+        return t('stack.imgBuilt');
       case 'local-only':
-        return 'Local image only';
+        return t('stack.imgLocalOnly');
       case 'unsupported':
-        return s.error || 'Update the agent to check images';
+        return s.error || t('stack.imgUnsupported');
       case 'unreachable':
-        return s.error ? `Unreachable (${s.error})` : 'Unreachable';
+        return s.error ? t('stack.imgUnreachableError', { error: s.error }) : t('stack.imgUnreachable');
       default:
-        return s.status || 'Not checked';
+        return s.status || t('stack.imgNotChecked');
     }
   }
 
@@ -420,24 +422,24 @@
   function activityText(e: TimelineEntry): string {
     if (e.kind === 'audit') {
       const lbl = auditLabel(e.title);
-      return e.actor ? `${lbl} by ${e.actor}` : lbl;
+      return e.actor ? t('stack.byActor', { text: lbl, actor: e.actor }) : lbl;
     }
-    const base = e.actor ? `${e.title} by ${e.actor}` : e.title;
+    const base = e.actor ? t('stack.byActor', { text: e.title, actor: e.actor }) : e.title;
     return e.detail ? `${base} · ${e.detail}` : base;
   }
 
   function sourceLabel(src?: string): string {
     switch (src) {
       case 'tailscale':
-        return 'Tailscale Serve';
+        return t('stack.srcTailscale');
       case 'manual':
-        return 'Set in Moorage';
+        return t('stack.srcManual');
       case 'proxy':
-        return 'Reverse proxy';
+        return t('stack.srcProxy');
       case 'label':
-        return 'Label';
+        return t('stack.srcLabel');
       case 'expose':
-        return 'Host network';
+        return t('stack.srcExpose');
       default:
         return '';
     }
@@ -448,20 +450,20 @@
   }
 
   function policyLabel(p?: ImagePolicy): string {
-    if (p === 'auto') return 'Auto-apply';
-    if (p === 'off') return 'Off';
-    return 'Notify only';
+    if (p === 'auto') return t('stack.policyAuto');
+    if (p === 'off') return t('stack.policyOff');
+    return t('stack.policyNotifyOnly');
   }
 
   function networkSummary(): string {
-    if (stack.containers.some((c) => c.hostNetwork)) return 'host';
+    if (stack.containers.some((c) => c.hostNetwork)) return t('stack.networkHost');
     const ports = stack.containers.flatMap((c) => c.ports ?? []);
-    if (ports.length) return `bridge · ${ports.slice(0, 3).join(', ')}`;
-    return 'bridge · internal';
+    if (ports.length) return t('stack.networkBridgePorts', { ports: ports.slice(0, 3).join(', ') });
+    return t('stack.networkBridgeInternal');
   }
 
   function sizeLabel(bytes: number): string {
-    if (bytes < 0) return 'unknown';
+    if (bytes < 0) return t('stack.unknown');
     return formatBytes(bytes);
   }
 
@@ -470,6 +472,10 @@
     const disp = stackLabel(hostId, name, n?.displayName);
     return hostId === app.host ? disp : `${disp} (${n?.hostName || hostId})`;
   }
+
+  const normUrl = (u: string) => u.replace(/\/+$/, '').toLowerCase();
+  const headerUrls = $derived(new Set((stack.urls ?? []).slice(0, 3).map(normUrl)));
+  const ownUrls = (urls: string[] | undefined) => (urls ?? []).filter((u) => !headerUrls.has(normUrl(u)));
 
   function depHref(hostId: string, name: string): string {
     return `#/h/${encodeURIComponent(hostId)}/stacks/${encodeURIComponent(name)}`;
@@ -482,7 +488,7 @@
       class="tray card card-pad"
       class:over={overCol === 'tray'}
       role="region"
-      aria-label="Hidden sections"
+      aria-label={t('stack.hiddenSections')}
       ondragover={(e) => {
         e.preventDefault();
         overCol = 'tray';
@@ -499,16 +505,16 @@
         }
       }}
     >
-      <span class="meta">Hidden – drag into a column, or click to add:</span>
+      <span class="meta">{t('stack.hiddenHint')}</span>
       {#if layout.hidden.length === 0}
-        <span class="chip meta">nothing hidden</span>
+        <span class="chip meta">{t('stack.nothingHidden')}</span>
       {:else}
         {#each layout.hidden as id (id)}
           <button
             type="button"
             class="chip"
             draggable="true"
-            title="Add {SECTION_META[id].title} to the left column"
+            title={t('stack.addSectionTitle', { title: sectionTitle(id) })}
             onclick={() => moveSection(id, 'left')}
             ondragstart={() => (dragId = id)}
             ondragend={() => {
@@ -516,7 +522,7 @@
               overCol = null;
             }}
           >
-            <Icon name="plus" /> {SECTION_META[id].title}
+            <Icon name="plus" /> {sectionTitle(id)}
           </button>
         {/each}
       {/if}
@@ -524,21 +530,21 @@
   {/if}
 
   {#if isAdmin() && setupCode?.found && setupCode.code}
-    <section class="card card-pad first-setup" aria-label="First-run setup">
+    <section class="card card-pad first-setup" aria-label={t('stack.firstSetup')}>
       <div class="fs-head">
         <div class="fs-title">
           <Icon name="key" />
-          <strong>First-run setup</strong>
+          <strong>{t('stack.firstSetup')}</strong>
           {#if setupCode.label}<span class="meta">· {setupCode.label}{setupCode.service ? ` (${setupCode.service})` : ''}</span>{/if}
         </div>
         <div class="fs-actions">
           {#if setupCode.url}
             <a class="btn btn-sm btn-primary" href={setupCode.url} target="_blank" rel="noopener noreferrer">
-              <Icon name="external" /> Open service
+              <Icon name="external" /> {t('stack.openService')}
             </a>
           {/if}
           <button type="button" class="btn btn-sm" onclick={markSetupCodeDone} disabled={dismissingSetupCode}>
-            <Icon name="check" /> Done
+            <Icon name="check" /> {t('stack.done')}
           </button>
         </div>
       </div>
@@ -548,12 +554,12 @@
           type="button"
           class="btn btn-sm btn-ghost"
           onclick={() => (revealSetupCode = !revealSetupCode)}
-          aria-label={revealSetupCode ? 'Hide setup code' : 'Show setup code'}
+          aria-label={revealSetupCode ? t('stack.hideCode') : t('stack.showCode')}
         >
-          <Icon name={revealSetupCode ? 'eyeOff' : 'eye'} /> {revealSetupCode ? 'Hide' : 'Show'}
+          <Icon name={revealSetupCode ? 'eyeOff' : 'eye'} /> {revealSetupCode ? t('stack.hide') : t('stack.show')}
         </button>
         <button type="button" class="btn btn-sm btn-ghost" onclick={copySetupCode}>
-          <Icon name="copy" /> {copiedSetupCode ? 'Copied' : 'Copy'}
+          <Icon name="copy" /> {copiedSetupCode ? t('stack.copied') : t('stack.copy')}
         </button>
       </div>
     </section>
@@ -566,7 +572,7 @@
         class:over={editing && overCol === col}
         data-col={col}
         role="region"
-        aria-label="{col} column"
+        aria-label={col === 'left' ? t('stack.leftColumn') : t('stack.rightColumn')}
         ondragover={(e) => {
           if (!editing) return;
           e.preventDefault();
@@ -612,21 +618,21 @@
                   dragId = null;
                 }
               }}
-              aria-label={SECTION_META[id].title}
+              aria-label={sectionTitle(id)}
             >
               {#if editing}
                 <div class="handle">
                   <Icon name="gripVertical" />
-                  <span>{SECTION_META[id].title}</span>
+                  <span>{sectionTitle(id)}</span>
                 </div>
                 <div class="wtools">
-                  <button type="button" class="btn btn-sm" title="Move up" disabled={idx === 0} onclick={() => moveSection(id, col, idx - 1)}>
+                  <button type="button" class="btn btn-sm" title={t('stack.moveUp')} disabled={idx === 0} onclick={() => moveSection(id, col, idx - 1)}>
                     <Icon name="arrowUp" />
                   </button>
                   <button
                     type="button"
                     class="btn btn-sm"
-                    title="Move down"
+                    title={t('stack.moveDown')}
                     disabled={idx === layout[col].length - 1}
                     onclick={() => moveSection(id, col, idx + 1)}
                   >
@@ -635,12 +641,12 @@
                   <button
                     type="button"
                     class="btn btn-sm"
-                    title={col === 'left' ? 'Move to right column' : 'Move to left column'}
+                    title={col === 'left' ? t('stack.moveToRight') : t('stack.moveToLeft')}
                     onclick={() => moveSection(id, col === 'left' ? 'right' : 'left', 0)}
                   >
                     <Icon name={col === 'left' ? 'chevronRight' : 'chevronLeft'} />
                   </button>
-                  <button type="button" class="btn btn-sm" title="Hide section" onclick={() => moveSection(id, 'hidden')}>
+                  <button type="button" class="btn btn-sm" title={t('stack.hideSection')} onclick={() => moveSection(id, 'hidden')}>
                     <Icon name="x" />
                   </button>
                 </div>
@@ -649,7 +655,7 @@
               <div class="wbody">
                 {#if id === 'attention'}
                   <div class="sec-head">
-                    <h2 class="section-title">Needs attention</h2>
+                    <h2 class="section-title">{sectionTitle('attention')}</h2>
                   </div>
                   <div class="attn-stack">
                     {#if stack.containers.length > 0}
@@ -673,27 +679,27 @@
                             <Icon name="cloudDown" />
                             <span class="grow">
                               {#if svc.newerTag || svc.newerMajor}
-                                Image update: <span class="mono">{svc.ref}</span> → <span class="mono">{svc.newerTag || svc.newerMajor}</span>
+                                {t('stack.imageUpdateTo')} <span class="mono">{svc.ref}</span> → <span class="mono">{svc.newerTag || svc.newerMajor}</span>
                               {:else}
-                                New image digest available for <strong>{svc.service}</strong> (<span class="mono">{svc.ref}</span>)
+                                {t('stack.newDigestFor')} <strong>{svc.service}</strong> (<span class="mono">{svc.ref}</span>)
                               {/if}
                             </span>
                             {#if stack.self}
                               {#if selfNode?.updateAvailable && selfNode.selfUpdate && selfNode.canUpdate}
                                 <button type="button" class="btn btn-sm btn-primary" disabled={updatingSelf || stack.busy} onclick={onUpdateMoorage}>
-                                  {updatingSelf ? 'Starting…' : `Update to ${selfNode.latest}`}
+                                  {updatingSelf ? t('stack.starting') : t('stack.updateTo', { version: selfNode.latest ?? '' })}
                                 </button>
                               {:else if editable && !isOfficialMoorage(svc.ref) && (svc.status === 'update-available' || svc.status === 'pulled-not-applied')}
                                 <button type="button" class="btn btn-sm btn-primary" disabled={stack.busy} onclick={() => onPullApplySelf(svc)}>
-                                  Pull + Apply &amp; restart
+                                  {t('stack.pullApply')}
                                 </button>
                               {:else}
-                                <a class="btn btn-sm" href="#/settings/hosts">Moorage updates</a>
+                                <a class="btn btn-sm" href="#/settings/hosts">{t('stack.moorageUpdates')}</a>
                               {/if}
                             {:else if editable}
                               {#if svc.status === 'update-available' || svc.status === 'pulled-not-applied'}
                                 <button type="button" class="btn btn-sm btn-primary" disabled={updatingImgs || stack.busy} onclick={onUpdateImages}>
-                                  {updatingImgs ? 'Updating…' : 'Update'}
+                                  {updatingImgs ? t('stack.updating') : t('stack.update')}
                                 </button>
                               {:else if svc.newerTag}
                                 <button
@@ -702,7 +708,7 @@
                                   disabled={changingTag !== '' || stack.busy}
                                   onclick={() => onChangeTag(svc, svc.newerTag!)}
                                 >
-                                  Change to {svc.newerTag}
+                                  {t('stack.changeTo', { tag: svc.newerTag })}
                                 </button>
                               {/if}
                             {/if}
@@ -711,40 +717,39 @@
                       </div>
                     {/if}
                     {#if editing && !hasProblems && pendingImages.length === 0 && !stack.selfPending && !(stack.selfResult && !stack.selfResult.ok)}
-                      <p class="meta">Shown automatically when this stack has problems or pending updates.</p>
+                      <p class="meta">{t('stack.attentionAutoHint')}</p>
                     {/if}
                   </div>
                 {:else if id === 'services'}
                   <div class="sec-head">
-                    <h2 class="section-title">Services</h2>
-                    <span class="meta num">{stack.running}/{stack.total} running</span>
+                    <h2 class="section-title">{sectionTitle('services')}</h2>
                   </div>
                   {#if stack.containers.length === 0}
-                    <p class="meta">{editable ? 'This stack has no containers yet. Deploy it to start them.' : 'This stack has no containers yet.'}</p>
+                    <p class="meta">{editable ? t('stack.servicesEmptyEditable') : t('stack.servicesEmpty')}</p>
                   {:else}
                     <div class="svc-list">
                       {#each stack.containers as c (c.id)}
                         {@const st = stats[c.id]}
                         {@const svcName = c.service || c.name}
                         {@const sl = linkByService.get(svcName)}
-                        {@const urls = c.urls ?? []}
+                        {@const urls = ownUrls(c.urls)}
                         <div class="svc">
                           <span class="dot {c.state === 'running' ? (c.health === 'unhealthy' ? 'degraded' : 'up') : c.exitCode ? 'down' : ''}"></span>
                           <div class="svc-main">
                             <strong>{svcName}</strong>
                             {#if problemCounts[c.name]}
-                              <span class="badge down">{problemCounts[c.name]} {problemCounts[c.name] === 1 ? 'problem' : 'problems'}</span>
+                              <span class="badge down">{t('stack.problems', { count: problemCounts[c.name] })}</span>
                             {/if}
                             <span class="meta mono svc-img" title={c.image}>{c.image}</span>
                           </div>
                           <div class="svc-acts">
-                            <button type="button" class="btn btn-sm" onclick={() => onTab('logs')}><Icon name="logs" /> Logs</button>
+                            <button type="button" class="btn btn-sm" onclick={() => onTab('logs')}><Icon name="logs" /> {t('stack.logs')}</button>
                             {#if isAdmin() && c.state === 'running'}
                               <button
                                 type="button"
                                 class="btn btn-sm"
                                 disabled={!canTerminal}
-                                title={canTerminal ? 'Open container shell' : terminalHint}
+                                title={canTerminal ? t('stack.openShell') : terminalHint}
                                 onclick={() =>
                                   onTerminal({
                                     containerId: c.id,
@@ -752,12 +757,12 @@
                                     service: svcName,
                                   })}
                               >
-                                <Icon name={canTerminal ? 'terminal' : 'lock'} /> Terminal
+                                <Icon name={canTerminal ? 'terminal' : 'lock'} /> {t('stack.terminal')}
                               </button>
                             {/if}
                             {#if editable && !stack.self}
                               <button type="button" class="btn btn-sm" disabled={stack.busy || stack.running === 0} onclick={() => onRunAction('restart')}>
-                                <Icon name="refresh" /> Restart
+                                <Icon name="refresh" /> {t('stack.restart')}
                               </button>
                             {/if}
                           </div>
@@ -773,18 +778,22 @@
                               {#if sourceLabel(sl?.source)}
                                 <span class="badge info">{sourceLabel(sl?.source)}</span>
                               {/if}
+                            {:else if (c.urls?.length ?? 0) > 0}
+                              {#if sourceLabel(sl?.source)}
+                                <span class="badge info">{sourceLabel(sl?.source)}</span>
+                              {/if}
                             {:else if sl?.note}
                               <span>{sl.note}</span>
                             {:else if c.ports?.length}
                               <span class="mono">{c.ports.join(', ')}</span>
                             {:else}
-                              <span>no published port</span>
+                              <span>{t('stack.noPublishedPort')}</span>
                             {/if}
                             {#if st && !st.memNote}
-                              <span class="num">RAM {formatBytes(st.memUsed)}{#if st.memLimit} / {formatBytes(st.memLimit)}{/if}</span>
+                              <span class="num">{st.memLimit ? t('stack.ramLimit', { used: formatBytes(st.memUsed), limit: formatBytes(st.memLimit) }) : t('stack.ram', { size: formatBytes(st.memUsed) })}</span>
                             {/if}
                             {#if st && !st.cpuNote}
-                              <span class="num">CPU {st.cpu.toFixed(1)}%</span>
+                              <span class="num">{t('stack.cpu', { pct: st.cpu.toFixed(1) })}</span>
                             {/if}
                             <span>{c.status}</span>
                           </div>
@@ -795,9 +804,9 @@
                   {/if}
                 {:else if id === 'activity'}
                   <div class="sec-head">
-                    <h2 class="section-title">Recent activity</h2>
+                    <h2 class="section-title">{sectionTitle('activity')}</h2>
                     {#if stack.managed || stack.coolifyUuid}
-                      <button type="button" class="linkish meta" onclick={() => onTab('history')}>Open Logbook →</button>
+                      <button type="button" class="linkish meta" onclick={() => onTab('history')}>{t('stack.openLogbook')}</button>
                     {/if}
                   </div>
                   {#if activity === null}
@@ -805,7 +814,7 @@
                   {:else if activityErr}
                     <p class="meta">{activityErr}</p>
                   {:else if activity.length === 0}
-                    <p class="meta">No activity recorded yet.</p>
+                    <p class="meta">{t('stack.activityEmpty')}</p>
                   {:else}
                     <div class="tl">
                       {#each activity.slice(0, 5) as e (e.key)}
@@ -819,24 +828,24 @@
                   {/if}
                 {:else if id === 'resources'}
                   <div class="sec-head">
-                    <h2 class="section-title">Resources</h2>
+                    <h2 class="section-title">{sectionTitle('resources')}</h2>
                   </div>
                   {#if stack.managed}
                     <MetricChart stack={stack.name} services={[...new Set(stack.containers.map((c) => c.service).filter(Boolean))].sort()} compact />
                   {:else}
-                    <p class="meta">Resource history is recorded for managed stacks.</p>
+                    <p class="meta">{t('stack.resourcesManagedOnly')}</p>
                   {/if}
                 {:else if id === 'checks'}
                   <div class="sec-head">
-                    <h2 class="section-title">Checks</h2>
+                    <h2 class="section-title">{sectionTitle('checks')}</h2>
                     {#if editable}
-                      <a href={`#/checks/new?host=${encodeURIComponent(app.host)}&stack=${encodeURIComponent(stack.name)}`}>+ Add</a>
+                      <a href={`#/checks/new?host=${encodeURIComponent(app.host)}&stack=${encodeURIComponent(stack.name)}`}>{t('stack.checksAdd')}</a>
                     {/if}
                   </div>
                   {#if !health}
                     <SkeletonRows rows={2} compact />
                   {:else if health.checks.length === 0}
-                    <p class="meta">No check watches this stack yet.</p>
+                    <p class="meta">{t('stack.checksEmpty')}</p>
                   {:else}
                     <div class="chk-list">
                       {#each health.checks as c (c.id)}
@@ -853,79 +862,71 @@
                   {/if}
                 {:else if id === 'setup'}
                   <div class="sec-head">
-                    <h2 class="section-title">Setup</h2>
+                    <h2 class="section-title">{sectionTitle('setup')}</h2>
                     {#if isAdmin() && imgInfo}
                       <button type="button" class="linkish meta" onclick={() => (showImageDetails = !showImageDetails)}>
-                        {showImageDetails ? 'Hide image options' : 'Image options'}
+                        {showImageDetails ? t('stack.hideImageOptions') : t('stack.imageOptions')}
                       </button>
                     {/if}
                   </div>
                   <dl class="kv">
-                    <dt>Folder</dt>
+                    <dt>{t('stack.folder')}</dt>
                     <dd class="mono">{stack.location || (stack.managed ? stack.name : '–')}</dd>
-                    <dt>Source</dt>
+                    <dt>{t('stack.source')}</dt>
                     <dd>
                       {#if gitLink?.linked}
-                        Git · <span class="mono">{gitLink.branch}</span>
-                        {#if editable}· <button type="button" class="linkish" onclick={() => onTab('compose')}>settings</button>{/if}
+                        {t('stack.gitBranch', { branch: gitLink.branch ?? '' })}
+                        {#if editable}· <button type="button" class="linkish" onclick={() => onTab('compose')}>{t('stack.settings')}</button>{/if}
                       {:else if stack.managed && !stack.self}
-                        Local compose {#if editable}· <button type="button" class="linkish" onclick={() => onTab('compose')}>Follow Git</button>{/if}
+                        {t('stack.localCompose')} {#if editable}· <button type="button" class="linkish" onclick={() => onTab('compose')}>{t('stack.followGit')}</button>{/if}
                       {:else if stack.coolifyUuid}
-                        Coolify
+                        {t('stack.coolify')}
                       {:else}
-                        External
+                        {t('stack.external')}
                       {/if}
                     </dd>
-                    <dt>Updates</dt>
+                    <dt>{t('stack.updates')}</dt>
                     <dd>
                       {policyLabel(imgInfo?.policy)}
                       {#if isAdmin() && imgInfo}
-                        · <button type="button" class="linkish" onclick={() => (showImageDetails = !showImageDetails)}>change</button>
+                        · <button type="button" class="linkish" onclick={() => (showImageDetails = !showImageDetails)}>{t('stack.change')}</button>
                       {/if}
                     </dd>
-                    <dt>Links</dt>
-                    <dd>
-                      {#if stack.urls?.length}
-                        <a href={stack.urls[0]} target="_blank" rel="noopener noreferrer">{shortUrlLabel(stack.urls[0])}</a>
-                      {:else}
-                        none
-                      {/if}
-                    </dd>
-                    <dt>Network</dt>
+                    <dt>{t('stack.network')}</dt>
                     <dd class="mono">{networkSummary()}</dd>
                   </dl>
                   {#if showImageDetails && imgInfo}
                     <div class="img-box">
                       {#if isAdmin()}
                         <div class="img-ctrl">
-                          <div class="seg" role="group" aria-label="Image update policy">
-                            <button type="button" class:on={imgInfo.policy === 'off'} onclick={() => onSetImgPolicy('off')}>Off</button>
-                            <button type="button" class:on={imgInfo.policy === 'notify'} onclick={() => onSetImgPolicy('notify')}>Notify</button>
+                          <div class="seg" role="group" aria-label={t('stack.imgPolicyLabel')}>
+                            <button type="button" class:on={imgInfo.policy === 'off'} onclick={() => onSetImgPolicy('off')}>{t('stack.policyOff')}</button>
+                            <button type="button" class:on={imgInfo.policy === 'notify'} onclick={() => onSetImgPolicy('notify')}>{t('stack.policyNotify')}</button>
                             <button
                               type="button"
                               class:on={imgInfo.policy === 'auto'}
                               disabled={Boolean(imgInfo.autoReason)}
-                              title={imgInfo.autoReason || 'Auto-apply same-tag digest updates inside the apply window'}
+                              title={imgInfo.autoReason || t('stack.policyAutoTitle')}
                               onclick={() => onSetImgPolicy('auto')}
                             >
-                              Auto
+                              {t('stack.policyAutoShort')}
                             </button>
                           </div>
                           <button type="button" class="btn btn-sm" onclick={onCheckImages} disabled={checkingImgs}>
-                            <Icon name="refresh" /> {checkingImgs ? 'Checking…' : 'Check now'}
+                            <Icon name="refresh" /> {checkingImgs ? t('stack.checking') : t('stack.checkNow')}
                           </button>
                           {#if !stack.self && editable}
                             <button type="button" class="btn btn-sm" onclick={onUpdateImages} disabled={updatingImgs || stack.busy}>
-                              <Icon name="cloudDown" /> {updatingImgs ? 'Updating…' : 'Update now'}
+                              <Icon name="cloudDown" /> {updatingImgs ? t('stack.updating') : t('stack.updateNow')}
                             </button>
                           {/if}
                         </div>
                       {/if}
                       {#if isAdmin() && !stack.self && imgInfo.policy !== 'off' && !imgInfo.autoReason}
                         <div class="img-ctrl">
-                          <span class="meta">Newer version tags</span>
-                          <div class="seg" role="radiogroup" aria-label="Automatic version tag updates">
-                            {#each [['', 'Off'], ['patch', 'Patch'], ['minor', 'Minor']] as const as [level, label] (level)}
+                          <span class="meta">{t('stack.newerTags')}</span>
+                          <div class="seg" role="radiogroup" aria-label={t('stack.newerTagsLabel')}>
+                            {#each [['', t('stack.policyOff')], ['patch', t('stack.tagPatch')], ['minor', t('stack.tagMinor')]] as const as [level, label] (level)}
                               <button type="button" role="radio" aria-checked={(imgInfo.tagLevel ?? '') === level} class:on={(imgInfo.tagLevel ?? '') === level} onclick={() => onSetTagLevel(level)}>
                                 {label}
                               </button>
@@ -933,10 +934,7 @@
                           </div>
                         </div>
                         {#if imgInfo.tagLevel}
-                          <p class="meta">
-                            Inside the apply window: snapshot, new tag in compose.yaml, restart; rolled back if it fails. Never a major version.
-                            Git-linked stacks and tags built from variables are skipped.
-                          </p>
+                          <p class="meta">{t('stack.newerTagsHint')}</p>
                         {/if}
                       {/if}
                       {#if imgMsg}
@@ -961,14 +959,14 @@
                         {@const lu = imgInfo.lastUpdate}
                         <div class="lu-row meta">
                           <span>
-                            Last update ({lu.result}) by {lu.actor}
+                            {t('stack.lastUpdateBy', { result: lu.result, actor: lu.actor })}
                             {#if changedServices(lu).length}
                               · {changedServices(lu).map((s) => `${s.service} ${shortDigest(s.oldDigest || s.oldId)}→${shortDigest(s.newDigest || s.newId)}`).join(', ')}
                             {/if}
                           </span>
                           {#if editable && (lu.result === 'ok' || lu.result === 'up-failed') && lu.services?.some((s) => s.oldId || s.oldDigest)}
                             <button type="button" class="btn btn-sm" disabled={rollingBack || stack.busy} onclick={() => onRollbackUpdate(lu)}>
-                              <Icon name="rollback" /> Roll back update
+                              <Icon name="rollback" /> {t('stack.rollbackUpdate')}
                             </button>
                           {/if}
                         </div>
@@ -977,46 +975,46 @@
                   {/if}
                 {:else if id === 'data'}
                   <div class="sec-head">
-                    <h2 class="section-title">Data</h2>
+                    <h2 class="section-title">{sectionTitle('data')}</h2>
                     {#if stack.managed && !stack.self}
-                      <button type="button" class="linkish meta" onclick={() => onTab('snapshots')}>Open Snapshots →</button>
+                      <button type="button" class="linkish meta" onclick={() => onTab('snapshots')}>{t('stack.openSnapshots')}</button>
                     {/if}
                   </div>
                   {#if !stack.managed || stack.self}
-                    <p class="meta">Local stack snapshots are available for managed stacks.</p>
+                    <p class="meta">{t('stack.dataManagedOnly')}</p>
                   {:else if snapshots === null}
                     <SkeletonRows rows={2} compact />
                   {:else if snapshots.length === 0}
-                    <p class="meta">No snapshots yet. <button type="button" class="linkish" onclick={() => onTab('snapshots')}>Take one</button></p>
+                    <p class="meta">{t('stack.dataEmpty')} <button type="button" class="linkish" onclick={() => onTab('snapshots')}>{t('stack.takeOne')}</button></p>
                   {:else}
                     {@const latest = snapshots[0]}
                     <dl class="kv">
-                      <dt>Snapshots</dt>
+                      <dt>{t('stack.snapshotsCount')}</dt>
                       <dd class="num">{snapshots.length}</dd>
-                      <dt>Latest</dt>
+                      <dt>{t('stack.latest')}</dt>
                       <dd>{relTime(latest.time)} · <span class="num">{sizeLabel(latest.size)}</span></dd>
                     </dl>
                   {/if}
                 {:else if id === 'deps'}
                   <div class="sec-head">
-                    <h2 class="section-title">Dependencies</h2>
-                    <button type="button" class="linkish meta" onclick={() => onTab('deps')}>Manage →</button>
+                    <h2 class="section-title">{sectionTitle('deps')}</h2>
+                    <button type="button" class="linkish meta" onclick={() => onTab('deps')}>{t('stack.depsManage')}</button>
                   </div>
                   {#if !depsData}
                     <SkeletonRows rows={2} compact />
                   {:else if usesDeps.length === 0 && usedByDeps.length === 0}
-                    <p class="meta">No detected or manual stack dependencies.</p>
+                    <p class="meta">{t('stack.depsEmpty')}</p>
                   {:else}
                     <dl class="kv">
-                      <dt>Uses</dt>
+                      <dt>{t('stack.depsUses')}</dt>
                       <dd>
-                        {#if usesDeps.length === 0}nothing{:else}
+                        {#if usesDeps.length === 0}{t('stack.depsNothing')}{:else}
                           {#each usesDeps as e, i (e.id)}{#if i > 0}, {/if}<a href={depHref(e.to.hostId, e.to.stack)}>{depName(e.to.hostId, e.to.stack)}</a>{/each}
                         {/if}
                       </dd>
-                      <dt>Used by</dt>
+                      <dt>{t('stack.depsUsedBy')}</dt>
                       <dd>
-                        {#if usedByDeps.length === 0}nothing{:else}
+                        {#if usedByDeps.length === 0}{t('stack.depsNothing')}{:else}
                           {#each usedByDeps as e, i (e.id)}{#if i > 0}, {/if}<a href={depHref(e.from.hostId, e.from.stack)}>{depName(e.from.hostId, e.from.stack)}</a>{/each}
                         {/if}
                       </dd>
@@ -1034,14 +1032,14 @@
 <style>
   .ov-wrap {
     display: grid;
-    gap: 12px;
+    gap: 10px;
   }
   .tray {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    padding: 10px 14px;
+    padding: 8px 12px;
   }
   .tray.over {
     outline: 2px dashed var(--buoy);
@@ -1068,12 +1066,12 @@
   .two {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 340px;
-    gap: 12px;
+    gap: 10px;
     align-items: start;
   }
   .col {
     display: grid;
-    gap: 12px;
+    gap: 10px;
     align-content: start;
     min-height: 60px;
   }
@@ -1082,8 +1080,21 @@
     outline-offset: 4px;
     border-radius: var(--r-card);
   }
+  /* Denser cards than the global card-pad, with a short stagger on entry
+     (the global reduced-motion rule in app.css turns it off). */
   .w {
     position: relative;
+    padding: 12px 16px;
+    animation: m23-stagger 200ms var(--ease-out) backwards;
+  }
+  .col .w:nth-child(2) {
+    animation-delay: 30ms;
+  }
+  .col .w:nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .col .w:nth-child(n + 4) {
+    animation-delay: 90ms;
   }
   .editing .w {
     box-shadow: inset 0 0 0 1px var(--rope-stronger), 0 0 0 1px var(--buoy-wash);
@@ -1118,7 +1129,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: 2px 10px;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .sec-head .linkish {
     white-space: nowrap;
@@ -1159,14 +1170,14 @@
   .svc {
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto;
-    gap: 4px 10px;
+    gap: 3px 10px;
     align-items: center;
-    padding: 10px 2px;
+    padding: 7px 2px;
     border-top: 1px solid var(--rope);
   }
   .svc:first-child {
     border-top: 0;
-    padding-top: 4px;
+    padding-top: 2px;
   }
   .svc:last-child {
     padding-bottom: 2px;
@@ -1208,7 +1219,7 @@
   }
   .tl {
     display: grid;
-    gap: 8px;
+    gap: 6px;
     font-size: 13px;
   }
   .tl-row {
@@ -1241,7 +1252,7 @@
   }
   .chk-list {
     display: grid;
-    gap: 10px;
+    gap: 8px;
   }
   .chk-item {
     display: grid;
@@ -1266,7 +1277,7 @@
   .kv {
     display: grid;
     grid-template-columns: 82px minmax(0, 1fr);
-    gap: 6px 10px;
+    gap: 4px 10px;
     font-size: 13px;
     margin: 0;
   }
@@ -1363,8 +1374,8 @@
   }
   .first-setup {
     display: grid;
-    gap: 10px;
-    margin-bottom: 12px;
+    gap: 8px;
+    padding: 12px 16px;
     border-left: 3px solid var(--buoy);
   }
   .fs-head {
