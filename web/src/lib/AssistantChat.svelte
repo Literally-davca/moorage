@@ -1045,7 +1045,8 @@
     border-radius: var(--r-card);
     box-shadow: var(--lift-raised);
     background: var(--pier-raised);
-    overflow: hidden;
+    max-height: 240px;
+    overflow-y: auto;
   }
   .slash button {
     text-align: left;

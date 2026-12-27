@@ -17,7 +17,7 @@
     if (!groups) return error ? [cur, { value: '', label: "Couldn't load models", meta: error, disabled: error }] : [cur];
     const out: SelectItem[] = groups.flatMap((g) => [
       ...(g.error ? [{ value: '', label: `${g.name}: couldn't load models`, meta: g.error, disabled: g.error }] : []),
-      ...g.models.map((m) => ({ value: g.id + '|' + m, label: m, meta: `${g.name} (${g.models.length})` })),
+      ...g.models.map((m) => ({ value: g.id + '|' + m, label: m, meta: g.name })),
     ]);
     return out.some((i) => i.value === value) ? out : [cur, ...out];
   });

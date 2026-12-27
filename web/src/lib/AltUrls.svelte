@@ -43,7 +43,7 @@
       +{groups.length} {groups.length === 1 ? 'address' : 'addresses'}
     </button>
     {#if open}
-      <div class="pop" role="menu">
+      <div class="pop menu" role="menu">
         {#each groups as g (g[0].label + g[0].address)}
           <div class="grp">
             <div class="glabel">
@@ -101,6 +101,8 @@
     left: 0;
     min-width: 240px;
     max-width: min(420px, calc(100vw - 32px));
+    max-height: min(420px, calc(100dvh - 32px));
+    overflow-y: auto;
     padding: 6px;
     border-radius: var(--r-card);
     background: var(--pier-raised);

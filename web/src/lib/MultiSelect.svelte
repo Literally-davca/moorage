@@ -31,6 +31,9 @@
   } = $props();
 
   let open = $state(false);
+  let rootEl = $state<HTMLElement | null>(null);
+  let up = $state(false);
+  let alignEnd = $state(false);
   let query = $state('');
   let searchEl = $state<HTMLInputElement | null>(null);
   const id = `ms-${Math.random().toString(36).slice(2, 8)}`;
@@ -68,13 +71,18 @@
   function toggleOpen() {
     open = !open;
     if (open) {
+      const r = rootEl?.getBoundingClientRect();
+      if (r) {
+        up = window.innerHeight - r.bottom < 330 && r.top > window.innerHeight - r.bottom;
+        alignEnd = r.left + 300 > window.innerWidth - 16;
+      }
       query = '';
       queueMicrotask(() => searchEl?.focus());
     }
   }
 </script>
 
-<div class="ms" use:dismiss={() => (open = false)}>
+<div class="ms" bind:this={rootEl} use:dismiss={() => (open = false)}>
   <button type="button" class="field trigger" class:empty={!picked.length} onclick={toggleOpen} {disabled}
     aria-haspopup="true" aria-expanded={open} aria-controls={id} aria-label="{label}: {summary}">
     <span class="sum">{summary}</span>
@@ -82,7 +90,7 @@
     <Icon name="chevronDown" />
   </button>
   {#if open}
-    <div class="panel card" {id}>
+    <div class="panel card menu menu-pop" class:up class:end={alignEnd} {id}>
       {#if searchable}
         <input class="field search" bind:this={searchEl} bind:value={query} placeholder="Search" aria-label="Search {label}" spellcheck="false" />
       {/if}
@@ -160,6 +168,14 @@
     box-shadow: var(--lift-raised);
     display: grid;
     gap: 4px;
+  }
+  .panel.up {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+  .panel.end {
+    left: auto;
+    right: 0;
   }
   .search {
     height: 32px;

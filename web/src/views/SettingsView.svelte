@@ -168,6 +168,8 @@
   .set-nav {
     position: sticky;
     top: 16px;
+    max-height: calc(100svh - 32px);
+    overflow-y: auto;
     display: grid;
     gap: 1px;
   }
@@ -264,6 +266,13 @@
     }
     .set-nav {
       position: static;
+      max-height: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .set-nav .sect {
+      flex-basis: 100%;
     }
   }
 </style>

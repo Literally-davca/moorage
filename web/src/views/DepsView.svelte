@@ -1466,6 +1466,8 @@
     bottom: 12px;
     z-index: 4;
     width: min(340px, calc(100% - 24px));
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
     padding: 12px 14px;
     border-radius: var(--r-card);
     background: var(--pier-raised);

@@ -835,7 +835,7 @@
   }
   .prune-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
     gap: 8px;
   }
   .title {
@@ -875,7 +875,8 @@
     top: 100%;
     z-index: 5;
     display: grid;
-    min-width: 160px;
+    min-width: min(160px, calc(100vw - 32px));
+    max-width: min(320px, calc(100vw - 32px));
     padding: 4px;
     background: var(--pier-raised);
     border-radius: var(--r-card);
@@ -1043,7 +1044,7 @@
   }
   .fields {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
     gap: 8px;
     margin: 8px 0;
   }

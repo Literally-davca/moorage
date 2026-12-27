@@ -75,14 +75,14 @@
   .seg button.cur {
     background: var(--asst-seg-cur);
     color: var(--asst-seg-cur-ink);
-    box-shadow: 0 1px 2px oklch(0.3 0.02 var(--hue) / 0.2);
+    box-shadow: var(--lift);
   }
   .seg button.cur.auto {
     background: var(--asst-seg-auto);
-    color: #fff;
+    color: var(--primary-ink);
   }
   .seg button:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   @media (prefers-reduced-motion: reduce) {

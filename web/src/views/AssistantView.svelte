@@ -5,7 +5,7 @@
   import ModelPicker from '../lib/ModelPicker.svelte';
   import EffortPicker from '../lib/EffortPicker.svelte';
   import Segmented from '../lib/Segmented.svelte';
-  import { chat, reset, loadStatus, loadCommands, open } from '../lib/assistantStore.svelte';
+  import { chat, reset, loadStatus, loadCommands } from '../lib/assistantStore.svelte';
   import { api } from '../lib/api';
   import AssistantSettingsPanel from './AssistantSettingsPanel.svelte';
   import AssistantMemoryPanel from './AssistantMemoryPanel.svelte';
@@ -20,7 +20,6 @@
   $effect(() => {
     void loadStatus();
     void loadCommands();
-    open();
   });
 
   type Section = 'history' | 'providers' | 'permissions' | 'memory' | 'thinking' | 'commands';

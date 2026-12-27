@@ -770,6 +770,8 @@
     position: sticky;
     top: 10px;
     height: calc(100svh - 24px);
+    overflow-y: auto;
+    scrollbar-width: none;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -855,8 +857,8 @@
     height: 18px;
     padding: 0 5px;
     border-radius: 999px;
-    background: var(--adrift);
-    color: #fff;
+    background: var(--adrift-wash);
+    color: var(--adrift-text);
     font-size: 10.5px;
     font-weight: 700;
     display: inline-flex;
@@ -880,6 +882,8 @@
     gap: 12px;
     padding: 2px 6px 2px 2px;
     min-width: 0;
+    /* same dock room as .main, so host/user menus are not under the panel */
+    margin-right: var(--assistant-dock, 0px);
   }
   .search-pill {
     flex: 1;
@@ -988,7 +992,8 @@
     right: 0;
     top: calc(100% + 6px);
     z-index: 40;
-    min-width: 220px;
+    min-width: min(220px, calc(100vw - 32px));
+    max-width: min(360px, calc(100vw - 32px));
     padding: 6px;
     background: var(--pier-raised);
     box-shadow: var(--lift-raised);
@@ -1193,7 +1198,7 @@
 
   .toasts {
     position: fixed;
-    right: 16px;
+    right: calc(16px + var(--assistant-dock, 0px));
     bottom: 16px;
     z-index: 60;
     display: grid;

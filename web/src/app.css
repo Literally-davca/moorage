@@ -28,7 +28,7 @@
   --foam: #1f1f1f; /* primary text */
   --mist: #444746; /* secondary text */
   --haze: #5f6368; /* metadata */
-  --murk: #80868b; /* timestamps, disabled */
+  --murk: #6b7075; /* timestamps, disabled */
   --rope: rgb(31 31 31 / 0.1);
   --rope-strong: rgb(31 31 31 / 0.16);
   --rope-stronger: #c4c7c5;
@@ -86,7 +86,7 @@
   --foam: #e3e3e3;
   --mist: #c4c7c5;
   --haze: #9aa0a6;
-  --murk: #80868b;
+  --murk: #9aa0a6;
   --rope: rgb(227 227 227 / 0.1);
   --rope-strong: rgb(227 227 227 / 0.17);
   --rope-stronger: rgb(227 227 227 / 0.28);
@@ -228,16 +228,27 @@ code,
   padding: 20px 22px 22px;
   min-width: 0;
 }
-.ow-panel .card:not(.menu) {
+.ow-panel .card:not(.menu):not(.menu-pop):not(.pop) {
   background: transparent;
   box-shadow: none;
   border-radius: var(--r-card);
 }
-.ow-panel .card-pad:not(.menu) {
+.ow-panel .card-pad:not(.menu):not(.menu-pop):not(.pop) {
   padding: 14px 0;
 }
-.ow-panel .panel {
+.ow-panel .panel:not(.menu):not(.menu-pop) {
   background: transparent;
+}
+/* Floating surfaces (dropdowns, popovers, menus) always keep an opaque
+   raised background, even inside the flat panel: the flattening rules above
+   must never make a list see-through over the content behind it. */
+.card.menu,
+.card.menu-pop,
+.card.pop,
+.panel.menu,
+.panel.menu-pop {
+  background: var(--pier-raised);
+  box-shadow: var(--lift-raised);
 }
 @media (max-width: 767px) {
   .ow-panel {

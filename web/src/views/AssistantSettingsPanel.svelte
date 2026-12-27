@@ -480,7 +480,7 @@
   }
   .never {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
     gap: 4px 12px;
     margin: 0;
     padding: 0;
@@ -558,7 +558,7 @@
   .preset.cur {
     background: var(--asst-seg-cur);
     color: var(--asst-seg-cur-ink);
-    box-shadow: inset 0 0 0 1px var(--asst-bubble), 0 1px 2px oklch(0.3 0.02 var(--hue) / 0.2);
+    box-shadow: inset 0 0 0 1px var(--asst-bubble), var(--lift);
   }
   .preset:focus-visible {
     outline: 2px solid var(--buoy);
@@ -571,7 +571,7 @@
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
     gap: 8px;
   }
   .models {

@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "check": "svelte-check --tsconfig ./tsconfig.json",
-    "test": "node --test scripts/i18n.test.mjs scripts/assistant.test.mjs"
+    "test": "node --test scripts/i18n.test.mjs scripts/assistant.test.mjs scripts/ui.test.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",

@@ -1355,7 +1355,7 @@
     margin-left: 1px;
   }
   .split .menu {
-    min-width: 300px;
+    min-width: min(300px, calc(100vw - 32px));
   }
   .strat {
     margin-left: 6px;
@@ -1381,7 +1381,7 @@
     top: calc(100% + 6px);
     border-radius: var(--r-card);
     z-index: 10;
-    min-width: 200px;
+    min-width: min(200px, calc(100vw - 32px));
     padding: 4px;
     background: var(--pier-raised);
     box-shadow: var(--lift-raised);

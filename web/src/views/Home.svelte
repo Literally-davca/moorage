@@ -1234,7 +1234,7 @@
     color: var(--primary-text);
   }
   .warnt {
-    color: var(--signal);
+    color: var(--signal-text);
   }
   .spark {
     flex: 1 1 36px;

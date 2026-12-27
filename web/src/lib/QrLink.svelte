@@ -35,7 +35,7 @@
       <Icon name="qr" />
     </button>
     {#if open}
-      <span class="pop card" role="dialog" aria-label="QR code">
+      <span class="pop card menu" role="dialog" aria-label="QR code">
         {#if img}<img src={img} alt="QR code of {url}" width="164" height="164" />{/if}
         <span class="mono addr">{url}</span>
       </span>
@@ -50,7 +50,7 @@
   }
   .pop {
     position: absolute;
-    z-index: 70;
+    z-index: 40;
     top: calc(100% + 4px);
     right: 0;
     display: grid;
@@ -58,7 +58,8 @@
     justify-items: center;
     padding: 10px;
     width: 196px;
-    background: var(--surface, var(--well));
+    background: var(--pier-raised);
+    border-radius: var(--r-card);
     box-shadow: var(--lift-raised);
   }
   .pop img {

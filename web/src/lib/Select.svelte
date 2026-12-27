@@ -44,6 +44,9 @@
     untrack(() => ontoggle?.(o));
   });
   let query = $state('');
+  let rootEl = $state<HTMLElement | null>(null);
+  let up = $state(false);
+  let alignEnd = $state(false);
   let hi = $state(0);
   let searchEl = $state<HTMLInputElement | null>(null);
   const id = `sel-${Math.random().toString(36).slice(2, 8)}`;
@@ -77,12 +80,28 @@
     if (disabled) return;
     open = !open;
     if (open) {
+      // Flip up / align to the right edge instead of running off screen.
+      const r = rootEl?.getBoundingClientRect();
+      if (r) {
+        up = window.innerHeight - r.bottom < 330 && r.top > window.innerHeight - r.bottom;
+        alignEnd = r.left + Math.max(r.width, 280) > window.innerWidth - 16;
+      }
       query = '';
       const idx = items.findIndex((i) => i.value === value);
       hi = idx >= 0 ? idx : 0;
       queueMicrotask(() => searchEl?.focus());
     }
   }
+
+  $effect(() => {
+    void query;
+    hi = 0;
+  });
+  $effect(() => {
+    if (!open) return;
+    const el = rootEl?.querySelector<HTMLElement>('.opt.hi');
+    el?.scrollIntoView({ block: 'nearest' });
+  });
 
   function onKey(e: KeyboardEvent) {
     if (!open) {
@@ -95,6 +114,8 @@
     const max = visible.length - 1;
     if (e.key === 'Escape') {
       e.preventDefault();
+      open = false;
+    } else if (e.key === 'Tab') {
       open = false;
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -114,7 +135,7 @@
   }
 </script>
 
-<div class="sel" class:compact use:dismiss={() => (open = false)}>
+<div class="sel" class:compact bind:this={rootEl} use:dismiss={() => (open = false)}>
   <button
     type="button"
     class="field trigger"
@@ -134,7 +155,7 @@
     <Icon name="chevronDown" />
   </button>
   {#if open}
-    <div class="panel card menu-pop" {id} role="listbox" aria-label={label} onkeydown={onKey} tabindex="-1">
+    <div class="panel card menu menu-pop" class:up class:end={alignEnd} {id} role="listbox" aria-label={label} onkeydown={onKey} tabindex="-1">
       {#if searchable}
         <input
           class="field search"
@@ -152,7 +173,7 @@
             <span class="olabel">{t('select.useCustom', { value: query.trim() })}</span>
           </button>
         {/if}
-        {#each visible as it, idx (it.value)}
+        {#each visible as it, idx (idx + "|" + it.value)}
           {@const on = it.value === value}
           <button
             type="button"
@@ -163,6 +184,7 @@
             disabled={!!it.disabled}
             role="option"
             aria-selected={on}
+            title={it.meta ? it.label + " · " + it.meta : it.label}
             onclick={() => pick(it.value)}
             onmouseenter={() => (hi = idx)}
           >
@@ -234,12 +256,20 @@
     left: 0;
     right: 0;
     top: calc(100% + 4px);
-    min-width: 220px;
+    min-width: min(280px, calc(100vw - 32px));
+    max-width: calc(100vw - 32px);
     padding: 6px;
     background: var(--pier-raised);
     box-shadow: var(--lift-raised);
     display: grid;
     gap: 4px;
+  }
+  .panel.up {
+    top: auto;
+    bottom: calc(100% + 4px);
+  }
+  .panel.end {
+    left: auto;
   }
   .search {
     height: 32px;
@@ -306,7 +336,12 @@
   .ometa {
     color: var(--haze);
     font-size: 12px;
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 45%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .why {
     color: var(--haze);

@@ -41,6 +41,8 @@
 <style>
   dialog {
     width: min(440px, calc(100vw - 32px));
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
   }
   .box {
     padding: 18px 20px 16px;
@@ -57,6 +59,7 @@
   .row {
     display: flex;
     justify-content: flex-end;
+    flex-wrap: wrap;
     gap: 8px;
     margin-top: 10px;
   }
