@@ -5,6 +5,7 @@
   import Login from './views/Login.svelte';
   import Invite from './views/Invite.svelte';
   import Shell from './views/Shell.svelte';
+  import { t } from './lib/i18n/index.svelte';
 
   let phase = $state<'loading' | 'setup' | 'login' | 'invite' | 'app' | 'offline'>('loading');
   let offlineMsg = $state('');
@@ -55,13 +56,13 @@
 </script>
 
 {#if phase === 'loading'}
-  <div class="center" aria-busy="true"><span class="sr-only">Loading</span></div>
+  <div class="center" aria-busy="true"><span class="sr-only">{t('common.loading')}</span></div>
 {:else if phase === 'offline'}
   <div class="center">
     <div class="card card-pad" style="max-width:420px">
-      <h1 style="font-size:18px;font-weight:600">Moorage isn't reachable</h1>
+      <h1 style="font-size:18px;font-weight:600">{t('app.unreachable')}</h1>
       <p class="meta" style="margin:8px 0 16px">{offlineMsg}</p>
-      <button class="btn" onclick={load}>Try again</button>
+      <button class="btn" onclick={load}>{t('common.tryAgain')}</button>
     </div>
   </div>
 {:else if phase === 'setup'}
@@ -76,7 +77,7 @@
 
 <style>
   .center {
-    min-height: 100vh;
+    min-height: 100svh;
     display: grid;
     place-items: center;
     padding: 16px;

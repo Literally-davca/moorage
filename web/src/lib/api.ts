@@ -2894,6 +2894,8 @@ export function formatBytes(n: number): string {
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${u[i]}`;
 }
 
+// Legacy English labels for not-yet-converted views; new code should use
+// t('status.' + status) from lib/i18n so the label follows the UI locale.
 export const statusLabel: Record<Status, string> = {
   up: 'Up',
   degraded: 'Degraded',

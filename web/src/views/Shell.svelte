@@ -1,7 +1,7 @@
 <script lang="ts">
   import { dismiss, menuKeys } from '../lib/dismiss';
   import { untrack } from 'svelte';
-  import { api, engineLabel, statusLabel, type HostEntry, type HostInfo, type StackSummary } from '../lib/api';
+  import { api, engineLabel, type HostEntry, type HostInfo, type StackSummary } from '../lib/api';
   import { app, canEdit, currentHost, go, isAdmin, link, monitoringBadge, setHost, toggleTheme, updatesBadge, type NavBadge } from '../lib/state.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import StackDetail from './StackDetail.svelte';
@@ -27,6 +27,7 @@
   import HelpView from './HelpView.svelte';
   import { chat, open as openAssistant, ask as askAssistant } from '../lib/assistantStore.svelte';
   import { noteToast } from '../lib/pageNotices.svelte';
+  import { t } from '../lib/i18n/index.svelte';
 
   let { onSignedOut }: { onSignedOut: () => void } = $props();
   let paletteOpen = $state(false);
@@ -153,11 +154,11 @@
   // M21D: pages live in the sidebar above the stacks (no top row, so nothing folds or overlaps).
   type PageLink = { href: string; label: string; icon: IconName; current: boolean; badge?: NavBadge };
   const pages = $derived<PageLink[]>([
-    { href: link(''), label: 'Home', icon: 'home', current: app.route.page === 'home' },
-    { href: link('logs'), label: 'Logs', icon: 'logs', current: app.route.page === 'logs' },
-    { href: '#/monitoring/checks', label: 'Monitoring', icon: 'pulse', current: onMonitoring, badge: monitoringBadge() },
-    { href: link('deps'), label: 'Dependencies', icon: 'hierarchy', current: app.route.page === 'deps' },
-    { href: '#/updates', label: 'Image updates', icon: 'cloudDown', current: app.route.page === 'updates', badge: updatesBadge() },
+    { href: link(''), label: t('nav.home'), icon: 'home', current: app.route.page === 'home' },
+    { href: link('logs'), label: t('nav.logs'), icon: 'logs', current: app.route.page === 'logs' },
+    { href: '#/monitoring/checks', label: t('nav.monitoring'), icon: 'pulse', current: onMonitoring, badge: monitoringBadge() },
+    { href: link('deps'), label: t('nav.dependencies'), icon: 'hierarchy', current: app.route.page === 'deps' },
+    { href: '#/updates', label: t('nav.imageUpdates'), icon: 'cloudDown', current: app.route.page === 'updates', badge: updatesBadge() },
     {
       // with MCP drafts or HA MQTT commands waiting, Settings leads straight to them; else
       // to the first section with a problem (M21D), else General
@@ -166,7 +167,7 @@
         : app.nav?.mqttApprovals
           ? '#/settings/addon/home-assistant-mqtt'
           : settingsHref(),
-      label: 'Settings',
+      label: t('nav.settings'),
       icon: 'settings',
       current: app.route.page === 'settings',
       badge:
@@ -175,8 +176,8 @@
               n: (app.nav?.mcpDrafts ?? 0) + (app.nav?.mqttApprovals ?? 0),
               tone: 'blue',
               title: [
-                app.nav?.mcpDrafts ? `${app.nav.mcpDrafts} MCP drafts awaiting approval` : '',
-                app.nav?.mqttApprovals ? `${app.nav.mqttApprovals} Home Assistant commands awaiting approval` : '',
+                app.nav?.mcpDrafts ? t('nav.mcpDraftsWaiting', { count: app.nav.mcpDrafts }) : '',
+                app.nav?.mqttApprovals ? t('nav.mqttApprovalsWaiting', { count: app.nav.mqttApprovals }) : '',
               ]
                 .filter(Boolean)
                 .join(' · '),
@@ -282,7 +283,7 @@
       if (prevDownIds !== null) {
         for (const c of nav.failing) {
           if (!prevDownIds.has(c.id)) {
-            pushToast(`${c.status === 'degraded' ? 'Check partially down' : 'Check down'}: ${c.name}`, c.msg || '');
+            pushToast(t(c.status === 'degraded' ? 'shell.checkPartiallyDown' : 'shell.checkDown', { name: c.name }), c.msg || '');
           }
         }
       }
@@ -315,8 +316,8 @@
   }
   $effect(() => {
     untrack(loadCheckCount);
-    const t = setInterval(() => !document.hidden && loadCheckCount(), 15000);
-    return () => clearInterval(t);
+    const timer = setInterval(() => !document.hidden && loadCheckCount(), 15000);
+    return () => clearInterval(timer);
   });
   const adminRole = $derived(isAdmin());
   $effect(() => {
@@ -324,10 +325,10 @@
     untrack(() => {
       void loadAvailUpdate();
     });
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       if (!document.hidden && adminRole) void loadAvailUpdate();
     }, 60000);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   });
 
   // Hub self-update: "waiting" while the job runs other steps (agents first in "Update
@@ -395,10 +396,10 @@
           fail(
             job && job.status !== 'restarting' && job.message
               ? job.message
-              : 'Moorage has not come back within 4 minutes. Check the server and its logs.',
+              : t('shell.restartTimeout'),
           );
         } catch {
-          if (!stopped) fail('Moorage has not come back within 4 minutes. Check the server and its logs.');
+          if (!stopped) fail(t('shell.restartTimeout'));
         }
         return;
       }
@@ -413,21 +414,21 @@
         if (stopped) return;
         if (job && job.status !== 'restarting' && job.status !== 'running') {
           if (sawDisconnect || job.status === 'done' || job.status === 'rolled-back') return done();
-          fail(job.message || 'The hub update failed.');
+          fail(job.message || t('shell.hubUpdateFailed'));
         }
       } catch {
         sawDisconnect = true;
-        restartStatus = 'Waiting for Moorage to come back online…';
+        restartStatus = t('shell.restartWaiting');
       }
     };
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       if (stopped || busy || restartPhase === 'failed') return;
       busy = true;
       void check().finally(() => (busy = false));
     }, 2000);
     return () => {
       stopped = true;
-      clearInterval(t);
+      clearInterval(timer);
     };
   });
   function closeRestart() {
@@ -502,15 +503,15 @@
       }
     }
     const groups: { key: string; label: string; items: StackSummary[] }[] = [];
-    if (managed.length) groups.push({ key: 'managed', label: 'Managed', items: managed });
+    if (managed.length) groups.push({ key: 'managed', label: t('shell.groupManaged'), items: managed });
     for (const proj of [...coolifyByProj.keys()].sort((a, b) => a.localeCompare(b))) {
       const items = [...(coolifyByProj.get(proj) ?? [])].sort((a, b) =>
         (a.displayName || a.name).localeCompare(b.displayName || b.name),
       );
-      groups.push({ key: `coolify:${proj}`, label: `Coolify · ${proj}`, items });
+      groups.push({ key: `coolify:${proj}`, label: t('shell.groupCoolifyProject', { project: proj }), items });
     }
-    if (coolifySys.length) groups.push({ key: 'coolify-system', label: 'Coolify system', items: coolifySys });
-    if (other.length) groups.push({ key: 'other', label: 'Other', items: other });
+    if (coolifySys.length) groups.push({ key: 'coolify-system', label: t('shell.groupCoolifySystem'), items: coolifySys });
+    if (other.length) groups.push({ key: 'other', label: t('shell.groupOther'), items: other });
     return groups;
   });
   const counts = $derived({
@@ -569,10 +570,10 @@
       refresh();
       loadHost();
     });
-    const t = setInterval(() => {
+    const timer = setInterval(() => {
       if (!document.hidden) refresh();
     }, 5000);
-    return () => clearInterval(t);
+    return () => clearInterval(timer);
   });
 
   function hostDot(h: HostEntry | undefined): string {
@@ -581,11 +582,11 @@
   }
 
   function seen(iso?: string): string {
-    if (!iso) return 'never connected';
+    if (!iso) return t('shell.neverConnected');
     const s = (Date.now() - new Date(iso).getTime()) / 1000;
-    if (s < 3600) return `seen ${Math.max(1, Math.round(s / 60))} min ago`;
-    if (s < 86400) return `seen ${Math.round(s / 3600)} h ago`;
-    return `seen ${Math.round(s / 86400)} d ago`;
+    if (s < 3600) return t('shell.seenMinutesAgo', { count: Math.max(1, Math.round(s / 60)) });
+    if (s < 86400) return t('shell.seenHoursAgo', { count: Math.round(s / 3600) });
+    return t('shell.seenDaysAgo', { count: Math.round(s / 86400) });
   }
 
   // close the mobile nav after navigating
@@ -610,14 +611,14 @@
 
 <div class="shell" class:nav-open={navOpen}>
   <header class="topnav card">
-    <button class="btn btn-ghost nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen} aria-label="Toggle stacks menu">
+    <button class="btn btn-ghost nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen} aria-label={t('nav.toggleStacksMenu')}>
       <Icon name={navOpen ? 'x' : 'menu'} />
     </button>
-    <a class="brand" href={link('')} aria-label="Moorage home">
+    <a class="brand" href={link('')} aria-label={t('nav.brandHome')}>
       <span class="logo"><Icon name="anchor" /></span>
       <span class="word">Moorage</span>
     </a>
-    <nav class="top-pages" aria-label="Pages">
+    <nav class="top-pages" aria-label={t('nav.pages')}>
       {#each pages as p (p.href)}
         <a class="pg" href={p.href} aria-current={p.current ? 'page' : undefined} title={p.label}>
           <Icon name={p.icon} />
@@ -628,31 +629,31 @@
     </nav>
     <span class="top-grow"></span>
     {#if canEdit() && cur?.connected}
-      <a class="tab top-icon" href={link('new')} aria-label="New stack" title="New stack"><Icon name="plus" /></a>
+      <a class="tab top-icon" href={link('new')} aria-label={t('nav.newStack')} title={t('nav.newStack')}><Icon name="plus" /></a>
     {/if}
-    <button type="button" class="tab pal-btn" onclick={() => (paletteOpen = true)} title="Quick search (Ctrl+K)" aria-label="Quick search">
+    <button type="button" class="tab pal-btn" onclick={() => (paletteOpen = true)} title={t('nav.quickSearchTitle')} aria-label={t('nav.quickSearch')}>
       <Icon name="search" /> <kbd class="kbd-hint">Ctrl K</kbd>
     </button>
-    <a class="tab top-icon" class:cur={app.route.page === 'help'} href="#/help" aria-label="Help" title="Help"><Icon name="help" /></a>
+    <a class="tab top-icon" class:cur={app.route.page === 'help'} href="#/help" aria-label={t('nav.help')} title={t('nav.help')}><Icon name="help" /></a>
     {#if assistantOn}
-      <button type="button" id="assistant-toggle" class="tab pal-btn" onclick={() => (chat.open ? (chat.open = false) : openAssistant())} title="Assistant (Ctrl+J)" aria-label="Assistant" aria-expanded={chat.open}>
+      <button type="button" id="assistant-toggle" class="tab pal-btn" onclick={() => (chat.open ? (chat.open = false) : openAssistant())} title={t('nav.assistantTitle')} aria-label={t('nav.assistant')} aria-expanded={chat.open}>
         <Icon name="wand" />
       </button>
     {/if}
     <div class="pop user" use:dismiss={() => (userMenu = false)}>
       <button class="tab user-btn" class:cur={app.route.page === 'account'} onclick={() => (userMenu = !userMenu)}
-        aria-haspopup="menu" aria-expanded={userMenu} title="{app.user?.username ?? 'Account'} – account, theme, sign out">
+        aria-haspopup="menu" aria-expanded={userMenu} title={t('nav.accountTitle', { username: app.user?.username ?? t('nav.account') })}>
         <Icon name="userCircle" /> <span class="uname">{app.user?.username}</span> <Icon name="chevronDown" />
       </button>
       {#if userMenu}
-        <div class="menu card end" role="menu" use:menuKeys>
-          {#if !app.demo}<a role="menuitem" href="#/account" onclick={() => (userMenu = false)}><Icon name="userCircle" /> Account</a>{/if}
+        <div class="menu card end menu-pop menu-pop-end" role="menu" use:menuKeys>
+          {#if !app.demo}<a role="menuitem" href="#/account" onclick={() => (userMenu = false)}><Icon name="userCircle" /> {t('nav.account')}</a>{/if}
           <button role="menuitem" onclick={() => { toggleTheme(); userMenu = false; }}>
-            <Icon name={app.theme === 'dark' ? 'sun' : 'moon'} /> {app.theme === 'dark' ? 'Light theme' : 'Dark theme'}
+            <Icon name={app.theme === 'dark' ? 'sun' : 'moon'} /> {app.theme === 'dark' ? t('nav.lightTheme') : t('nav.darkTheme')}
           </button>
           {#if !app.demo}
             <hr />
-            <button role="menuitem" onclick={signOut}><Icon name="logout" /> Sign out</button>
+            <button role="menuitem" onclick={signOut}><Icon name="logout" /> {t('nav.signOut')}</button>
           {/if}
         </div>
       {/if}
@@ -663,52 +664,52 @@
     {@const disp = s.displayName || s.name}
     {#if selecting}
       {@const can = s.managed && !s.self}
-      <label class="stack-item pick" class:off={!can} title={s.self ? 'Moorage itself: updates through Moorage updates' : !s.managed ? 'Read-only stack' : disp}>
+      <label class="stack-item pick" class:off={!can} title={s.self ? t('shell.moorageItself') : !s.managed ? t('shell.readOnlyStack') : disp}>
         <input type="checkbox" checked={picked.includes(s.name)} disabled={!can || pickRunning} onchange={() => togglePick(s.name)} />
-        <span class="dot {s.status}" title={statusLabel[s.status]}></span>
+        <span class="dot {s.status}" title={t(`status.${s.status}`)}></span>
         <span class="name">{disp}</span>
       </label>
     {:else}
       <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
-        title={`${disp} · ${statusLabel[s.status]}`}>
-        <span class="dot {s.status}" title={statusLabel[s.status]}></span>
+        title={`${disp} · ${t(`status.${s.status}`)}`}>
+        <span class="dot {s.status}" title={t(`status.${s.status}`)}></span>
         <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
         <span class="name">{disp}</span>
-        {#if s.busy || s.coolifyDeploying}<span class="busy" title="Operation running"></span>{/if}
-        {#if !s.managed && !s.coolifyUuid}<span class="ro" title="Read-only"><Icon name="lock" /></span>{/if}
+        {#if s.busy || s.coolifyDeploying}<span class="busy" title={t('shell.operationRunning')}></span>{/if}
+        {#if !s.managed && !s.coolifyUuid}<span class="ro" title={t('shell.readOnly')}><Icon name="lock" /></span>{/if}
       </a>
     {/if}
   {/snippet}
 
   <div class="body" class:collapsed={sideCollapsed}>
-    <aside class="side card" aria-label="Stacks">
+    <aside class="side card" aria-label={t('shell.stacks')}>
       <div class="side-top">
         <div class="hostsw" use:dismiss={() => (hostMenu = false)}>
           <button class="host-btn" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}
-            title={cur?.name ?? (hostsLoaded && !app.hosts.length ? 'No hosts yet' : 'Host')}>
+            title={cur?.name ?? (hostsLoaded && !app.hosts.length ? t('shell.noHostsYet') : t('shell.host'))}>
             <span class="dot {hostDot(cur)}"></span>
-            <span class="hname">{cur?.name ?? (hostsLoaded && !app.hosts.length ? 'No hosts yet' : 'Host')}</span>
-            {#if cur?.readOnly}<span class="ro" title="Read-only host"><Icon name="lock" /></span>{/if}
+            <span class="hname">{cur?.name ?? (hostsLoaded && !app.hosts.length ? t('shell.noHostsYet') : t('shell.host'))}</span>
+            {#if cur?.readOnly}<span class="ro" title={t('shell.readOnlyHost')}><Icon name="lock" /></span>{/if}
             <span class="hsel"><Icon name="selector" /></span>
           </button>
           {#if hostMenu}
-            <div class="menu card" role="menu">
+            <div class="menu card menu-pop" role="menu">
               {#each app.hosts as h (h.id)}
                 <button role="menuitemradio" aria-checked={h.id === app.host} class:on={h.id === app.host}
                   onclick={() => { hostMenu = false; setHost(h.id); }}>
                   <span class="dot {hostDot(h)}"></span>
                   <span class="mname">{h.name}</span>
-                  <span class="mmeta">{h.connected ? (h.kind === 'local' ? 'this server' : h.readOnly ? 'read-only' : '') : seen(h.lastSeen)}</span>
+                  <span class="mmeta">{h.connected ? (h.kind === 'local' ? t('shell.thisServer') : h.readOnly ? t('shell.readOnlyMeta') : '') : seen(h.lastSeen)}</span>
                 </button>
               {/each}
               {#if app.hosts.length}<hr />{/if}
-              <a role="menuitem" href="#/settings/hosts" onclick={() => (hostMenu = false)}><Icon name="server" /> {isAdmin() ? 'Manage hosts' : 'All hosts'}</a>
+              <a role="menuitem" href="#/settings/hosts" onclick={() => (hostMenu = false)}><Icon name="server" /> {isAdmin() ? t('shell.manageHosts') : t('shell.allHosts')}</a>
             </div>
           {/if}
         </div>
         <button type="button" class="btn btn-ghost btn-icon collapse-btn" onclick={toggleSidebar}
-          aria-label={sideCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          title={sideCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+          aria-label={sideCollapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
+          title={sideCollapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}>
           <Icon name={sideCollapsed ? 'chevronRight' : 'chevronLeft'} />
         </button>
       </div>
@@ -717,13 +718,13 @@
       <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
       <label class="search" onclick={() => { if (sideCollapsed) { toggleSidebar(); setTimeout(() => searchInput?.focus(), 20); } }}>
         <Icon name="search" />
-        <span class="sr-only">Search stacks</span>
-        <input bind:this={searchInput} bind:value={query} placeholder="Search stacks" spellcheck="false" />
+        <span class="sr-only">{t('shell.searchStacks')}</span>
+        <input bind:this={searchInput} bind:value={query} placeholder={t('shell.searchStacks')} spellcheck="false" />
       </label>
       {#if canSelect && !sideCollapsed}
         <button type="button" class="btn btn-sm btn-ghost sel-btn" class:on={selectMode} aria-pressed={selectMode} disabled={pickRunning}
           onclick={() => { selectMode = !selectMode; picked = []; }}>
-          {selectMode ? 'Done selecting' : 'Select'}
+          {selectMode ? t('shell.doneSelecting') : t('shell.select')}
         </button>
       {/if}
 
@@ -733,7 +734,7 @@
             <div class="stack-item"><span class="skeleton" style="width:8px;height:8px;border-radius:50%"></span><span class="skeleton slbl" style="height:10px;width:{60 + i * 12}px"></span></div>
           {/each}
         {:else if filtered.length === 0}
-          <p class="meta empty slbl">{query ? 'No stack matches.' : listError ? '' : 'No stacks yet.'}</p>
+          <p class="meta empty slbl">{query ? t('shell.noStackMatches') : listError ? '' : t('shell.noStacksYet')}</p>
         {:else if hasCoolifyGroups}
           {#each groupedStacks as grp (grp.key)}
             {@const collapsed = !!collapsedGroups[grp.key] && !query.trim()}
@@ -765,10 +766,10 @@
         {#if listError}<p class="warn"><Icon name="alert" /> {listError}</p>{/if}
         <div class="host">
           <span class="dot" class:up={host?.reachable} class:down={host && !host.reachable}></span>
-          <span class="meta truncate">{engineLabel(host) || (cur?.connected === false ? 'Agent offline' : 'Docker')}{host?.stacksDir ? ` · ${host.stacksDir}` : ''}</span>
+          <span class="meta truncate">{engineLabel(host) || (cur?.connected === false ? t('shell.agentOffline') : 'Docker')}{host?.stacksDir ? ` · ${host.stacksDir}` : ''}</span>
         </div>
         <div class="foot-row">
-          <span class="meta num">{`${stacks?.length ?? 0} stacks · ${counts.up} up`}{#if counts.issues}<span class="issues">{` · ${counts.issues} need attention`}</span>{/if}</span>
+          <span class="meta num">{t('shell.stackCount', { count: stacks?.length ?? 0 })} · {t('shell.upCount', { count: counts.up })}{#if counts.issues}<span class="issues"> · {t('shell.needAttention', { count: counts.issues })}</span>{/if}</span>
         </div>
       </div>
     </aside>
@@ -777,35 +778,35 @@
     {#each selfNotices as n (n.hostId + n.stack)}
       <div class="card self-banner" role="alert">
         <Icon name="rollback" />
-        <span><strong>Apply &amp; restart was rolled back</strong> on {n.hostName} ({new Date(n.at).toLocaleString()}) – {n.reason || n.message}. The previous configuration is running again.</span>
+        <span><strong>{t('shell.rollbackTitle')}</strong> {t('shell.rollbackBody', { host: n.hostName, when: new Date(n.at).toLocaleString(), reason: n.reason || n.message })}</span>
         <span class="self-acts">
-          <button type="button" class="btn btn-sm" onclick={() => showSelfLog(n)}>Show log</button>
-          <a class="btn btn-sm" href={`#/h/${encodeURIComponent(n.hostId)}/stacks/${encodeURIComponent(n.stack)}`}>Open stack</a>
-          <button type="button" class="btn btn-sm btn-primary" onclick={() => ackSelf(n)}>Acknowledge</button>
+          <button type="button" class="btn btn-sm" onclick={() => showSelfLog(n)}>{t('shell.showLog')}</button>
+          <a class="btn btn-sm" href={`#/h/${encodeURIComponent(n.hostId)}/stacks/${encodeURIComponent(n.stack)}`}>{t('shell.openStack')}</a>
+          <button type="button" class="btn btn-sm btn-primary" onclick={() => ackSelf(n)}>{t('shell.acknowledge')}</button>
         </span>
       </div>
     {/each}
     {#if selfLog !== null}
-      <div class="card self-log" role="dialog" aria-label="Apply & restart log">
+      <div class="card self-log" role="dialog" aria-label={t('shell.rollbackLog')}>
         <pre class="mono">{selfLog}</pre>
-        <button type="button" class="btn btn-sm" onclick={() => (selfLog = null)}>Close</button>
+        <button type="button" class="btn btn-sm" onclick={() => (selfLog = null)}>{t('common.close')}</button>
       </div>
     {/if}
     {#if app.demo}
       <div class="card demo-banner" role="status">
         <Icon name="eye" />
-        <span><strong>Read-only demo.</strong> Look around freely: the stacks, logs and checks are sample data, and every change is turned off.</span>
+        <span><strong>{t('shell.demoTitle')}</strong> {t('shell.demoBody')}</span>
       </div>
     {/if}
     {#if adminRole && availUpdateVer && dismissedUpdateVer !== availUpdateVer}
       <div class="card upd-banner" role="status">
         <span class="upd-msg">
           <Icon name="cloudDown" />
-          <span>Moorage <strong class="mono">{availUpdateVer}</strong> is available.</span>
+          <span>{t('shell.updateAvailable', { version: availUpdateVer })}</span>
         </span>
         <span class="upd-actions">
-          <a class="btn btn-ghost" href="#/settings/hosts">View updates</a>
-          <button type="button" class="btn btn-ghost btn-icon" aria-label="Dismiss update notice" onclick={dismissUpdateBanner}>
+          <a class="btn btn-ghost" href="#/settings/hosts">{t('shell.viewUpdates')}</a>
+          <button type="button" class="btn btn-ghost btn-icon" aria-label={t('shell.dismissUpdateNotice')} onclick={dismissUpdateBanner}>
             <Icon name="x" />
           </button>
         </span>
@@ -851,9 +852,9 @@
       <NewStack onCreated={(n) => { refresh(); go('stacks/' + encodeURIComponent(n)); }} />
     {:else if hostsLoaded && !app.hosts.length}
       <section class="card card-pad first">
-        <h1 class="ftitle">Connect your first host</h1>
-        <p class="meta">This Moorage runs as a hub without its own Docker. Pair a Docker host by running the Moorage agent on it.</p>
-        {#if isAdmin()}<a class="btn btn-primary" href="#/settings/hosts"><Icon name="plus" /> Add host</a>{/if}
+        <h1 class="ftitle">{t('shell.firstHostTitle')}</h1>
+        <p class="meta">{t('shell.firstHostBody')}</p>
+        {#if isAdmin()}<a class="btn btn-primary" href="#/settings/hosts"><Icon name="plus" /> {t('shell.addHost')}</a>{/if}
       </section>
     {:else}
       <Home {stacks} {host} />
@@ -878,7 +879,7 @@
       <div class="restart-head">
         {#if restartPhase === 'restarting'}<span class="busy"></span>{/if}
         <h2 id="restart-title">
-          {restartPhase === 'failed' ? 'Moorage did not restart' : 'Moorage is restarting, reconnecting…'}
+          {restartPhase === 'failed' ? t('shell.restartFailed') : t('shell.restarting')}
         </h2>
       </div>
       <p class="meta">{app.restarting.label}</p>
@@ -888,10 +889,10 @@
         </p>
       {/if}
       {#if restartPhase === 'restarting'}
-        <p class="meta">This page reloads automatically once Moorage answers again.</p>
+        <p class="meta">{t('shell.restartReloadNote')}</p>
       {/if}
       <div class="restart-actions">
-        <button type="button" class="btn" onclick={closeRestart}>Close</button>
+        <button type="button" class="btn" onclick={closeRestart}>{t('common.close')}</button>
       </div>
     </div>
   </div>
@@ -899,14 +900,14 @@
 
 {#if toasts.length > 0}
   <div class="toasts" aria-live="polite">
-    {#each toasts as t (t.id)}
+    {#each toasts as toast (toast.id)}
       <div class="toast card toast-enter">
         <Icon name="alert" />
         <div class="toast-body">
-          <div class="toast-title">{t.title}</div>
-          {#if t.body}<div class="meta">{t.body}</div>{/if}
+          <div class="toast-title">{toast.title}</div>
+          {#if toast.body}<div class="meta">{toast.body}</div>{/if}
         </div>
-        <button type="button" class="btn btn-ghost btn-icon" aria-label="Dismiss" onclick={() => (toasts = toasts.filter((x) => x.id !== t.id))}>
+        <button type="button" class="btn btn-ghost btn-icon" aria-label={t('common.dismiss')} onclick={() => (toasts = toasts.filter((x) => x.id !== toast.id))}>
           <Icon name="x" />
         </button>
       </div>
@@ -916,23 +917,23 @@
 
 <style>
   .shell {
-    min-height: 100vh;
+    min-height: 100svh;
     max-width: 1464px;
     margin: 0 auto;
-    padding: 0 12px 12px;
+    padding: 0 10px 10px;
     display: grid;
     grid-template-rows: auto minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;
   }
   .topnav {
     position: sticky;
-    top: 8px;
+    top: 6px;
     z-index: 20;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    margin-top: 8px;
+    gap: 4px;
+    padding: 4px 8px;
+    margin-top: 6px;
   }
   .top-pages {
     display: flex;
@@ -944,13 +945,20 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 32px;
-    padding: 0 10px;
+    height: 30px;
+    padding: 0 9px;
     border-radius: var(--r-md);
     color: var(--mist);
     text-decoration: none;
     font-size: 13px;
     white-space: nowrap;
+    transition:
+      transform 120ms var(--ease-out),
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+  .pg:active {
+    transform: scale(0.97);
   }
   .pg:hover {
     background: var(--rope);
@@ -971,7 +979,7 @@
   .body {
     display: grid;
     grid-template-columns: var(--sidebar) minmax(0, 1fr);
-    gap: 12px;
+    gap: 10px;
     align-items: start;
     transition: grid-template-columns 200ms var(--ease-out);
   }
@@ -1009,17 +1017,17 @@
   }
   .side {
     position: sticky;
-    top: 62px;
-    height: calc(100vh - 74px);
+    top: 56px;
+    height: calc(100svh - 66px);
     display: flex;
     flex-direction: column;
-    padding: 8px;
+    padding: 6px;
   }
   .side-top {
     display: flex;
     align-items: center;
-    gap: 6px;
-    margin-bottom: 8px;
+    gap: 4px;
+    margin-bottom: 6px;
   }
   .side-top .hostsw {
     flex: 1;
@@ -1059,9 +1067,9 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    height: 32px;
-    padding: 0 10px;
-    margin-bottom: 8px;
+    height: 30px;
+    padding: 0 9px;
+    margin-bottom: 6px;
     border-radius: var(--r-md);
     background: var(--well);
     color: var(--murk);
@@ -1090,18 +1098,21 @@
     overflow-y: auto;
     display: grid;
     align-content: start;
-    gap: 2px;
+    gap: 1px;
   }
   .stack-item {
     display: flex;
     align-items: center;
-    gap: 10px;
-    height: 38px;
-    padding: 0 10px;
+    gap: 8px;
+    height: 34px;
+    padding: 0 9px;
     border-radius: var(--r-md);
     color: var(--mist);
     text-decoration: none;
-    font-size: 14px;
+    font-size: 13px;
+    transition:
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
   }
   .stack-item.pick {
     cursor: pointer;
@@ -1227,7 +1238,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 4px 8px;
+    padding: 3px 8px;
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -1271,7 +1282,7 @@
   .side-foot {
     display: grid;
     gap: 6px;
-    padding: 10px 6px 2px 10px;
+    padding: 8px 6px 2px 9px;
     border-top: 1px solid var(--rope);
   }
   .host {
@@ -1293,8 +1304,11 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 34px;
-    padding: 0 8px 0 10px;
+    height: 32px;
+    padding: 0 8px 0 9px;
+    transition:
+      transform 120ms var(--ease-out),
+      background-color 120ms var(--ease-out);
     border: 0;
     border-radius: var(--r-md);
     background: var(--rope);
@@ -1305,6 +1319,9 @@
   }
   .host-btn:hover {
     background: var(--rope-strong);
+  }
+  .host-btn:active {
+    transform: scale(0.97);
   }
   .host-btn:focus-visible {
     outline: 2px solid var(--buoy);
@@ -1326,7 +1343,7 @@
     position: absolute;
     left: 0;
     right: 0;
-    top: 38px;
+    top: 36px;
     z-index: 20;
     padding: 4px;
     background: var(--pier-raised);
@@ -1341,8 +1358,12 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 34px;
+    min-height: 32px;
     padding: 0 10px;
+    transition:
+      transform 120ms var(--ease-out),
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -1356,6 +1377,10 @@
   .menu a:hover {
     background: var(--rope-strong);
     color: var(--foam);
+  }
+  .menu button:active,
+  .menu a:active {
+    transform: scale(0.97);
   }
   .menu .on {
     background: var(--buoy-wash);
@@ -1425,8 +1450,12 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 32px;
-    padding: 0 10px;
+    height: 30px;
+    padding: 0 9px;
+    transition:
+      transform 120ms var(--ease-out),
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
     border: 0;
     border-radius: var(--r-md);
     background: transparent;
@@ -1440,6 +1469,16 @@
     background: var(--rope);
     color: var(--foam);
     text-decoration: none;
+  }
+  .tab:active {
+    transform: scale(0.97);
+  }
+  /* chevron follows the open state of its menu */
+  .user-btn :global(.icon:last-child) {
+    transition: transform 180ms var(--ease-out);
+  }
+  .user-btn[aria-expanded='true'] :global(.icon:last-child) {
+    transform: rotate(180deg);
   }
   .tab:focus-visible {
     outline: 2px solid var(--buoy);
@@ -1529,7 +1568,7 @@
     position: fixed;
     inset: 0;
     z-index: 100;
-    background: rgba(11, 20, 24, 0.78);
+    background: var(--scrim);
     display: grid;
     place-items: center;
     padding: 16px;
@@ -1589,7 +1628,7 @@
       display: none;
       position: static;
       height: auto;
-      min-height: calc(100vh - 64px);
+      min-height: calc(100svh - 58px);
     }
     .nav-open .side {
       display: flex;
@@ -1602,6 +1641,14 @@
     }
     .nav-toggle {
       display: inline-flex;
+    }
+    .stack-item {
+      height: 42px;
+      font-size: 14px;
+    }
+    .pg,
+    .tab {
+      height: 36px;
     }
   }
 </style>

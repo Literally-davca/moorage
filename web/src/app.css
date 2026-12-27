@@ -14,69 +14,86 @@
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --deep-water: #0f1a1f;
-  --pier: #16242a;
-  --pier-raised: #1c2d34;
-  --well: #0b1418;
-  --foam: #e8eeee;
-  --mist: #b7c4c6;
-  --haze: #7d8f93;
-  --murk: #5e7074;
-  --rope: rgba(232, 238, 238, 0.06);
-  --rope-strong: rgba(232, 238, 238, 0.1);
-  --rope-stronger: rgba(232, 238, 238, 0.14);
-  --buoy: #ff7a45;
-  --buoy-ink: #2a1206;
-  --buoy-wash: rgba(255, 122, 69, 0.12);
-  --buoy-text: #ff9a6e;
-  --afloat: #4cc38a;
-  --afloat-wash: rgba(76, 195, 138, 0.14);
-  --afloat-text: #7fd8ab;
-  --adrift: #f2555a;
-  --adrift-wash: rgba(242, 85, 90, 0.15);
-  --adrift-text: #ff8a8e;
-  --signal: #f5c451;
-  --signal-wash: rgba(245, 196, 81, 0.14);
-  --signal-text: #f7d27a;
-  --info: #4da3ff;
-  --info-text: #8cc4ff;
-  --info-wash: rgba(77, 163, 255, 0.16);
-  --becalmed: #7d8f93;
-  --becalmed-wash: rgba(125, 143, 147, 0.16);
+  /* OKLCH tokens (patch 1): every neutral shares --hue (220, blue-teal
+     "deep water"); surfaces differ only in lightness, borders are alpha
+     tints of the text colour, and dark depth is layered surfaces
+     (well < deep-water < pier < pier-raised), never pure black. Semantic
+     colours keep their own hues. Values are the previous hex palette
+     converted to OKLCH, neutrals re-hued to 220. */
+  --hue: 220;
+  --deep-water: oklch(0.21 0.019 var(--hue));
+  --pier: oklch(0.25 0.022 var(--hue));
+  --pier-raised: oklch(0.285 0.026 var(--hue));
+  --well: oklch(0.184 0.016 var(--hue));
+  --foam: oklch(0.945 0.006 var(--hue));
+  --mist: oklch(0.811 0.015 var(--hue));
+  --haze: oklch(0.637 0.022 var(--hue));
+  --murk: oklch(0.532 0.022 var(--hue));
+  --rope: oklch(0.945 0.006 var(--hue) / 0.06);
+  --rope-strong: oklch(0.945 0.006 var(--hue) / 0.1);
+  --rope-stronger: oklch(0.945 0.006 var(--hue) / 0.14);
+  --buoy: oklch(0.727 0.176 41);
+  --buoy-hover: oklch(0.755 0.154 42);
+  --buoy-ink: oklch(0.215 0.045 47);
+  --buoy-wash: oklch(0.727 0.176 41 / 0.12);
+  --buoy-text: oklch(0.782 0.135 44);
+  --afloat: oklch(0.735 0.136 159);
+  --afloat-wash: oklch(0.735 0.136 159 / 0.14);
+  --afloat-text: oklch(0.814 0.108 161);
+  --adrift: oklch(0.663 0.193 22);
+  --adrift-wash: oklch(0.663 0.193 22 / 0.15);
+  --adrift-text: oklch(0.762 0.142 19);
+  --signal: oklch(0.843 0.141 86);
+  --signal-wash: oklch(0.843 0.141 86 / 0.14);
+  --signal-text: oklch(0.877 0.115 87);
+  --info: oklch(0.705 0.159 252);
+  --info-text: oklch(0.804 0.102 250);
+  --info-wash: oklch(0.705 0.159 252 / 0.16);
+  --becalmed: oklch(0.637 0.022 var(--hue));
+  --becalmed-wash: oklch(0.637 0.022 var(--hue) / 0.16);
+  --scrim: oklch(0.14 0.02 var(--hue) / 0.62);
   --lift: 0 0 0 1px var(--rope);
-  --lift-raised: 0 0 0 1px var(--rope-strong);
+  /* raised layer: alpha ring + top light edge + soft tinted shadow */
+  --lift-raised:
+    0 0 0 1px var(--rope-strong), inset 0 1px 0 oklch(0.945 0.006 var(--hue) / 0.05),
+    0 12px 32px oklch(0.12 0.02 var(--hue) / 0.45);
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --deep-water: #f6f3ee;
-  --pier: #ffffff;
-  --pier-raised: #ffffff;
-  --well: #efebe4;
-  --foam: #14232a;
-  --mist: #3e5258;
-  --haze: #6a7c80;
-  --murk: #97a4a7;
-  --rope: rgba(20, 35, 42, 0.08);
-  --rope-strong: rgba(20, 35, 42, 0.12);
-  --rope-stronger: rgba(20, 35, 42, 0.18);
-  --buoy-wash: rgba(255, 122, 69, 0.14);
-  --buoy-text: #c2410c;
-  --afloat: #1e8e5a;
-  --afloat-wash: rgba(30, 142, 90, 0.12);
-  --afloat-text: #17734a;
-  --adrift: #d63a40;
-  --adrift-wash: rgba(214, 58, 64, 0.1);
-  --adrift-text: #b42a30;
-  --signal: #b7860b;
-  --signal-wash: rgba(183, 134, 11, 0.12);
-  --signal-text: #8a6508;
-  --info: #1d6fd8;
-  --info-text: #1858ac;
-  --info-wash: rgba(29, 111, 216, 0.12);
-  --becalmed-wash: rgba(106, 124, 128, 0.12);
-  --lift: 0 0 0 1px var(--rope), 0 1px 2px -1px rgba(20, 35, 42, 0.06), 0 2px 4px rgba(20, 35, 42, 0.04);
-  --lift-raised: 0 0 0 1px var(--rope-strong), 0 8px 24px rgba(20, 35, 42, 0.1);
+  /* Same --hue neutrals as dark; only lightness flips (see dark block). */
+  --deep-water: oklch(0.965 0.007 var(--hue));
+  --pier: oklch(1 0 0);
+  --pier-raised: oklch(1 0 0);
+  --well: oklch(0.941 0.01 var(--hue));
+  --foam: oklch(0.246 0.024 var(--hue));
+  --mist: oklch(0.424 0.027 var(--hue));
+  --haze: oklch(0.573 0.022 var(--hue));
+  --murk: oklch(0.709 0.015 var(--hue));
+  --rope: oklch(0.246 0.024 var(--hue) / 0.08);
+  --rope-strong: oklch(0.246 0.024 var(--hue) / 0.12);
+  --rope-stronger: oklch(0.246 0.024 var(--hue) / 0.18);
+  --buoy-wash: oklch(0.727 0.176 41 / 0.14);
+  --buoy-text: oklch(0.553 0.174 38);
+  --afloat: oklch(0.574 0.126 157);
+  --afloat-wash: oklch(0.574 0.126 157 / 0.12);
+  --afloat-text: oklch(0.493 0.106 158);
+  --adrift: oklch(0.585 0.192 24);
+  --adrift-wash: oklch(0.585 0.192 24 / 0.1);
+  --adrift-text: oklch(0.509 0.174 24);
+  --signal: oklch(0.651 0.132 82);
+  --signal-wash: oklch(0.651 0.132 82 / 0.12);
+  --signal-text: oklch(0.531 0.107 83);
+  --info: oklch(0.554 0.178 257);
+  --info-text: oklch(0.47 0.149 257);
+  --info-wash: oklch(0.554 0.178 257 / 0.12);
+  --becalmed: oklch(0.573 0.022 var(--hue));
+  --becalmed-wash: oklch(0.573 0.022 var(--hue) / 0.12);
+  --scrim: oklch(0.246 0.024 var(--hue) / 0.45);
+  --lift:
+    0 0 0 1px var(--rope), 0 1px 2px -1px oklch(0.246 0.024 var(--hue) / 0.06),
+    0 2px 4px oklch(0.246 0.024 var(--hue) / 0.04);
+  --lift-raised: 0 0 0 1px var(--rope-strong), 0 8px 24px oklch(0.246 0.024 var(--hue) / 0.1);
 }
 
 :root {
@@ -87,7 +104,7 @@
   --r-card: 12px;
   --r-shell: 16px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --sidebar: 240px;
+  --sidebar: 228px;
 }
 
 *,
@@ -100,6 +117,7 @@ html,
 body {
   margin: 0;
   height: 100%;
+  overflow-x: clip;
   background: var(--deep-water);
   color: var(--foam);
   font: 400 14px/1.5 var(--font);
@@ -134,7 +152,7 @@ a:hover {
 code,
 .mono {
   font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums slashed-zero;
 }
 
 .num {
@@ -203,7 +221,7 @@ code,
   box-shadow: none;
 }
 .btn-primary:hover {
-  background: #ff8b5c;
+  background: var(--buoy-hover);
   color: var(--buoy-ink);
 }
 .btn-ghost {
@@ -226,6 +244,13 @@ code,
 .btn-icon {
   width: 32px;
   padding: 0;
+}
+/* compact button for banners/toolbars (was referenced but only defined
+   scoped inside two views, so it did nothing in the shell) */
+.btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 /* ---- inputs ---- */
@@ -324,13 +349,13 @@ select.field {
 }
 @keyframes down-pulse {
   0% {
-    box-shadow: 0 0 0 0 rgba(242, 85, 90, 0.5);
+    box-shadow: 0 0 0 0 oklch(0.663 0.193 22 / 0.5);
   }
   70% {
-    box-shadow: 0 0 0 5px rgba(242, 85, 90, 0);
+    box-shadow: 0 0 0 5px oklch(0.663 0.193 22 / 0);
   }
   100% {
-    box-shadow: 0 0 0 0 rgba(242, 85, 90, 0);
+    box-shadow: 0 0 0 0 oklch(0.663 0.193 22 / 0);
   }
 }
 .dot.maintenance {
@@ -381,6 +406,14 @@ select.field {
   color: var(--haze);
   font: 500 13px var(--font);
   cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 120ms var(--ease-out),
+    background-color 120ms var(--ease-out),
+    color 120ms var(--ease-out);
+}
+.tab:active {
+  transform: scale(0.97);
 }
 .tab:hover {
   color: var(--foam);
@@ -446,7 +479,7 @@ dialog {
   width: min(640px, calc(100vw - 32px));
 }
 dialog::backdrop {
-  background: rgba(5, 10, 12, 0.6);
+  background: var(--scrim);
 }
 dialog[open] {
   animation: pop 180ms var(--ease-out);
@@ -454,7 +487,7 @@ dialog[open] {
 @keyframes pop {
   from {
     opacity: 0;
-    transform: scale(0.96);
+    transform: scale(0.95);
   }
 }
 
@@ -512,7 +545,7 @@ dialog[open] {
     transform: scale(1);
   }
   45% {
-    transform: scale(1.22);
+    transform: scale(1.12);
   }
   100% {
     transform: scale(1);
@@ -523,13 +556,29 @@ dialog[open] {
 }
 @keyframes m23-copy {
   0% {
-    transform: scale(0.75);
+    transform: scale(0.8);
   }
   60% {
-    transform: scale(1.18);
+    transform: scale(1.1);
   }
   100% {
     transform: scale(1);
+  }
+}
+
+/* Dropdowns/popovers: enter from the trigger, 180 ms ease-out, no bounce.
+   Exits are instant (menus unmount); entrances carry the motion. */
+.menu-pop {
+  animation: menu-pop 180ms var(--ease-out);
+  transform-origin: top left;
+}
+.menu-pop-end {
+  transform-origin: top right;
+}
+@keyframes menu-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-2px) scale(0.95);
   }
 }
 

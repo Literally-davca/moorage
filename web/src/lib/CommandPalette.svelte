@@ -5,6 +5,7 @@
   import { app, isAdmin, link, setHost, stackLabel } from './state.svelte';
   import { CONFIGURABLE_ADDONS, addonSettingsHref } from './addonSettings';
   import Icon, { type IconName } from './Icon.svelte';
+  import { t, type MessageKey } from './i18n/index.svelte';
 
   let { open = $bindable(false) }: { open: boolean } = $props();
 
@@ -17,6 +18,14 @@
     dot?: string;
     run: () => void;
   }
+
+  const groupLabel: Record<PaletteItem['group'], MessageKey> = {
+    Stack: 'palette.groupStack',
+    Service: 'palette.groupService',
+    Host: 'palette.groupHost',
+    Check: 'palette.groupCheck',
+    Page: 'palette.groupPage',
+  };
 
   let query = $state('');
   let cursor = $state(0);
@@ -72,45 +81,45 @@
   }
 
   const pageItems = $derived<PaletteItem[]>([
-    { id: 'pg:home', group: 'Page', title: 'Home', sub: 'Dashboard overview', icon: 'anchor', run: () => { location.hash = link(''); } },
+    { id: 'pg:home', group: 'Page', title: t('nav.home'), sub: t('palette.pageHomeSub'), icon: 'anchor', run: () => { location.hash = link(''); } },
     ...(assistantChat.info?.enabled && assistantChat.info?.configured
-      ? [{ id: 'pg:ask', group: 'Page' as const, title: 'Ask the assistant…', sub: 'Open the AI assistant (Ctrl+J)', icon: 'wand' as const, run: () => openAssistant() }]
+      ? [{ id: 'pg:ask', group: 'Page' as const, title: t('palette.pageAsk'), sub: t('palette.pageAskSub'), icon: 'wand' as const, run: () => openAssistant() }]
       : []),
-    { id: 'pg:logs', group: 'Page', title: 'Logs', sub: 'Host-wide live & historical container logs', icon: 'logs', run: () => { location.hash = link('logs'); } },
-    { id: 'pg:checks', group: 'Page', title: 'Monitoring · Checks', sub: 'Uptime checks', icon: 'pulse', run: () => { location.hash = '#/monitoring/checks'; } },
-    { id: 'pg:status', group: 'Page', title: 'Monitoring · Status pages', sub: 'Public status pages', icon: 'world', run: () => { location.hash = '#/monitoring/status-pages'; } },
-    { id: 'pg:maint', group: 'Page', title: 'Monitoring · Maintenance', sub: 'Planned maintenance windows', icon: 'tool', run: () => { location.hash = '#/monitoring/maintenance'; } },
-    { id: 'pg:tpl', group: 'Page', title: 'Templates', sub: 'Deploy from catalog', icon: 'template', run: () => { location.hash = link('templates'); } },
-    { id: 'pg:deps', group: 'Page', title: 'Dependencies', sub: 'Stack dependency graph', icon: 'hierarchy', run: () => { location.hash = link('deps'); } },
-    { id: 'pg:upd', group: 'Page', title: 'Image updates', sub: 'Available container updates', icon: 'cloudDown', run: () => { location.hash = '#/updates'; } },
-    { id: 'pg:hosts', group: 'Page', title: 'Settings · Hosts', sub: 'Manage Hub and agents', icon: 'server', run: () => { location.hash = '#/settings/hosts'; } },
+    { id: 'pg:logs', group: 'Page', title: t('nav.logs'), sub: t('palette.pageLogsSub'), icon: 'logs', run: () => { location.hash = link('logs'); } },
+    { id: 'pg:checks', group: 'Page', title: t('palette.pageChecks'), sub: t('palette.pageChecksSub'), icon: 'pulse', run: () => { location.hash = '#/monitoring/checks'; } },
+    { id: 'pg:status', group: 'Page', title: t('palette.pageStatusPages'), sub: t('palette.pageStatusPagesSub'), icon: 'world', run: () => { location.hash = '#/monitoring/status-pages'; } },
+    { id: 'pg:maint', group: 'Page', title: t('palette.pageMaintenance'), sub: t('palette.pageMaintenanceSub'), icon: 'tool', run: () => { location.hash = '#/monitoring/maintenance'; } },
+    { id: 'pg:tpl', group: 'Page', title: t('palette.pageTemplates'), sub: t('palette.pageTemplatesSub'), icon: 'template', run: () => { location.hash = link('templates'); } },
+    { id: 'pg:deps', group: 'Page', title: t('nav.dependencies'), sub: t('palette.pageDepsSub'), icon: 'hierarchy', run: () => { location.hash = link('deps'); } },
+    { id: 'pg:upd', group: 'Page', title: t('nav.imageUpdates'), sub: t('palette.pageUpdatesSub'), icon: 'cloudDown', run: () => { location.hash = '#/updates'; } },
+    { id: 'pg:hosts', group: 'Page', title: t('palette.pageSettingsHosts'), sub: t('palette.pageSettingsHostsSub'), icon: 'server', run: () => { location.hash = '#/settings/hosts'; } },
     ...(isAdmin()
       ? [
-          { id: 'pg:gen', group: 'Page' as const, title: 'Settings · General', sub: 'Hub URLs and locks', icon: 'settings' as const, run: () => { location.hash = '#/settings/general'; } },
-          { id: 'pg:bk', group: 'Page' as const, title: 'Settings · Backups', sub: 'Local .mbk and S3/WebDAV backups', icon: 'download' as const, run: () => { location.hash = '#/settings/backups'; } },
-          { id: 'pg:sv', group: 'Page' as const, title: 'Settings · Shared variables', sub: 'Global and per-host defaults', icon: 'key' as const, run: () => { location.hash = '#/settings/shared-vars'; } },
-          { id: 'pg:conn', group: 'Page' as const, title: 'Settings · Connections', sub: 'OIDC, Coolify, registries and sister panels', icon: 'link' as const, run: () => { location.hash = '#/settings/connections'; } },
-          { id: 'pg:notif', group: 'Page' as const, title: 'Settings · Notifications', sub: 'Alert channels', icon: 'bell' as const, run: () => { location.hash = '#/settings/notifications'; } },
-          { id: 'pg:audit', group: 'Page' as const, title: 'Settings · Audit', sub: 'Action audit log', icon: 'clipboardList' as const, run: () => { location.hash = '#/settings/audit'; } },
-          { id: 'pg:users', group: 'Page' as const, title: 'Settings · Users', sub: 'Accounts and SSO', icon: 'users' as const, run: () => { location.hash = '#/settings/users'; } },
-          { id: 'pg:tsrc', group: 'Page' as const, title: 'Settings · Template sources', sub: 'Remote template indexes', icon: 'template' as const, run: () => { location.hash = '#/settings/templates'; } },
-          { id: 'pg:addons', group: 'Page' as const, title: 'Settings · Add-ons', sub: 'Install, enable and manage add-ons', icon: 'plug' as const, run: () => { location.hash = '#/settings/addons'; } },
+          { id: 'pg:gen', group: 'Page' as const, title: t('palette.pageSettingsGeneral'), sub: t('palette.pageSettingsGeneralSub'), icon: 'settings' as const, run: () => { location.hash = '#/settings/general'; } },
+          { id: 'pg:bk', group: 'Page' as const, title: t('palette.pageSettingsBackups'), sub: t('palette.pageSettingsBackupsSub'), icon: 'download' as const, run: () => { location.hash = '#/settings/backups'; } },
+          { id: 'pg:sv', group: 'Page' as const, title: t('palette.pageSettingsSharedVars'), sub: t('palette.pageSettingsSharedVarsSub'), icon: 'key' as const, run: () => { location.hash = '#/settings/shared-vars'; } },
+          { id: 'pg:conn', group: 'Page' as const, title: t('palette.pageSettingsConnections'), sub: t('palette.pageSettingsConnectionsSub'), icon: 'link' as const, run: () => { location.hash = '#/settings/connections'; } },
+          { id: 'pg:notif', group: 'Page' as const, title: t('palette.pageSettingsNotifications'), sub: t('palette.pageSettingsNotificationsSub'), icon: 'bell' as const, run: () => { location.hash = '#/settings/notifications'; } },
+          { id: 'pg:audit', group: 'Page' as const, title: t('palette.pageSettingsAudit'), sub: t('palette.pageSettingsAuditSub'), icon: 'clipboardList' as const, run: () => { location.hash = '#/settings/audit'; } },
+          { id: 'pg:users', group: 'Page' as const, title: t('palette.pageSettingsUsers'), sub: t('palette.pageSettingsUsersSub'), icon: 'users' as const, run: () => { location.hash = '#/settings/users'; } },
+          { id: 'pg:tsrc', group: 'Page' as const, title: t('palette.pageSettingsTemplateSources'), sub: t('palette.pageSettingsTemplateSourcesSub'), icon: 'template' as const, run: () => { location.hash = '#/settings/templates'; } },
+          { id: 'pg:addons', group: 'Page' as const, title: t('palette.pageSettingsAddons'), sub: t('palette.pageSettingsAddonsSub'), icon: 'plug' as const, run: () => { location.hash = '#/settings/addons'; } },
           ...CONFIGURABLE_ADDONS.map((m) => ({
             id: `pg:addon:${m.id}`,
             group: 'Page' as const,
-            title: `Settings · ${m.label}`,
+            title: t('palette.pageSettingsAddon', { label: m.label }),
             sub: m.summary,
             icon: m.icon,
             run: () => {
               location.hash = addonSettingsHref(m.id);
             },
           })),
-          { id: 'pg:integ', group: 'Page' as const, title: 'Settings · Integrations', sub: 'Widget token, Homepage & Home Assistant builders, SVG badge', icon: 'puzzle' as const, run: () => { location.hash = '#/settings/integrations'; } },
-          { id: 'pg:import', group: 'Page' as const, title: 'Settings · Import', sub: 'Portainer, Dockge, Uptime Kuma, Gatus', icon: 'swap' as const, run: () => { location.hash = '#/settings/import'; } },
+          { id: 'pg:integ', group: 'Page' as const, title: t('palette.pageSettingsIntegrations'), sub: t('palette.pageSettingsIntegrationsSub'), icon: 'puzzle' as const, run: () => { location.hash = '#/settings/integrations'; } },
+          { id: 'pg:import', group: 'Page' as const, title: t('palette.pageSettingsImport'), sub: t('palette.pageSettingsImportSub'), icon: 'swap' as const, run: () => { location.hash = '#/settings/import'; } },
         ]
       : []),
-    { id: 'pg:acc', group: 'Page', title: 'Account', sub: 'Password, TOTP and sessions', icon: 'userCircle', run: () => { location.hash = '#/account'; } },
-    { id: 'pg:help', group: 'Page', title: 'Help', sub: 'Troubleshooting guides and AI prompts', icon: 'help', run: () => { location.hash = '#/help'; } },
+    { id: 'pg:acc', group: 'Page', title: t('nav.account'), sub: t('palette.pageAccountSub'), icon: 'userCircle', run: () => { location.hash = '#/account'; } },
+    { id: 'pg:help', group: 'Page', title: t('nav.help'), sub: t('palette.pageHelpSub'), icon: 'help', run: () => { location.hash = '#/help'; } },
   ]);
 
   const allItems = $derived.by<PaletteItem[]>(() => {
@@ -121,7 +130,7 @@
         id: `st:${hostId}/${stack.name}`,
         group: 'Stack',
         title: disp,
-        sub: [hostName, stack.coolifyProject, `${stack.running}/${stack.total} running`, disp !== stack.name ? stack.name : ''].filter(Boolean).join(' · '),
+        sub: [hostName, stack.coolifyProject, t('palette.running', { running: stack.running, total: stack.total }), disp !== stack.name ? stack.name : ''].filter(Boolean).join(' · '),
         icon: 'server',
         dot: stack.status,
         run: () => {
@@ -146,7 +155,7 @@
           id: `url:${hostId}/${stack.name}:${a.url}`,
           group: 'Service',
           title: a.url.replace(/^https?:\/\//, '').replace(/\/+$/, ''),
-          sub: `${disp} (${hostName}) via ${a.label}`,
+          sub: t('palette.via', { stack: disp, host: hostName, label: a.label }),
           icon: 'external',
           dot: stack.status,
           run: () => {
@@ -160,7 +169,7 @@
         id: `host:${h.id}`,
         group: 'Host',
         title: h.name,
-        sub: h.kind === 'local' ? 'Hub' : h.connected ? 'Agent · online' : 'Agent · offline',
+        sub: h.kind === 'local' ? t('palette.hub') : h.connected ? t('palette.agentOnline') : t('palette.agentOffline'),
         icon: 'server',
         dot: h.connected ? 'up' : 'offline',
         run: () => setHost(h.id),
@@ -183,7 +192,7 @@
       items.push({
         id: 'sis:grafana',
         group: 'Service',
-        title: 'Open Grafana',
+        title: t('palette.openGrafana'),
         sub: sister.grafanaUrl,
         icon: 'external',
         run: () => window.open(sister!.grafanaUrl, '_blank', 'noopener,noreferrer'),
@@ -193,7 +202,7 @@
       items.push({
         id: 'sis:beszel',
         group: 'Service',
-        title: 'Open Beszel',
+        title: t('palette.openBeszel'),
         sub: sister.beszelUrl,
         icon: 'external',
         run: () => window.open(sister!.beszelUrl, '_blank', 'noopener,noreferrer'),
@@ -254,7 +263,7 @@
       class="card pal-box"
       role="dialog"
       aria-modal="true"
-      aria-label="Quick search"
+      aria-label={t('nav.quickSearch')}
       tabindex="-1"
       onclick={(e) => e.stopPropagation()}
       onkeydown={onInputKey}
@@ -264,16 +273,16 @@
         <input
           bind:this={inputEl}
           bind:value={query}
-          placeholder="Jump to stack, host, service URL, check or page…"
+          placeholder={t('palette.placeholder')}
           spellcheck="false"
           autocomplete="off"
         />
-        {#if loading}<span class="skeleton" style="width:48px;height:12px;flex:none" aria-busy="true" aria-label="Loading"></span>{/if}
+        {#if loading}<span class="skeleton" style="width:48px;height:12px;flex:none" aria-busy="true" aria-label={t('common.loading')}></span>{/if}
         <kbd class="kbd">Esc</kbd>
       </div>
       <div class="pal-list" role="listbox">
         {#if results.length === 0}
-          <p class="meta pal-empty">Nothing matches "{query}".</p>
+          <p class="meta pal-empty">{t('palette.nothingMatches', { query })}</p>
         {:else}
           {#each results as it, i (it.id)}
             <button
@@ -294,7 +303,7 @@
                 <span class="pal-title">{it.title}</span>
                 {#if it.sub}<span class="meta pal-sub">{it.sub}</span>{/if}
               </span>
-              <span class="badge">{it.group}</span>
+              <span class="badge">{t(groupLabel[it.group])}</span>
             </button>
           {/each}
         {/if}
@@ -307,7 +316,7 @@
   .pal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(8, 14, 17, 0.68);
+    background: var(--scrim);
     display: grid;
     place-items: start center;
     padding: 10vh 16px 16px;
@@ -318,12 +327,12 @@
     width: min(600px, 100%);
     overflow: hidden;
     box-shadow: 0 0 0 1px var(--rope-stronger);
-    animation: pal-pop 140ms var(--ease-out);
+    animation: pal-pop 180ms var(--ease-out);
   }
   @keyframes pal-pop {
     from {
       opacity: 0;
-      transform: translateY(-6px) scale(0.98);
+      transform: translateY(-4px) scale(0.95);
     }
   }
   .pal-input {

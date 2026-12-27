@@ -45,6 +45,7 @@ echo "==> [2/5] Checking and building web UI"
   if [ "$CI_MODE" -eq 1 ]; then
     npm ci --ignore-scripts --no-audit --no-fund
   fi
+  npm test
   npm run check
   npm run build
 )

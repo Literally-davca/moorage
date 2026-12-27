@@ -11,6 +11,7 @@
   import { untrack } from 'svelte';
   import { dismiss } from './dismiss';
   import Icon from './Icon.svelte';
+  import { t } from './i18n/index.svelte';
 
   let {
     items,
@@ -133,14 +134,14 @@
     <Icon name="chevronDown" />
   </button>
   {#if open}
-    <div class="panel card" {id} role="listbox" aria-label={label} onkeydown={onKey} tabindex="-1">
+    <div class="panel card menu-pop" {id} role="listbox" aria-label={label} onkeydown={onKey} tabindex="-1">
       {#if searchable}
         <input
           class="field search"
           bind:this={searchEl}
           bind:value={query}
-          placeholder={allowCustom ? customPlaceholder : 'Search…'}
-          aria-label="Search {label}"
+          placeholder={allowCustom ? customPlaceholder : t('select.searchPlaceholder')}
+          aria-label={t('select.searchLabel', { label })}
           spellcheck="false"
         />
       {/if}
@@ -148,7 +149,7 @@
         {#if canUseCustom}
           <button type="button" class="opt custom-opt" onclick={() => pick(query.trim())}>
             <Icon name="plus" />
-            <span class="olabel">Use "{query.trim()}"</span>
+            <span class="olabel">{t('select.useCustom', { value: query.trim() })}</span>
           </button>
         {/if}
         {#each visible as it, idx (it.value)}
@@ -174,7 +175,7 @@
           </button>
         {:else}
           {#if !canUseCustom}
-            <p class="meta none">{items.length ? 'Nothing matches.' : 'Nothing to choose from.'}</p>
+            <p class="meta none">{items.length ? t('select.nothingMatches') : t('select.nothingToChoose')}</p>
           {/if}
         {/each}
       </div>
@@ -254,8 +255,12 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    min-height: 34px;
-    padding: 5px 8px;
+    min-height: 32px;
+    padding: 4px 8px;
+    transition:
+      transform 120ms var(--ease-out),
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
     border: 0;
     border-radius: var(--r-sm);
     background: transparent;
@@ -268,6 +273,12 @@
   .opt.hi {
     background: var(--rope);
     color: var(--foam);
+  }
+  .opt:active {
+    transform: scale(0.97);
+  }
+  .trigger:active {
+    transform: scale(0.99);
   }
   .opt.selected {
     color: var(--foam);

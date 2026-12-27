@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { t } from './i18n/index.svelte';
   let {
     open = $bindable(false),
     title,
@@ -31,7 +32,7 @@
     <p>{body}</p>
     {@render children?.()}
     <div class="row">
-      <button class="btn" onclick={() => (open = false)}>Cancel</button>
+      <button class="btn" onclick={() => (open = false)}>{t('common.cancel')}</button>
       <button class="btn {danger ? 'btn-danger' : 'btn-primary'}" onclick={() => { open = false; onConfirm(); }}>{confirmLabel}</button>
     </div>
   </div>
