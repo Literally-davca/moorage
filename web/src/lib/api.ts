@@ -1291,9 +1291,12 @@ export interface AssistantSettings {
   providers: AssistantProvider[];
   default: { provider: string; model: string };
   keysSet?: Record<string, boolean>;
-  /** M19I: show the model's thinking (collapsed, never stored). */
+  /** M19I: show the model's thinking (never stored). */
   showThinking?: boolean;
+  /** Patch 4: default thinking depth; a chat may override it per message. */
+  thinkingEffort?: AssistantEffort;
 }
+export type AssistantEffort = 'off' | 'low' | 'medium' | 'high';
 export type AssistantProviderType = 'anthropic' | 'openai' | 'gemini' | 'ollama' | 'openai-compatible';
 export interface AssistantProvider {
   id: string;
@@ -1317,6 +1320,7 @@ export interface AssistantStatus {
   model?: string;
   default?: { provider: string; model: string };
   showThinking?: boolean;
+  thinkingEffort?: AssistantEffort;
   tokenLimit?: number;
   tokensUsed?: number;
   models?: { id: string; name: string; models: string[]; error?: string }[];
@@ -1370,10 +1374,13 @@ export interface AssistantEvent {
     | 'permission'
     | 'choice'
     | 'usage'
+    | 'note'
     | 'error'
     | 'done';
   text?: string;
   tool?: string;
+  /** Ties a tool event to its tool_done (parallel calls finish out of order). */
+  callId?: string;
   action?: AssistantAction;
   permission?: string;
   inTokens?: number;

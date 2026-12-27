@@ -55,7 +55,7 @@
   $effect(() => {
     void chat.items.length;
     const last = chat.items[chat.items.length - 1];
-    void (last && last.kind === 'assistant' ? last.text.length : 0);
+    void (last && last.kind === 'assistant' ? last.text.length + last.thinking.length + last.reads.length : 0);
     tick().then(() => {
       if (!log) return;
       if (atBottom) log.scrollTop = log.scrollHeight;
@@ -261,6 +261,31 @@
       return '';
     }
   }
+  /** One-line, truncated form for the live step rows. */
+  function brief(text: string, max = 160) {
+    const one = text.replace(/\s+/g, ' ').trim();
+    return one.length > max ? one.slice(0, max) + '…' : one;
+  }
+  function argsBrief(a: unknown) {
+    if (a === undefined || a === null) return '';
+    try {
+      const raw = JSON.stringify(a);
+      return raw === '{}' ? '' : brief(raw, 140);
+    } catch {
+      return '';
+    }
+  }
+  /** Thinking is open while it streams (Patch 4), closed after; a click overrides. */
+  function thinkingOpen(it: ChatItem & { kind: 'assistant' }, i: number) {
+    return openThinking[i] ?? (it.streaming && chat.phase === 'thinking');
+  }
+  // keep the live thinking tail in view while it grows
+  let thinkBox = $state<HTMLPreElement | null>(null);
+  $effect(() => {
+    const last = chat.items[chat.items.length - 1];
+    if (last?.kind === 'assistant') void last.thinking.length;
+    if (thinkBox && chat.phase === 'thinking') thinkBox.scrollTop = thinkBox.scrollHeight;
+  });
 </script>
 
 <div class="chat">
@@ -306,28 +331,49 @@
         <div class="answer" class:faded={chat.editing && i > lastUserIndex()}>
           <span class="sr">Assistant:</span>
           {#if it.thinking && chat.info?.showThinking !== false}
-            <details class="thinking" bind:open={openThinking[i]}>
-              <summary class="meta">
-                {it.streaming && !it.text ? 'Thinking…' : `Thought for ${Math.max(1, Math.round(it.thinkingMs / 1000))} s`}
-                {#if it.streaming && !it.text && !openThinking[i]}<span class="think-live">{it.thinking.split('\n').filter(Boolean).at(-1)}</span>{/if}
-              </summary>
-              <pre class="think-text">{it.thinking}</pre>
-            </details>
+            {@const open = thinkingOpen(it, i)}
+            <div class="thinking">
+              <button type="button" class="think-head meta" aria-expanded={open} onclick={() => (openThinking[i] = !open)}>
+                <span class="chev" class:open><Icon name="chevronRight" /></span>
+                {#if it.streaming && chat.phase === 'thinking'}
+                  <span class="pulse" aria-hidden="true"></span> Thinking… {Math.max(0, Math.round(it.thinkingMs / 1000))} s
+                {:else}
+                  Thought for {Math.max(1, Math.round(it.thinkingMs / 1000))} s
+                {/if}
+                {#if !open}<span class="think-live">{it.thinking.split('\n').filter(Boolean).at(-1)}</span>{/if}
+              </button>
+              {#if open}
+                {#if it.streaming && chat.phase === 'thinking'}
+                  <pre class="think-text" bind:this={thinkBox}>{it.thinking}</pre>
+                {:else}
+                  <pre class="think-text">{it.thinking}</pre>
+                {/if}
+              {/if}
+            </div>
           {/if}
           {#if it.reads.length}
-            <div class="reads">
-              <span class="meta">Read:</span>
+            <ol class="steps" aria-label="What the assistant read">
               {#each it.reads as r, j (j)}
                 {@const key = i + ':' + j}
-                <button type="button" class="read-chip" class:failed={r.failed} aria-expanded={!!openReads[key]} onclick={() => (openReads[key] = !openReads[key])}>{r.target}</button>
-                {#if openReads[key]}
-                  <div class="read-box">
-                    {#if r.args}<pre class="mono read-args">{args(r.args)}</pre>{/if}
-                    {#if r.result}<pre class="mono read-result">{r.result}</pre>{/if}
-                  </div>
-                {/if}
+                <li class="step" class:failed={r.failed}>
+                  <button type="button" class="step-head" aria-expanded={!!openReads[key]} onclick={() => (openReads[key] = !openReads[key])}>
+                    {#if r.running}<span class="spin" aria-hidden="true"></span>
+                    {:else if r.failed}<span class="step-ic bad"><Icon name="x" /></span>
+                    {:else}<span class="step-ic"><Icon name="check" /></span>{/if}
+                    <span class="step-title">{r.label ? r.label + ' · ' : ''}{r.target}</span>
+                    {#if r.running}<span class="meta">running…</span>{/if}
+                  </button>
+                  {#if argsBrief(r.args)}<div class="step-args mono">{argsBrief(r.args)}</div>{/if}
+                  {#if r.result && !openReads[key]}<div class="step-preview">{brief(r.result, 220)}</div>{/if}
+                  {#if openReads[key]}
+                    <div class="read-box">
+                      {#if r.args}<pre class="mono read-args">{args(r.args)}</pre>{/if}
+                      {#if r.result}<pre class="mono read-result">{r.result}</pre>{/if}
+                    </div>
+                  {/if}
+                </li>
               {/each}
-            </div>
+            </ol>
           {/if}
           {#if it.text && it.streaming}
             <!-- M20E: finished blocks parse once; only the block being written changes -->
@@ -476,7 +522,8 @@
     {/each}
     {#if chat.busy}
       <div class="meta status" role="status">
-        {chat.status}… {Math.max(0, Math.round((now - chat.statusSince) / 1000))} s
+        <span class="pulse" aria-hidden="true"></span>
+        {chat.phase === 'tool' ? `Calling a tool — ${chat.status}` : chat.phase === 'writing' ? 'Writing' : 'Thinking'}… {Math.max(0, Math.round((now - chat.statusSince) / 1000))} s
       </div>
     {/if}
   </div>
@@ -614,50 +661,146 @@
   .faded {
     opacity: 0.45;
   }
-  .thinking summary {
-    cursor: pointer;
-    display: flex;
-    gap: 8px;
+  .thinking {
+    display: grid;
+    gap: 2px;
     min-width: 0;
+  }
+  .think-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    padding: 2px 0;
+    cursor: pointer;
+  }
+  .chev {
+    display: inline-flex;
+    transition: transform 150ms ease-out;
+  }
+  .chev.open {
+    transform: rotate(90deg);
+  }
+  .pulse {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--buoy);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.25;
+    }
   }
   .think-live {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
     opacity: 0.8;
+    min-width: 0;
   }
   .think-text {
-    margin: 4px 0 0;
+    margin: 2px 0 0 18px;
     white-space: pre-wrap;
-    font-size: 12.5px;
-    color: var(--mist, inherit);
-    max-height: 240px;
-    overflow: auto;
-  }
-  .reads {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-items: center;
-  }
-  .read-chip {
-    border: 0;
-    border-radius: 999px;
-    padding: 1px 8px;
+    overflow-wrap: anywhere;
     font: inherit;
-    font-size: 12px;
-    background: var(--well);
-    color: inherit;
-    cursor: pointer;
-    box-shadow: inset 0 0 0 1px var(--rope);
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--mist, inherit);
+    max-height: 220px;
+    overflow: auto;
+    border-left: 2px solid var(--rope-stronger);
+    padding-left: 10px;
   }
-  .read-chip.failed {
-    text-decoration: line-through;
-  }
-  .read-box {
-    flex-basis: 100%;
+  .steps {
+    list-style: none;
+    margin: 0;
+    padding: 0 0 0 2px;
     display: grid;
     gap: 4px;
+    min-width: 0;
+  }
+  .step {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+    border-left: 2px solid var(--rope-stronger);
+    padding-left: 10px;
+  }
+  .step-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12.5px;
+    text-align: left;
+    padding: 1px 0;
+    cursor: pointer;
+    min-width: 0;
+  }
+  .step-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .step.failed .step-title {
+    text-decoration: line-through;
+  }
+  .step-ic {
+    display: inline-flex;
+    flex: none;
+    opacity: 0.75;
+  }
+  .step-ic.bad {
+    color: var(--adrift-text, inherit);
+    opacity: 1;
+  }
+  .spin {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--rope-stronger);
+    border-top-color: var(--buoy);
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .step-args {
+    font-size: 11.5px;
+    opacity: 0.75;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .step-preview {
+    font-size: 12px;
+    opacity: 0.8;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+  .read-box {
+    display: grid;
+    gap: 4px;
+    margin-top: 2px;
   }
   .read-args,
   .read-result {
@@ -670,6 +813,14 @@
     padding: 6px 8px;
     border-radius: var(--r-sm);
     background: var(--well);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pulse,
+    .spin,
+    .chev {
+      animation: none;
+      transition: none;
+    }
   }
   .cursor {
     display: inline-block;
@@ -785,6 +936,9 @@
   }
   .status {
     font-size: 12.5px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
   }
   .new-below {
     position: absolute;

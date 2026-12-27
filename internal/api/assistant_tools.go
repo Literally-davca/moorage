@@ -57,9 +57,10 @@ func (s *Server) problemsText(ps []diagnose.Problem, set assistantSettings, allo
 // links, Problems and the port map. All are read scope: every role may use them.
 func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, allowed map[string]bool) {
 	add(assistant.Tool{
-		Label:  "Looking at hosts",
-		Target: func(json.RawMessage) string { return "hosts" },
-		Def:    assistant.ToolDef{Name: "list_hosts", Description: "List the hosts: name, id, kind, connected, read-only, addresses.", Schema: map[string]any{}},
+		Parallel: true,
+		Label:    "Looking at hosts",
+		Target:   func(json.RawMessage) string { return "hosts" },
+		Def:      assistant.ToolDef{Name: "list_hosts", Description: "List the hosts: name, id, kind, connected, read-only, addresses.", Schema: map[string]any{}},
 		Run: func(ctx context.Context, _ json.RawMessage, _ *assistant.State, _ func(assistant.Event)) (string, error) {
 			hosts, err := s.reg.List(ctx)
 			if err != nil {
@@ -78,7 +79,8 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 		},
 	})
 	add(assistant.Tool{
-		Label: "Finding service links",
+		Parallel: true,
+		Label:    "Finding service links",
 		Target: func(in json.RawMessage) string {
 			if st := inputStack(in); st != "?" {
 				return "stack " + st + " · links"
@@ -163,8 +165,9 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 		},
 	})
 	add(assistant.Tool{
-		Label:  "Reading Problems",
-		Target: func(in json.RawMessage) string { return "Problems of " + inputStack(in) },
+		Parallel: true,
+		Label:    "Reading Problems",
+		Target:   func(in json.RawMessage) string { return "Problems of " + inputStack(in) },
 		Def: assistant.ToolDef{Name: "get_problems", Description: "The Problems card of a stack: detected problems with cause and fixes.",
 			Schema: map[string]any{"hostId": str("string", "Host id."), "stack": str("string", "Stack name.")}, Required: []string{"hostId", "stack"}},
 		Run: func(ctx context.Context, in json.RawMessage, st *assistant.State, _ func(assistant.Event)) (string, error) {
@@ -184,8 +187,9 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 		},
 	})
 	add(assistant.Tool{
-		Label:  "Reading the port map",
-		Target: func(json.RawMessage) string { return "port map" },
+		Parallel: true,
+		Label:    "Reading the port map",
+		Target:   func(json.RawMessage) string { return "port map" },
 		Def: assistant.ToolDef{Name: "get_ports", Description: "The host's port map: which host ports are taken and by what, so a new stack can pick a free one.",
 			Schema: map[string]any{"hostId": str("string", "Host id.")}, Required: []string{"hostId"}},
 		Run: func(ctx context.Context, in json.RawMessage, _ *assistant.State, _ func(assistant.Event)) (string, error) {

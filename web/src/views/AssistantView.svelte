@@ -2,6 +2,7 @@
   import Icon from '../lib/Icon.svelte';
   import AssistantChat from '../lib/AssistantChat.svelte';
   import ModelPicker from '../lib/ModelPicker.svelte';
+  import EffortPicker from '../lib/EffortPicker.svelte';
   import { chat, reset, loadStatus, loadCommands, open } from '../lib/assistantStore.svelte';
   import { api } from '../lib/api';
 
@@ -40,6 +41,7 @@
   <header class="head">
     <h1><Icon name="wand" /> Assistant</h1>
     <ModelPicker />
+    <EffortPicker />
     <button type="button" class="btn btn-ghost btn-sm" onclick={reset} disabled={chat.items.length === 0}>New chat</button>
     <button type="button" class="btn btn-ghost btn-sm" onclick={() => history.back()}><Icon name="minimize" /> Back to the panel</button>
   </header>

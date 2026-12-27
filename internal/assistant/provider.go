@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -119,9 +120,53 @@ type Config struct {
 	// thinking where the provider returns it (M19I). Nil = no streaming display.
 	OnDelta    func(string)
 	OnThinking func(string)
-	// Thinking asks for the model's thinking where the provider needs to be asked
-	// (Anthropic); off saves tokens.
-	Thinking bool
+	// Effort is how hard the model should think: EffortOff, EffortLow, EffortMedium
+	// (the default) or EffortHigh. It is sent in each provider's own shape
+	// (OpenRouter reasoning.effort, OpenAI/Ollama reasoning_effort, Anthropic
+	// output_config.effort, Gemini thinkingConfig); a provider that refuses it is
+	// asked again without it and OnNote says so (Patch 4).
+	Effort string
+	// OnNote reports a tolerated fallback (e.g. the reasoning parameter was refused
+	// and dropped) so the chat and the log can name it instead of failing.
+	OnNote func(string)
+}
+
+// Thinking effort levels (Config.Effort).
+const (
+	EffortOff    = "off"
+	EffortLow    = "low"
+	EffortMedium = "medium"
+	EffortHigh   = "high"
+)
+
+// NormalizeEffort maps a stored or requested effort to a known level ("" = medium).
+func NormalizeEffort(e string) string {
+	switch strings.ToLower(strings.TrimSpace(e)) {
+	case EffortOff, "none":
+		return EffortOff
+	case EffortLow:
+		return EffortLow
+	case EffortHigh:
+		return EffortHigh
+	}
+	return EffortMedium
+}
+
+// ValidEffort reports whether e is a level a client may ask for.
+func ValidEffort(e string) bool {
+	switch e {
+	case EffortOff, EffortLow, EffortMedium, EffortHigh:
+		return true
+	}
+	return false
+}
+
+// note reports a tolerated fallback once per session flag.
+func (c Config) note(sent *bool, msg string) {
+	if c.OnNote != nil && !*sent {
+		*sent = true
+		c.OnNote(msg)
+	}
 }
 
 // authHeader is the header carrying the API key of an OpenAI-style endpoint ("" = none).
@@ -173,6 +218,10 @@ type anthropicSession struct {
 	params   anthropic.BetaMessageNewParams
 	messages []anthropic.BetaMessageParam
 	c        Config
+	// noThinking: the model refused the thinking/effort parameters (older models, or
+	// thinking that can't be switched off); they are dropped and the turn retried.
+	noThinking bool
+	noted      bool
 }
 
 // fallbackModels are the models that take the server-side refusal fallback.
@@ -222,10 +271,22 @@ func newAnthropic(c Config, system, sessionCtx string, history []Message, tools 
 		s.params.Betas = []anthropic.AnthropicBeta{"server-side-fallback-2026-07-01"}
 		s.params.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
 	}
-	if c.Thinking && adaptiveThinking(c.Model) {
-		s.params.Thinking = anthropic.BetaThinkingConfigParamUnion{OfAdaptive: &anthropic.BetaThinkingConfigAdaptiveParam{
-			Display: anthropic.BetaThinkingConfigAdaptiveDisplaySummarized,
-		}}
+	if adaptiveThinking(c.Model) {
+		switch effort := NormalizeEffort(c.Effort); effort {
+		case EffortOff:
+			disabled := anthropic.NewBetaThinkingConfigDisabledParam()
+			s.params.Thinking = anthropic.BetaThinkingConfigParamUnion{OfDisabled: &disabled}
+		default:
+			adaptive := &anthropic.BetaThinkingConfigAdaptiveParam{}
+			if c.OnThinking != nil {
+				adaptive.Display = anthropic.BetaThinkingConfigAdaptiveDisplaySummarized
+			}
+			s.params.Thinking = anthropic.BetaThinkingConfigParamUnion{OfAdaptive: adaptive}
+			s.params.OutputConfig = anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffort(effort)}
+			if effort == EffortHigh {
+				s.params.MaxTokens = 32000 // thinking counts against max_tokens
+			}
+		}
 	}
 	for _, m := range history {
 		if m.empty() {
@@ -248,6 +309,23 @@ func newAnthropic(c Config, system, sessionCtx string, history []Message, tools 
 }
 
 func (s *anthropicSession) Next(ctx context.Context) (Turn, error) {
+	t, err := s.nextOnce(ctx)
+	if err != nil && !s.noThinking && !t.Streamed {
+		// A model that refuses thinking/effort (older family, thinking that can't be
+		// switched off) answers 400 before anything streams: drop both, say so, retry.
+		var pe *ProviderError
+		if errors.As(err, &pe) && pe.Status == http.StatusBadRequest {
+			s.noThinking = true
+			s.params.Thinking = anthropic.BetaThinkingConfigParamUnion{}
+			s.params.OutputConfig = anthropic.BetaOutputConfigParam{}
+			s.c.note(&s.noted, "The model refused the thinking settings, so the answer continues without them.")
+			return s.nextOnce(ctx)
+		}
+	}
+	return t, err
+}
+
+func (s *anthropicSession) nextOnce(ctx context.Context) (Turn, error) {
 	p := s.params
 	p.Messages = s.messages
 	stream := s.client.Beta.Messages.NewStreaming(ctx, p)
@@ -256,7 +334,7 @@ func (s *anthropicSession) Next(ctx context.Context) (Turn, error) {
 	for stream.Next() {
 		ev := stream.Current()
 		if err := resp.Accumulate(ev); err != nil {
-			return Turn{}, friendlyErr(err)
+			return Turn{Streamed: streamed}, friendlyErr(err)
 		}
 		if d, ok := ev.AsAny().(anthropic.BetaRawContentBlockDeltaEvent); ok {
 			switch dd := d.Delta.AsAny().(type) {
@@ -273,7 +351,7 @@ func (s *anthropicSession) Next(ctx context.Context) (Turn, error) {
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return Turn{}, friendlyErr(err)
+		return Turn{Streamed: streamed}, friendlyErr(err)
 	}
 	s.messages = append(s.messages, resp.ToParam())
 	t := Turn{InTokens: resp.Usage.InputTokens + resp.Usage.CacheReadInputTokens + resp.Usage.CacheCreationInputTokens, OutTokens: resp.Usage.OutputTokens, Streamed: streamed}
@@ -315,6 +393,10 @@ type compatSession struct {
 	tools    []map[string]any
 	// noStreamOptions: the endpoint refused stream_options (usage in the stream).
 	noStreamOptions bool
+	// noReasoning: the endpoint refused the reasoning parameter; dropped for the
+	// rest of the session and reported once through Config.OnNote.
+	noReasoning bool
+	noted       bool
 }
 
 func newCompat(c Config, system string, history []Message, tools []ToolDef) *compatSession {
@@ -386,57 +468,104 @@ func (s *compatSession) modelErr(err error) error {
 	return err
 }
 
+// reasoningParam is the thinking-effort parameter in the endpoint's own shape, or
+// nil when none should be sent: OpenRouter and other OpenAI-compatible gateways take
+// reasoning:{effort} (enabled:false switches it off), OpenAI and Ollama take
+// reasoning_effort. Plain OpenAI models that don't reason refuse reasoning_effort,
+// so it goes only to the reasoning families there.
+func (s *compatSession) reasoningParam() (string, any) {
+	if s.noReasoning {
+		return "", nil
+	}
+	effort := NormalizeEffort(s.c.Effort)
+	switch s.c.Provider {
+	case ProviderOpenAI:
+		m := strings.ToLower(s.c.Model)
+		if !strings.HasPrefix(m, "gpt-5") && !strings.HasPrefix(m, "o1") && !strings.HasPrefix(m, "o3") && !strings.HasPrefix(m, "o4") {
+			return "", nil
+		}
+		if effort == EffortOff {
+			return "reasoning_effort", "none"
+		}
+		return "reasoning_effort", effort
+	case ProviderOllama:
+		if effort == EffortOff {
+			return "reasoning_effort", "none"
+		}
+		return "reasoning_effort", effort
+	default: // OpenAI-compatible (OpenRouter & co)
+		if effort == EffortOff {
+			return "reasoning", map[string]any{"enabled": false}
+		}
+		return "reasoning", map[string]any{"effort": effort, "exclude": false}
+	}
+}
+
 func (s *compatSession) Next(ctx context.Context) (Turn, error) {
-	body := map[string]any{"model": s.c.Model, "messages": s.messages, "stream": true}
-	if len(s.tools) > 0 {
-		body["tools"] = s.tools
-	}
-	if !s.noStreamOptions {
-		body["stream_options"] = map[string]any{"include_usage": true}
-	}
-	resp, err := s.post(ctx, body)
-	if err != nil {
-		return Turn{}, err
-	}
-	if resp.StatusCode == http.StatusBadRequest && !s.noStreamOptions {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		resp.Body.Close()
-		if bytes.Contains(raw, []byte("stream_options")) {
-			s.noStreamOptions = true
-			return s.Next(ctx)
+	for {
+		body := map[string]any{"model": s.c.Model, "messages": s.messages, "stream": true}
+		if len(s.tools) > 0 {
+			body["tools"] = s.tools
 		}
-		return Turn{}, s.modelErr(statusErr(resp.StatusCode, raw))
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		return Turn{}, s.modelErr(statusErr(resp.StatusCode, raw))
-	}
-	var t Turn
-	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
-		t, err = s.readStream(resp.Body)
-	} else {
-		t, err = s.readWhole(resp.Body)
-	}
-	if err != nil {
-		return Turn{}, err
-	}
-	msg := map[string]any{"role": "assistant", "content": t.Text}
-	if len(t.Calls) > 0 && !t.Truncated {
-		var calls []map[string]any
-		for _, c := range t.Calls {
-			call := map[string]any{"id": c.ID, "type": "function", "function": map[string]any{"name": c.Name, "arguments": string(c.Input)}}
-			if len(c.Extra) > 0 && string(c.Extra) != "null" {
-				call["extra_content"] = c.Extra
+		if !s.noStreamOptions {
+			body["stream_options"] = map[string]any{"include_usage": true}
+		}
+		if k, v := s.reasoningParam(); k != "" {
+			body[k] = v
+		}
+		resp, err := s.post(ctx, body)
+		if err != nil {
+			return Turn{}, err
+		}
+		if resp.StatusCode == http.StatusBadRequest {
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			low := strings.ToLower(string(raw))
+			// Tolerated refusals: drop the named parameter and ask again, instead of
+			// failing the chat. The reasoning drop is named in the chat and the log.
+			if !s.noStreamOptions && strings.Contains(low, "stream_options") {
+				s.noStreamOptions = true
+				continue
 			}
-			calls = append(calls, call)
+			if !s.noReasoning && (strings.Contains(low, "reasoning") || strings.Contains(low, "effort") || strings.Contains(low, "thinking")) {
+				s.noReasoning = true
+				s.c.note(&s.noted, "The provider refused the thinking setting, so the answer continues without it (the model may still think on its own).")
+				continue
+			}
+			return Turn{}, s.modelErr(statusErr(resp.StatusCode, raw))
 		}
-		msg["tool_calls"] = calls
-	} else {
-		t.Calls = nil
+		if resp.StatusCode >= 300 {
+			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+			resp.Body.Close()
+			return Turn{}, s.modelErr(statusErr(resp.StatusCode, raw))
+		}
+		var t Turn
+		if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+			t, err = s.readStream(resp.Body)
+		} else {
+			t, err = s.readWhole(resp.Body)
+		}
+		resp.Body.Close()
+		if err != nil {
+			return Turn{}, err
+		}
+		msg := map[string]any{"role": "assistant", "content": t.Text}
+		if len(t.Calls) > 0 && !t.Truncated {
+			var calls []map[string]any
+			for _, c := range t.Calls {
+				call := map[string]any{"id": c.ID, "type": "function", "function": map[string]any{"name": c.Name, "arguments": string(c.Input)}}
+				if len(c.Extra) > 0 && string(c.Extra) != "null" {
+					call["extra_content"] = c.Extra
+				}
+				calls = append(calls, call)
+			}
+			msg["tool_calls"] = calls
+		} else {
+			t.Calls = nil
+		}
+		s.messages = append(s.messages, msg)
+		return t, nil
 	}
-	s.messages = append(s.messages, msg)
-	return t, nil
 }
 
 type compatToolCall struct {
@@ -447,6 +576,58 @@ type compatToolCall struct {
 		Name      string `json:"name"`
 		Arguments string `json:"arguments"`
 	} `json:"function"`
+}
+
+// flexText is message/delta content: a plain string, or an array of parts
+// ({type:"text",text:"…"}) as some compatible endpoints send it.
+type flexText string
+
+func (f *flexText) UnmarshalJSON(raw []byte) error {
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		*f = flexText(str)
+		return nil
+	}
+	var parts []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(raw, &parts) != nil {
+		*f = ""
+		return nil // an unknown shape is empty text, not a broken answer
+	}
+	var b strings.Builder
+	for _, p := range parts {
+		if p.Type == "" || p.Type == "text" {
+			b.WriteString(p.Text)
+		}
+	}
+	*f = flexText(b.String())
+	return nil
+}
+
+// reasoningDetail is one entry of OpenRouter's reasoning_details array.
+type reasoningDetail struct {
+	Type    string `json:"type"` // reasoning.text | reasoning.summary | reasoning.encrypted
+	Text    string `json:"text"`
+	Summary string `json:"summary"`
+}
+
+// thinkingText picks the thinking of one delta/message without doubling it:
+// OpenRouter sends the same text in reasoning and in reasoning_details.
+func thinkingText(reasoning, reasoningContent string, details []reasoningDetail) string {
+	if reasoning != "" {
+		return reasoning
+	}
+	if reasoningContent != "" {
+		return reasoningContent
+	}
+	var b strings.Builder
+	for _, d := range details {
+		b.WriteString(d.Text)
+		b.WriteString(d.Summary)
+	}
+	return b.String()
 }
 
 type compatUsage struct {
@@ -461,10 +642,11 @@ func (s *compatSession) readWhole(r io.Reader) (Turn, error) {
 		Choices []struct {
 			FinishReason string `json:"finish_reason"`
 			Message      struct {
-				Content          string           `json:"content"`
-				Reasoning        string           `json:"reasoning"`
-				ReasoningContent string           `json:"reasoning_content"`
-				ToolCalls        []compatToolCall `json:"tool_calls"`
+				Content          flexText          `json:"content"`
+				Reasoning        string            `json:"reasoning"`
+				ReasoningContent string            `json:"reasoning_content"`
+				ReasoningDetails []reasoningDetail `json:"reasoning_details"`
+				ToolCalls        []compatToolCall  `json:"tool_calls"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage compatUsage `json:"usage"`
@@ -473,10 +655,10 @@ func (s *compatSession) readWhole(r io.Reader) (Turn, error) {
 		return Turn{}, &ProviderError{Code: CodeUnreachable, Msg: "the provider sent an answer Moorage can't read"}
 	}
 	ch := out.Choices[0]
-	if th := ch.Message.Reasoning + ch.Message.ReasoningContent; th != "" && s.c.OnThinking != nil {
+	if th := thinkingText(ch.Message.Reasoning, ch.Message.ReasoningContent, ch.Message.ReasoningDetails); th != "" && s.c.OnThinking != nil {
 		s.c.OnThinking(th)
 	}
-	t := Turn{Text: ch.Message.Content, InTokens: out.Usage.Prompt, OutTokens: out.Usage.Completion, Truncated: ch.FinishReason == "length"}
+	t := Turn{Text: string(ch.Message.Content), InTokens: out.Usage.Prompt, OutTokens: out.Usage.Completion, Truncated: ch.FinishReason == "length"}
 	for _, tc := range ch.Message.ToolCalls {
 		t.Calls = append(t.Calls, toolCall(tc))
 	}
@@ -499,7 +681,7 @@ func (s *compatSession) readStream(r io.Reader) (Turn, error) {
 	calls := map[int]*compatToolCall{}
 	var order []int
 	sc := bufio.NewScanner(r)
-	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 	gotAny := false
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -514,10 +696,11 @@ func (s *compatSession) readStream(r io.Reader) (Turn, error) {
 			Choices []struct {
 				FinishReason string `json:"finish_reason"`
 				Delta        struct {
-					Content          string           `json:"content"`
-					Reasoning        string           `json:"reasoning"`
-					ReasoningContent string           `json:"reasoning_content"`
-					ToolCalls        []compatToolCall `json:"tool_calls"`
+					Content          flexText          `json:"content"`
+					Reasoning        string            `json:"reasoning"`
+					ReasoningContent string            `json:"reasoning_content"`
+					ReasoningDetails []reasoningDetail `json:"reasoning_details"`
+					ToolCalls        []compatToolCall  `json:"tool_calls"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Usage *compatUsage `json:"usage"`
@@ -538,13 +721,13 @@ func (s *compatSession) readStream(r io.Reader) (Turn, error) {
 			if ch.FinishReason == "length" {
 				t.Truncated = true
 			}
-			if th := ch.Delta.Reasoning + ch.Delta.ReasoningContent; th != "" && s.c.OnThinking != nil {
+			if th := thinkingText(ch.Delta.Reasoning, ch.Delta.ReasoningContent, ch.Delta.ReasoningDetails); th != "" && s.c.OnThinking != nil {
 				s.c.OnThinking(th)
 			}
 			if ch.Delta.Content != "" {
-				text.WriteString(ch.Delta.Content)
+				text.WriteString(string(ch.Delta.Content))
 				if s.c.OnDelta != nil {
-					s.c.OnDelta(ch.Delta.Content)
+					s.c.OnDelta(string(ch.Delta.Content))
 					t.Streamed = true
 				}
 			}
@@ -660,10 +843,20 @@ func ListModels(ctx context.Context, c Config) ([]ModelInfo, error) {
 			} `json:"models"`
 		}
 		_ = json.Unmarshal(raw, &out)
-		var ms []ModelInfo
-		for _, m := range out.Models {
-			ms = append(ms, ModelInfo{ID: m.Name, Tools: ollamaTools(ctx, hc, root, m.Name)})
+		ms := make([]ModelInfo, len(out.Models))
+		sem := make(chan struct{}, 8)
+		var wg sync.WaitGroup
+		for i, m := range out.Models {
+			ms[i] = ModelInfo{ID: m.Name}
+			wg.Add(1)
+			go func(i int, name string) {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				ms[i].Tools = ollamaTools(ctx, hc, root, name)
+			}(i, m.Name)
 		}
+		wg.Wait()
 		return ms, nil
 	}
 	base := strings.TrimSuffix(BaseURL(c.Provider, c.BaseURL), "/")
@@ -769,7 +962,7 @@ func ollamaTools(ctx context.Context, hc *http.Client, root, model string) *bool
 
 // Test sends a short question without tools and reports a human error.
 func Test(ctx context.Context, c Config) error {
-	c.OnDelta, c.OnThinking, c.Thinking = nil, nil, false
+	c.OnDelta, c.OnThinking, c.OnNote, c.Effort = nil, nil, nil, EffortOff
 	s, err := NewSession(c, "Answer with the single word OK.", "", []Message{{Role: "user", Text: "Say OK."}}, nil)
 	if err != nil {
 		return err

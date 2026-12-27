@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
+  import EffortPicker from './EffortPicker.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import AssistantChat from './AssistantChat.svelte';
   import { app, go } from './state.svelte';
@@ -119,6 +120,7 @@
     </header>
     <div class="sub">
       <ModelPicker />
+      <EffortPicker />
       {#each chat.allow as a (a)}
         <span class="chip">{a} allowed <button type="button" aria-label="Revoke {a}" onclick={() => revoke(a)}><Icon name="x" /></button></span>
       {/each}

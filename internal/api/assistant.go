@@ -74,9 +74,20 @@ type assistantSettings struct {
 	Providers    []assistantProvider `json:"providers"`
 	Default      assistantDefault    `json:"default"`
 	ShowThinking *bool               `json:"showThinking,omitempty"`
+	// ThinkingEffort is the default thinking depth (off/low/medium/high, Patch 4);
+	// a chat may override it per message.
+	ThinkingEffort string `json:"thinkingEffort,omitempty"`
 }
 
 func (a assistantSettings) thinking() bool { return a.ShowThinking == nil || *a.ShowThinking }
+
+// effort resolves the thinking depth of one chat request.
+func (a assistantSettings) effort(req string) string {
+	if assistant.ValidEffort(req) {
+		return req
+	}
+	return assistant.NormalizeEffort(a.ThinkingEffort)
+}
 
 type assistantSettingsDTO struct {
 	assistantSettings
@@ -201,6 +212,10 @@ func (s *Server) putAssistantSettings(w http.ResponseWriter, r *http.Request) {
 	if in.MonthlyTokenLimit < 0 {
 		in.MonthlyTokenLimit = 0
 	}
+	if in.ThinkingEffort != "" && !assistant.ValidEffort(in.ThinkingEffort) {
+		writeErr(w, http.StatusBadRequest, "Unknown thinking effort.")
+		return
+	}
 	in.UsageMonth, in.UsageTokens = cur.UsageMonth, cur.UsageTokens
 	if err := s.saveAssistantSettings(ctx, in); err != nil {
 		s.engErr(w, err)
@@ -256,6 +271,8 @@ type assistantChatReq struct {
 	Model    string `json:"model"`
 	// M19I: banners, errors and warnings the user sees right now.
 	Notices []pageNotice `json:"notices"`
+	// Effort overrides the thinking depth for this message (Patch 4).
+	Effort string `json:"effort,omitempty"`
 }
 
 func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
@@ -303,7 +320,8 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	}
 	user := currentUser(r)
 	prov, model, note := s.pickModel(ctx, set, user.Role == "admin", req.Provider, req.Model)
-	if hasImage && !assistant.AcceptsImages(ctx, s.providerConfig(ctx, prov, model)) {
+	cfg := s.providerConfig(ctx, prov, model)
+	if hasImage && !assistant.AcceptsImages(ctx, cfg) {
 		writeErr(w, http.StatusBadRequest, "The model "+model+" doesn't accept images. Remove the image or pick another model.")
 		return
 	}
@@ -326,11 +344,14 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	modelName := prov.Name + " · " + model
 	emit(assistant.Event{Type: "model", Model: modelName, Text: note})
 
-	cfg := s.providerConfig(ctx, prov, model)
 	cfg.OnDelta = func(t string) { emit(assistant.Event{Type: "delta", Text: t}) }
+	cfg.Effort = set.effort(req.Effort)
 	if set.thinking() {
-		cfg.Thinking = true
 		cfg.OnThinking = func(t string) { emit(assistant.Event{Type: "thinking", Text: t}) }
+	}
+	cfg.OnNote = func(msg string) {
+		s.log.Info("assistant fallback", "provider", prov.Type, "model", model, "note", msg)
+		emit(assistant.Event{Type: "note", Text: msg})
 	}
 	defs := toolDefs(tools)
 	if len(defs) > 0 {
@@ -486,8 +507,9 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 	add := func(t assistant.Tool) { tools[t.Def.Name] = t }
 
 	add(assistant.Tool{
-		Label:  "Looking at stacks",
-		Target: func(json.RawMessage) string { return "stacks" },
+		Parallel: true,
+		Label:    "Looking at stacks",
+		Target:   func(json.RawMessage) string { return "stacks" },
 		Def: assistant.ToolDef{Name: "list_stacks", Description: "List hosts and their stacks with status.",
 			Schema: map[string]any{"hostId": str("string", "Only this host (optional).")}},
 		Run: func(ctx context.Context, in json.RawMessage, _ *assistant.State, _ func(assistant.Event)) (string, error) {
@@ -522,7 +544,8 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 		},
 	})
 	add(assistant.Tool{
-		Label: "Reading the stack",
+		Parallel: true,
+		Label:    "Reading the stack",
 		Target: func(in json.RawMessage) string {
 			return "stack " + inputStack(in) + " · Problems · compose.yaml (values hidden)"
 		},
@@ -552,8 +575,9 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 	})
 	if set.Data["logs"] != dataNever {
 		add(assistant.Tool{
-			Foreign: true,
-			Label:   "Reading logs",
+			Foreign:  true,
+			Parallel: true,
+			Label:    "Reading logs",
 			Target: func(in json.RawMessage) string {
 				var a struct {
 					Lines int `json:"lines"`
@@ -1019,11 +1043,12 @@ func (s *Server) assistantStatus(w http.ResponseWriter, r *http.Request) {
 	admin := currentUser(r).Role == "admin"
 	resp := map[string]any{
 		"enabled": on, "configured": configured, "admin": admin,
-		"model":        def.Name + " · " + set.Default.Model,
-		"default":      set.Default,
-		"showThinking": set.thinking(),
-		"tokenLimit":   set.MonthlyTokenLimit,
-		"tokensUsed":   set.UsageTokens,
+		"model":          def.Name + " · " + set.Default.Model,
+		"default":        set.Default,
+		"showThinking":   set.thinking(),
+		"thinkingEffort": assistant.NormalizeEffort(set.ThinkingEffort),
+		"tokenLimit":     set.MonthlyTokenLimit,
+		"tokensUsed":     set.UsageTokens,
 	}
 	if admin && on && r.URL.Query().Get("models") == "1" {
 		type group struct {

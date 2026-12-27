@@ -37,9 +37,13 @@ type geminiSession struct {
 	tools    []map[string]any
 	// ids of the calls of the last turn: name by id, and whether Gemini gave the id (it is
 	// sent back only then)
-	names      map[string]string
-	givenIDs   map[string]bool
+	names    map[string]string
+	givenIDs map[string]bool
+	// noBudget: the model refused the effort level/budget (kept: includeThoughts);
+	// noThinking: it refused thinkingConfig altogether. Both are reported once.
+	noBudget   bool
 	noThinking bool
+	noted      bool
 }
 
 func newGemini(c Config, system string, history []Message, tools []ToolDef) *geminiSession {
@@ -87,9 +91,44 @@ func (s *geminiSession) httpClient() *http.Client {
 	return &http.Client{Timeout: 5 * time.Minute}
 }
 
-// thinkingModel: the models that take thinkingConfig (2.5 and 3); others answer 400 to it.
+// thinkingModel: the models that take thinkingConfig (2.5 and 3+); others answer 400 to it.
 func thinkingModel(model string) bool {
-	return strings.Contains(model, "2.5") || strings.Contains(model, "gemini-3")
+	if strings.Contains(model, "2.5") {
+		return true
+	}
+	for _, v := range []string{"gemini-3", "gemini-4", "gemini-5"} {
+		if strings.Contains(model, v) {
+			return true
+		}
+	}
+	return false
+}
+
+// thinkingConfig is the effort in Gemini's shape: Gemini 3+ takes a thinkingLevel,
+// 2.5 a thinkingBudget (0 = off on Flash; Pro refuses 0 and the retry drops the
+// budget). includeThoughts asks for the readable summary shown live in the chat.
+func (s *geminiSession) thinkingConfig() map[string]any {
+	if s.noThinking || !thinkingModel(s.c.Model) {
+		return nil
+	}
+	cfg := map[string]any{}
+	if s.c.OnThinking != nil {
+		cfg["includeThoughts"] = true
+	}
+	if !s.noBudget {
+		effort := NormalizeEffort(s.c.Effort)
+		if strings.Contains(s.c.Model, "2.5") {
+			cfg["thinkingBudget"] = map[string]int{EffortOff: 0, EffortLow: 1024, EffortMedium: 8192, EffortHigh: 24576}[effort]
+		} else if effort == EffortOff {
+			cfg["thinkingLevel"] = "minimal" // Gemini 3+ can't switch thinking fully off
+		} else {
+			cfg["thinkingLevel"] = effort
+		}
+	}
+	if len(cfg) == 0 {
+		return nil
+	}
+	return cfg
 }
 
 func (s *geminiSession) endpoint() string {
@@ -105,8 +144,8 @@ func (s *geminiSession) body() []byte {
 	if len(s.tools) > 0 {
 		b["tools"] = s.tools
 	}
-	if s.c.Thinking && s.c.OnThinking != nil && !s.noThinking && thinkingModel(s.c.Model) {
-		b["generationConfig"] = map[string]any{"thinkingConfig": map[string]any{"includeThoughts": true}}
+	if tc := s.thinkingConfig(); tc != nil {
+		b["generationConfig"] = map[string]any{"thinkingConfig": tc}
 	}
 	raw, _ := json.Marshal(b)
 	return raw
@@ -132,9 +171,18 @@ func (s *geminiSession) post(ctx context.Context) (*http.Response, error) {
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 		resp.Body.Close()
 		low := strings.ToLower(string(raw))
-		if resp.StatusCode == http.StatusBadRequest && !s.noThinking && strings.Contains(low, "thinking") {
-			s.noThinking = true
-			continue
+		if resp.StatusCode == http.StatusBadRequest && strings.Contains(low, "thinking") {
+			// Ladder: first drop only the effort (a Pro that can't stop thinking, a
+			// level the model doesn't offer), then thinkingConfig as a whole.
+			if !s.noBudget {
+				s.noBudget = true
+				s.c.note(&s.noted, "The model refused the thinking level, so it thinks at its own default.")
+				continue
+			}
+			if !s.noThinking {
+				s.noThinking = true
+				continue
+			}
 		}
 		if (resp.StatusCode == http.StatusServiceUnavailable || resp.StatusCode == http.StatusInternalServerError) && attempt < 2 {
 			select {
@@ -283,7 +331,7 @@ func (s *geminiSession) read(resp *http.Response) (*geminiTurn, error) {
 	defer resp.Body.Close()
 	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
 		sc := bufio.NewScanner(resp.Body)
-		sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
+		sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
 		for sc.Scan() {
 			line := strings.TrimSpace(sc.Text())
 			if !strings.HasPrefix(line, "data:") {

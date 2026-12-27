@@ -3,7 +3,7 @@
 // Nothing is stored on the server; a reload ends the chat.
 
 import { untrack } from 'svelte';
-import { api, type AssistantAction, type AssistantEvent, type AssistantLink, type AssistantStatus, type AssistantCommand, type Attachment } from './api';
+import { api, type AssistantAction, type AssistantEffort, type AssistantEvent, type AssistantLink, type AssistantStatus, type AssistantCommand, type Attachment } from './api';
 import { app, currentHost } from './state.svelte';
 import { currentNotices, type PageNotice } from './pageNotices.svelte';
 
@@ -15,6 +15,11 @@ export interface ReadEntry {
   failed?: boolean;
   foreign: boolean;
   trimmed?: boolean;
+  /** Patch 4: the step is shown live from the tool event, before its result. */
+  callId?: string;
+  label?: string;
+  running?: boolean;
+  ms?: number;
 }
 
 export type ChatItem =
@@ -54,6 +59,9 @@ export const chat = $state({
   busy: false,
   status: '' as string, // "Reading stack immich…"
   statusSince: 0,
+  phase: '' as '' | 'thinking' | 'tool' | 'writing',
+  /** Thinking depth of this chat; '' = the server default. Remembered locally. */
+  effort: (typeof localStorage !== 'undefined' ? (localStorage.getItem('moorage.assistantEffort') ?? '') : '') as '' | AssistantEffort,
   allow: [] as string[],
   input: '',
   editing: false,
@@ -109,6 +117,16 @@ function history() {
     else if (it.kind === 'choice') push('assistant', `[asked: ${it.question} – options: ${it.options.join(' / ')}]`);
   }
   return out;
+}
+
+export function setEffort(e: '' | AssistantEffort) {
+  chat.effort = e;
+  try {
+    if (e) localStorage.setItem('moorage.assistantEffort', e);
+    else localStorage.removeItem('moorage.assistantEffort');
+  } catch {
+    /* private mode */
+  }
 }
 
 function pageContext() {
@@ -392,6 +410,7 @@ async function run() {
   compactOlder();
   chat.busy = true;
   chat.status = 'Thinking';
+  chat.phase = 'thinking';
   chat.statusSince = Date.now();
   ctrl = new AbortController();
   const notices = currentNotices();
@@ -400,7 +419,14 @@ async function run() {
   // the reactive proxy of the pushed item
   const cur = chat.items[chat.items.length - 1] as AssistantItem;
   if (notices.length) cur.reads.push({ tool: 'screen', target: `screen notices (${notices.length})`, result: notices.map((n) => `[${n.severity}] ${n.title}: ${n.text}`).join('\n'), foreign: notices.some((n) => n.foreign) });
-  let thinkStart = 0;
+  let thinkStart = 0; // start of the current thinking segment
+  let thinkDone = 0; // ms of finished thinking segments of this answer
+  const closeThink = () => {
+    if (thinkStart) {
+      thinkDone += Date.now() - thinkStart;
+      thinkStart = 0;
+    }
+  };
   let finished = false;
   // M20E: deltas are merged into at most ~15 writes a second; every write re-renders
   let thinking = '';
@@ -410,15 +436,14 @@ async function run() {
     flushTimer = 0;
     if (pendingText !== null) cur.text = pendingText;
     pendingText = null;
-    if (thinking !== cur.thinking) {
-      cur.thinking = thinking;
-      cur.thinkingMs = Date.now() - thinkStart;
-    }
+    if (thinking !== cur.thinking) cur.thinking = thinking;
+    cur.thinkingMs = thinkDone + (thinkStart ? Date.now() - thinkStart : 0);
   };
   const later = () => {
     if (!flushTimer) flushTimer = window.setTimeout(flush, 66);
   };
   const body: Record<string, unknown> = { messages: history(), context: pageContext(), allow: chat.allow, notices };
+  if (chat.effort) body.effort = chat.effort;
   if (chat.info?.admin && chat.pick.provider) {
     body.provider = chat.pick.provider;
     body.model = chat.pick.model;
@@ -467,15 +492,28 @@ async function run() {
             if (!thinkStart) thinkStart = Date.now();
             thinking += ev.text ?? '';
             later();
-            if (chat.status !== 'Thinking') chat.status = 'Thinking';
+            chat.phase = 'thinking';
+            if (chat.status !== 'Thinking') {
+              chat.status = 'Thinking';
+              chat.statusSince = Date.now();
+            }
             break;
           case 'delta':
+            closeThink();
             segment += ev.text ?? '';
             pendingText = joinText(base, segment);
             later();
-            if (chat.status !== 'Writing') chat.status = 'Writing';
+            chat.phase = 'writing';
+            if (chat.status !== 'Writing') {
+              chat.status = 'Writing';
+              chat.statusSince = Date.now();
+            }
+            break;
+          case 'note':
+            if (ev.text && chat.items.at(-2)?.kind !== 'note') chat.items.splice(chat.items.length - 1, 0, { kind: 'note', text: ev.text });
             break;
           case 'text':
+            closeThink();
             // final text of a step: replaces the streamed part (or arrives whole)
             base = joinText(base, ev.text ?? '');
             pendingText = base;
@@ -483,16 +521,45 @@ async function run() {
             segment = '';
             if (ev.incomplete) cur.incomplete = true;
             break;
-          case 'tool':
+          case 'tool': {
+            closeThink();
+            chat.phase = 'tool';
             chat.status = ev.label || 'Working';
             if (ev.target) chat.status += ': ' + ev.target;
             chat.statusSince = Date.now();
+            // the step appears now, with its arguments; the result fills in live
+            cur.reads.push({
+              tool: ev.tool ?? '',
+              target: ev.target || ev.tool || '',
+              args: ev.args,
+              foreign: foreignTools.has(ev.tool ?? ''),
+              callId: ev.callId,
+              label: ev.label,
+              running: true,
+            });
             break;
-          case 'tool_done':
-            cur.reads.push({ tool: ev.tool ?? '', target: ev.target || ev.tool || '', args: ev.args, result: ev.result, failed: ev.failed, foreign: foreignTools.has(ev.tool ?? '') });
+          }
+          case 'tool_done': {
+            const entry =
+              cur.reads.find((r) => r.running && ev.callId && r.callId === ev.callId) ??
+              [...cur.reads].reverse().find((r) => r.running && r.tool === ev.tool);
+            if (entry) {
+              entry.running = false;
+              entry.result = ev.result;
+              entry.failed = ev.failed;
+              if (ev.args !== undefined) entry.args = ev.args;
+              if (ev.target) entry.target = ev.target;
+            } else {
+              cur.reads.push({ tool: ev.tool ?? '', target: ev.target || ev.tool || '', args: ev.args, result: ev.result, failed: ev.failed, foreign: foreignTools.has(ev.tool ?? '') });
+            }
             if (ev.links?.length) cur.links.push(...ev.links);
-            chat.status = 'Thinking';
+            if (!cur.reads.some((r) => r.running)) {
+              chat.phase = 'thinking';
+              chat.status = 'Thinking';
+              chat.statusSince = Date.now();
+            }
             break;
+          }
           case 'action':
             if (ev.action) chat.items.push({ kind: 'action', action: ev.action, state: ev.action.done ? 'done' : 'pending' });
             break;
@@ -528,8 +595,12 @@ async function run() {
       const idx = chat.items.indexOf(cur);
       if (idx >= 0) chat.items.splice(idx, 1);
     }
+    closeThink();
+    cur.thinkingMs = thinkDone;
+    for (const r of cur.reads) r.running = false;
     chat.busy = false;
     chat.status = '';
+    chat.phase = '';
     ctrl = null;
     chat.focusTick++;
   }

@@ -232,6 +232,10 @@ func (s *askSession) send(ctx context.Context) (askResult, error) {
 				}
 				fmt.Fprintln(s.errOut, "(answer with the option text)")
 			}
+		case "note": // a tolerated fallback, e.g. the thinking setting was refused
+			if !s.opts.json {
+				fmt.Fprintln(s.errOut, ev.Text)
+			}
 		case "error":
 			res.errText = ev.Text
 			if !s.opts.json {

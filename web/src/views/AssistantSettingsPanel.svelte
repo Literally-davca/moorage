@@ -1,6 +1,6 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
-  import { api, type AssistantModelInfo, type AssistantProvider, type AssistantProviderType, type AssistantSettings } from '../lib/api';
+  import { api, type AssistantModelInfo, type AssistantProvider, type AssistantProviderType, type AssistantSettings, type AssistantEffort } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
   import Select from '../lib/Select.svelte';
   import ModelList from '../lib/ModelList.svelte';
@@ -87,6 +87,12 @@
     { value: 'advise', label: 'Advise (explain + link)' },
     { value: 'propose', label: 'Propose (Apply in chat)' },
     { value: 'auto', label: 'Auto (does it)' },
+  ];
+  const efforts = [
+    { value: 'off', label: 'Off (fastest)' },
+    { value: 'low', label: 'Low' },
+    { value: 'medium', label: 'Medium' },
+    { value: 'high', label: 'High (slowest, most tokens)' },
   ];
   const dataLevels = [
     { value: 'never', label: 'Never' },
@@ -290,7 +296,11 @@
     </div>
     <p class="meta">Admins can switch between the allowed models in the assistant panel; others use the default. The chat never switches provider by itself.</p>
 
-    <label class="check"><input type="checkbox" checked={s.showThinking !== false} onchange={(e) => (s!.showThinking = (e.target as HTMLInputElement).checked)} /> Show model thinking (collapsed and never stored; off saves tokens where the provider must be asked for it)</label>
+    <div class="row">
+      <span>Thinking effort (default; each chat can override it next to the model)</span>
+      <div class="sel-wrap"><Select label="Thinking effort" value={s.thinkingEffort ?? 'medium'} items={efforts} onchange={(v) => (s!.thinkingEffort = v as AssistantEffort)} /></div>
+    </div>
+    <label class="check"><input type="checkbox" checked={s.showThinking !== false} onchange={(e) => (s!.showThinking = (e.target as HTMLInputElement).checked)} /> Show model thinking live in the chat (never stored)</label>
 
     <h4>What the assistant may do</h4>
     {#each s.categories ?? Object.keys(catLabel) as c (c)}

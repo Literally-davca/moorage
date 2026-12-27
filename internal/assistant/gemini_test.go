@@ -141,9 +141,10 @@ func TestGeminiThinkingFallback(t *testing.T) {
 		sse(w, `{"candidates":[{"content":{"parts":[{"text":"hi"}]},"finishReason":"STOP"}]}`)
 	}))
 	defer srv.Close()
-	s, _ := NewSession(Config{Provider: ProviderGemini, Model: "gemini-2.5-flash", BaseURL: srv.URL, APIKey: "k", Thinking: true, OnThinking: func(string) {}}, "s", "", nil, nil)
+	s, _ := NewSession(Config{Provider: ProviderGemini, Model: "gemini-2.5-flash", BaseURL: srv.URL, APIKey: "k", Effort: EffortMedium, OnThinking: func(string) {}}, "s", "", nil, nil)
 	turn, err := s.Next(context.Background())
-	if err != nil || turn.Text != "hi" || len(withThinking) != 2 || !withThinking[0] || withThinking[1] {
+	// Patch 4 ladder: budget+thoughts, then thoughts only, then no thinkingConfig.
+	if err != nil || turn.Text != "hi" || len(withThinking) != 3 || !withThinking[0] || !withThinking[1] || withThinking[2] {
 		t.Fatalf("turn %+v, %v, requests with thinking: %v", turn, err, withThinking)
 	}
 }

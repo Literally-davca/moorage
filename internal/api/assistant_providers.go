@@ -106,9 +106,21 @@ func (s *Server) providerKey(ctx context.Context, id string) string {
 	return ""
 }
 
-func assistantHTTP() *http.Client {
-	return &http.Client{Timeout: 5 * time.Minute, Transport: &http.Transport{DialContext: netguard.DialContext(15*time.Second, true), ForceAttemptHTTP2: true}}
-}
+// One shared client for every provider call (Patch 4): a fresh Transport per chat
+// threw away keep-alive, so every message paid a new TCP+TLS handshake before the
+// first token. No total Timeout either – it covered reading the streamed body, so a
+// long answer died at 5 minutes; the request context (Stop button, disconnect) and
+// the header timeout bound it instead.
+var assistantHTTPClient = &http.Client{Transport: &http.Transport{
+	DialContext:           netguard.DialContext(15*time.Second, true),
+	ForceAttemptHTTP2:     true,
+	MaxIdleConnsPerHost:   4,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   15 * time.Second,
+	ResponseHeaderTimeout: 3 * time.Minute,
+}}
+
+func assistantHTTP() *http.Client { return assistantHTTPClient }
 
 func (s *Server) providerConfig(ctx context.Context, p *assistantProvider, model string) assistant.Config {
 	return assistant.Config{Provider: p.Type, Model: model, BaseURL: p.BaseURL, APIKey: s.providerKey(ctx, p.ID), AuthHeader: p.AuthHeader, HTTP: assistantHTTP()}
