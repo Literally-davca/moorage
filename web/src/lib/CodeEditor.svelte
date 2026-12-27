@@ -32,20 +32,20 @@
   // Colours come from the Moorage tokens so the editor follows the theme.
   const theme = EditorView.theme({
     '&': { backgroundColor: 'var(--well)', color: 'var(--foam)', borderRadius: 'var(--r-card)', fontSize: '13px' },
-    '&.cm-focused': { outline: 'none', boxShadow: '0 0 0 2px var(--buoy), 0 0 0 5px var(--buoy-wash)' },
+    '&.cm-focused': { outline: 'none', boxShadow: '0 0 0 2px var(--primary), 0 0 0 5px var(--primary-wash)' },
     '.cm-scroller': { fontFamily: 'var(--mono)', lineHeight: '1.65', padding: '8px 0' },
     '.cm-gutters': { backgroundColor: 'transparent', color: 'var(--murk)', border: 'none', paddingLeft: '6px' },
     '.cm-activeLine': { backgroundColor: 'var(--rope)' },
     '.cm-activeLineGutter': { backgroundColor: 'transparent', color: 'var(--mist)' },
-    '.cm-cursor': { borderLeftColor: 'var(--buoy)', borderLeftWidth: '2px' },
-    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--buoy-wash) !important' },
-    '.cm-content': { caretColor: 'var(--buoy)' },
+    '.cm-cursor': { borderLeftColor: 'var(--primary)', borderLeftWidth: '2px' },
+    '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--primary-wash) !important' },
+    '.cm-content': { caretColor: 'var(--primary)' },
   });
 
   const highlight = HighlightStyle.define([
     { tag: [t.propertyName, t.definition(t.propertyName)], color: 'var(--foam)', fontWeight: '500' },
     { tag: [t.string, t.special(t.string)], color: 'var(--afloat-text)' },
-    { tag: [t.number, t.bool, t.null], color: 'var(--buoy-text)' },
+    { tag: [t.number, t.bool, t.null], color: 'var(--primary-text)' },
     { tag: [t.comment, t.lineComment], color: 'var(--murk)', fontStyle: 'italic' },
     { tag: [t.punctuation, t.separator, t.squareBracket, t.brace], color: 'var(--haze)' },
     { tag: [t.meta, t.labelName, t.typeName], color: 'var(--signal-text)' },

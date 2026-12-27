@@ -253,7 +253,7 @@ func TestRememberForgetToolsModes(t *testing.T) {
 	if _, ok := tools["forget_memory"]; ok {
 		t.Fatal("forget_memory tool exists with memory off")
 	}
-	if got := s.assistantMemoryContext(ctx, ann); got != "" {
+	if got := s.assistantMemoryContext(ctx, ann, "", ""); got != "" {
 		t.Fatalf("memory context with memory off: %q", got)
 	}
 	// ask again: the context lists memories with ids
@@ -263,7 +263,7 @@ func TestRememberForgetToolsModes(t *testing.T) {
 	if _, _, _, err := s.store.AddAssistantMemory(ctx, ann, "Context fact", "user"); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.assistantMemoryContext(ctx, ann); !strings.Contains(got, "Context fact") || !strings.Contains(got, "remember") {
+	if got := s.assistantMemoryContext(ctx, ann, "", ""); !strings.Contains(got, "Context fact") || !strings.Contains(got, "remember") {
 		t.Fatalf("memory context: %q", got)
 	}
 }

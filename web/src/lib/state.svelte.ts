@@ -154,7 +154,7 @@ export const app = $state<{
   route: first.route,
   host: first.host ?? savedHost(),
   hosts: [],
-  theme: 'dark',
+  theme: 'light', // patch 7: light is the default; a stored choice wins
   version: '',
   bootId: '',
   restarting: null,

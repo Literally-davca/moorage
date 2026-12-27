@@ -190,7 +190,7 @@
     height: 28px;
     border-radius: var(--r-md);
     background: var(--well);
-    color: var(--buoy-text);
+    color: var(--primary-text);
     flex-shrink: 0;
   }
   .help-card-head h2 {

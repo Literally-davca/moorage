@@ -147,8 +147,8 @@
     color: var(--foam);
   }
   .q.on {
-    background: var(--buoy-wash);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    background: var(--primary-wash);
+    box-shadow: inset 0 0 0 1px var(--primary);
     color: var(--foam);
   }
   .hint.bad {

@@ -3,12 +3,20 @@
   import { api, type AssistantModelInfo, type AssistantProvider, type AssistantProviderType, type AssistantSettings, type AssistantEffort } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
   import Select from '../lib/Select.svelte';
+  import Segmented from '../lib/Segmented.svelte';
   import ModelList from '../lib/ModelList.svelte';
   import { t } from '../lib/i18n/index.svelte';
 
   // Assistant settings (M18G, M19E): several providers with their own keys, models found
   // automatically (Ollama and OpenAI-compatible endpoints) or ticked (paid APIs), the
   // default pair, a connection test, the action and data levels and thinking (M19I).
+  // Patch 7: provider cards with presets (OpenRouter primary) and segmented
+  // switches instead of dropdowns wherever the whole scale fits; `section`
+  // shows one part on the assistant page, 'all' is the add-on settings form.
+  let { section = 'all' }: { section?: 'all' | 'providers' | 'permissions' | 'thinking' } = $props();
+  const showProviders = $derived(section === 'all' || section === 'providers');
+  const showPermissions = $derived(section === 'all' || section === 'permissions');
+  const showThinking = $derived(section === 'all' || section === 'thinking');
 
   let s = $state<AssistantSettings | null>(null);
   let keys = $state<Record<string, string>>({});
@@ -50,27 +58,52 @@
   const paid = (t: string) => t === 'anthropic' || t === 'openai' || t === 'gemini';
   /** Paid APIs offer only ticked models; OpenAI-compatible when switched to Only ticked. */
   const ticksOnly = (p: AssistantProvider) => paid(p.type) || (p.type === 'openai-compatible' && !!p.onlyTicked);
-  // Presets over OpenAI-compatible: only the endpoint pattern and the key header differ.
-  const presetItems = [
-    { value: 'openrouter', label: 'OpenRouter' },
-    { value: 'custom', label: 'Custom endpoint' },
-    { value: 'azure', label: 'Azure OpenAI' },
-    { value: 'bedrock', label: 'Amazon Bedrock' },
+  // Presets over OpenAI-compatible (Patch 7): only the endpoint and the key
+  // header differ. OpenRouter is the primary preset; a new provider starts as
+  // OpenRouter and any preset is one click, never a dropdown.
+  const presets: { value: string; label: string; baseUrl: string; authHeader?: '' | 'api-key' }[] = [
+    { value: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+    { value: 'groq', label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1' },
+    { value: 'mistral', label: 'Mistral', baseUrl: 'https://api.mistral.ai/v1' },
+    { value: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' },
+    { value: 'lmstudio', label: 'LM Studio', baseUrl: 'http://localhost:1234/v1' },
+    { value: 'vllm', label: 'vLLM', baseUrl: 'http://localhost:8000/v1' },
+    { value: 'azure', label: 'Azure OpenAI', baseUrl: '', authHeader: 'api-key' },
+    { value: 'bedrock', label: 'Amazon Bedrock', baseUrl: 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1' },
+    { value: 'custom', label: 'Custom endpoint', baseUrl: '' },
   ];
   const isBedrock = (u?: string) => /bedrock-runtime\./.test(u ?? '');
-  const isOpenRouter = (u?: string) => /^https:\/\/openrouter\.ai\//.test(u ?? '');
-  const presetOf = (p: AssistantProvider) =>
-    p.authHeader === 'api-key' ? 'azure' : isBedrock(p.baseUrl) ? 'bedrock' : isOpenRouter(p.baseUrl) ? 'openrouter' : 'custom';
+  const presetOf = (p: AssistantProvider) => {
+    if (p.authHeader === 'api-key') return 'azure';
+    if (isBedrock(p.baseUrl)) return 'bedrock';
+    const hit = presets.find((x) => x.baseUrl && (p.baseUrl ?? '').replace(/\/+$/, '') === x.baseUrl);
+    return hit?.value ?? 'custom';
+  };
   function applyPreset(p: AssistantProvider, v: string) {
-    const generic = !p.name || /^(OpenAI-compatible|Azure OpenAI|Amazon Bedrock|OpenRouter)/.test(p.name);
-    p.authHeader = v === 'azure' ? 'api-key' : '';
-    if (v === 'openrouter') p.baseUrl = 'https://openrouter.ai/api/v1';
-    if (v === 'bedrock' && !isBedrock(p.baseUrl)) p.baseUrl = 'https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1';
-    if (v === 'azure' && !/\.openai\.azure\.com/.test(p.baseUrl ?? '')) p.baseUrl = '';
-    if (v !== 'bedrock' && isBedrock(p.baseUrl)) p.baseUrl = '';
-    if (v !== 'openrouter' && isOpenRouter(p.baseUrl)) p.baseUrl = '';
-    if (generic && v !== 'custom') p.name = v === 'azure' ? 'Azure OpenAI' : v === 'bedrock' ? 'Amazon Bedrock' : 'OpenRouter';
+    const preset = presets.find((x) => x.value === v);
+    if (!preset) return;
+    const generic = !p.name || presets.some((x) => x.label === p.name) || p.name === 'OpenAI-compatible';
+    p.authHeader = preset.authHeader ?? '';
+    if (v === 'azure') {
+      if (!/\.openai\.azure\.com/.test(p.baseUrl ?? '')) p.baseUrl = '';
+    } else if (v === 'custom') {
+      if (presets.some((x) => x.baseUrl && x.baseUrl === p.baseUrl)) p.baseUrl = '';
+    } else {
+      p.baseUrl = preset.baseUrl;
+    }
+    if (generic && v !== 'custom') p.name = preset.label;
   }
+  /** One-line card summary: endpoint host, ticked models, key state. */
+  function provSummary(p: AssistantProvider): string {
+    const parts: string[] = [];
+    if (p.baseUrl) parts.push(p.baseUrl.replace(/^https?:\/\//, '').replace(/\/+$/, ''));
+    else parts.push(types.find((x) => x.value === p.type)?.label ?? p.type);
+    if (ticksOnly(p)) parts.push(t('assistant.modelsTicked', { count: p.models?.length ?? 0 }));
+    parts.push(s?.keysSet?.[p.id] ? t('assistant.keySaved') : t('assistant.noKey'));
+    return parts.join(' · ');
+  }
+  const provReady = (p: AssistantProvider) =>
+    !!s?.keysSet?.[p.id] || p.type === 'ollama' || (p.type === 'openai-compatible' && !!p.baseUrl);
   function endpointHint(p: AssistantProvider): string {
     if (p.type === 'ollama') return 'http://192.168.1.20:11434/v1';
     if (p.type !== 'openai-compatible') return 'Endpoint (default)';
@@ -80,7 +113,7 @@
     return 'https://openrouter.ai/api/v1';
   }
   const offerItems = [
-    { value: 'all', label: 'Offer all models' },
+    { value: 'all', label: 'All models' },
     { value: 'ticked', label: 'Only ticked' },
   ];
   const catLabel = $derived<Record<string, string>>({
@@ -89,10 +122,10 @@
     generate: t('assistant.catGenerate'),
   });
   const levels = $derived([
-    { value: 'off', label: t('assistant.levelOff') },
-    { value: 'advise', label: t('assistant.levelAdvise') },
-    { value: 'propose', label: t('assistant.levelPropose') },
-    { value: 'auto', label: t('assistant.levelAuto') },
+    { value: 'off', label: t('assistant.levelOff'), title: t('assistant.levelOff') },
+    { value: 'advise', label: t('assistant.levelAdviseShort'), title: t('assistant.levelAdvise') },
+    { value: 'propose', label: t('assistant.levelProposeShort'), title: t('assistant.levelPropose') },
+    { value: 'auto', label: t('assistant.levelAutoShort'), title: t('assistant.levelAuto'), auto: true },
   ]);
   const neverList = $derived([
     t('assistant.neverDelete'),
@@ -106,16 +139,28 @@
     t('assistant.neverCleanup'),
   ]);
   const efforts = [
-    { value: 'off', label: 'Off (fastest)' },
+    { value: 'off', label: 'Off', title: 'Off (fastest)' },
     { value: 'low', label: 'Low' },
     { value: 'medium', label: 'Medium' },
-    { value: 'high', label: 'High (slowest, most tokens)' },
+    { value: 'high', label: 'High', title: 'High (slowest, most tokens)' },
   ];
+  const thinkingDisplays = $derived([
+    { value: 'live', label: t('assistant.thinkingLive') },
+    { value: 'collapsed', label: t('assistant.thinkingCollapsed') },
+    { value: 'off', label: t('assistant.thinkingOff') },
+  ]);
   const dataLevels = $derived([
     { value: 'never', label: t('assistant.dataNever') },
-    { value: 'ask', label: t('assistant.dataAsk') },
+    { value: 'ask', label: t('assistant.dataAskShort'), title: t('assistant.dataAsk') },
     { value: 'allowed', label: t('assistant.dataAllowed') },
   ]);
+  const typeOptions = [
+    { value: 'anthropic', label: 'Anthropic' },
+    { value: 'openai', label: 'OpenAI' },
+    { value: 'gemini', label: 'Gemini' },
+    { value: 'ollama', label: 'Ollama' },
+    { value: 'openai-compatible', label: 'OpenAI-compatible' },
+  ];
 
   // type and endpoint as saved: Load models and Test send the form values only when they
   // differ, so the server cache (5 min) serves the common case (M20H)
@@ -226,15 +271,32 @@
 <div class="apanel">
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   {#if s}
-    <h4>Providers</h4>
+    {#if showProviders}
+    <h4>{t('assistant.tabProviders')}</h4>
+    <p class="meta">{t('assistant.providersHint')}</p>
     {#each s.providers as p (p.id)}
       <div class="prov">
+        <div class="prov-head">
+          <span class="dot" class:up={provReady(p)} aria-hidden="true"></span>
+          <span class="prov-name">{p.name || 'Provider'}</span>
+          {#if s.default.provider === p.id}<span class="primary-pill">{t('assistant.primary')}</span>{/if}
+          <span class="meta prov-summary">{provSummary(p)}</span>
+          <span class="sp"></span>
+          <button type="button" class="btn btn-sm" onclick={() => test(p)} disabled={tests[p.id] === 'running'}>{tests[p.id] === 'running' ? 'Testing…' : 'Test'}</button>
+        </div>
+        <div class="row">
+          <Segmented label="Type" value={p.type} options={typeOptions} onchange={(v) => { p.type = v as AssistantProviderType; if (v !== 'openai-compatible') p.authHeader = ''; }} />
+        </div>
+        {#if p.type === 'openai-compatible'}
+          <div class="row presets" role="group" aria-label={t('assistant.presets')}>
+            <span class="meta">{t('assistant.presets')}:</span>
+            {#each presets as preset (preset.value)}
+              <button type="button" class="preset" class:cur={presetOf(p) === preset.value} aria-pressed={presetOf(p) === preset.value} onclick={() => applyPreset(p, preset.value)}>{preset.label}</button>
+            {/each}
+          </div>
+        {/if}
         <div class="grid">
           <input class="field" bind:value={p.name} placeholder="Name" aria-label="Provider name" />
-          <div class="sel-wrap"><Select label="Type" value={p.type} items={types} onchange={(v) => { p.type = v as AssistantProviderType; if (v !== 'openai-compatible') p.authHeader = ''; }} /></div>
-          {#if p.type === 'openai-compatible'}
-            <div class="sel-wrap"><Select label="Service" value={presetOf(p)} items={presetItems} onchange={(v) => applyPreset(p, v)} /></div>
-          {/if}
           {#if p.type !== 'anthropic'}
             <input class="field mono" bind:value={p.baseUrl}
               placeholder={endpointHint(p)}
@@ -270,8 +332,9 @@
             <span class="meta warn">Couldn't load models: {found[p.id].error}</span>
           {/if}
           {#if p.type === 'openai-compatible'}
-            <div class="sel-wrap">
-              <Select label="Models offered" value={p.onlyTicked ? 'ticked' : 'all'} items={offerItems} onchange={(v) => (p.onlyTicked = v === 'ticked')} />
+            <div class="row">
+              <span class="meta">Models offered</span>
+              <Segmented label="Models offered" value={p.onlyTicked ? 'ticked' : 'all'} options={offerItems} onchange={(v) => (p.onlyTicked = v === 'ticked')} />
             </div>
           {/if}
           {#if paid(p.type)}
@@ -293,7 +356,6 @@
         </div>
         <div class="acts">
           <button type="button" class="btn btn-sm" onclick={() => detect(p, true)}><Icon name="refresh" /> Load models</button>
-          <button type="button" class="btn btn-sm" onclick={() => test(p)} disabled={tests[p.id] === 'running'}>{tests[p.id] === 'running' ? 'Testing…' : 'Test connection'}</button>
           {#if s.keysSet?.[p.id]}<button type="button" class="btn btn-sm btn-ghost" onclick={() => (clearKeys = [...clearKeys, p.id])}>Remove key</button>{/if}
           {#if s.providers.length > 1}
             <button type="button" class="btn btn-sm btn-ghost" onclick={() => removeProvider(p.id)} disabled={s.default.provider === p.id}
@@ -312,8 +374,8 @@
 
     <h4>Default model</h4>
     <div class="grid">
-      <div class="sel-wrap">
-        <Select label="Default provider" value={s.default.provider} items={s.providers.map((p) => ({ value: p.id, label: p.name }))} onchange={(v) => (s!.default.provider = v)} />
+      <div class="row">
+        <Segmented label="Default provider" value={s.default.provider} options={s.providers.map((p) => ({ value: p.id, label: p.name }))} onchange={(v) => (s!.default.provider = v)} />
       </div>
       <div class="sel-wrap">
         <Select label="Default model" value={s.default.model} items={defModels} allowCustom customPlaceholder="Model name" onchange={(v) => (s!.default.model = v)} />
@@ -325,8 +387,8 @@
     <label class="check"><input type="checkbox" bind:checked={s.fallbackEnabled} /> {t('assistant.fallbackEnable')}</label>
     {#if s.fallbackEnabled && s.fallback}
       <div class="grid">
-        <div class="sel-wrap">
-          <Select label={t('assistant.fallbackProvider')} value={s.fallback.provider} items={s.providers.map((p) => ({ value: p.id, label: p.name }))} onchange={(v) => (s!.fallback!.provider = v)} />
+        <div class="row">
+          <Segmented label={t('assistant.fallbackProvider')} value={s.fallback.provider} options={s.providers.map((p) => ({ value: p.id, label: p.name }))} onchange={(v) => (s!.fallback!.provider = v)} />
         </div>
         <div class="sel-wrap">
           <Select label={t('assistant.fallbackModel')} value={s.fallback.model} items={fbModels} allowCustom customPlaceholder="Model name" onchange={(v) => (s!.fallback!.model = v)} />
@@ -334,25 +396,39 @@
       </div>
     {/if}
     <p class="meta">{t('assistant.fallbackHint')}</p>
+    {/if}
 
+    {#if showThinking}
+    <h4>{t('assistant.tabThinking')}</h4>
     <div class="row">
-      <span>Thinking effort (default; each chat can override it next to the model)</span>
-      <div class="sel-wrap"><Select label="Thinking effort" value={s.thinkingEffort ?? 'medium'} items={efforts} onchange={(v) => (s!.thinkingEffort = v as AssistantEffort)} /></div>
+      <span>{t('assistant.thinkingDisplay')}</span>
+      <Segmented
+        label={t('assistant.thinkingDisplay')}
+        value={s.thinkingDisplay ?? (s.showThinking === false ? 'off' : 'live')}
+        options={thinkingDisplays}
+        onchange={(v) => { s!.thinkingDisplay = v as 'live' | 'collapsed' | 'off'; s!.showThinking = v !== 'off'; }}
+      />
     </div>
-    <label class="check"><input type="checkbox" checked={s.showThinking !== false} onchange={(e) => (s!.showThinking = (e.target as HTMLInputElement).checked)} /> Show model thinking live in the chat (never stored)</label>
+    <div class="row">
+      <span>{t('assistant.thinkingEffort')}</span>
+      <Segmented label={t('assistant.thinkingEffort')} value={s.thinkingEffort ?? 'medium'} options={efforts} onchange={(v) => (s!.thinkingEffort = v as AssistantEffort)} />
+    </div>
+    <p class="meta">Thinking is shown in the chat only; it is never stored in the history.</p>
+    {/if}
 
+    {#if showPermissions}
     <h4>{t('assistant.permissions')}</h4>
     <h5>{t('assistant.permReading')}</h5>
     <p class="meta">{t('assistant.permAlwaysRead')}</p>
     <div class="row">
       <span>{t('assistant.permLogs')}</span>
-      <div class="sel-wrap"><Select label={t('assistant.permLogs')} value={s.data.logs} items={dataLevels} onchange={(v) => (s!.data.logs = v as 'ask')} /></div>
+      <Segmented label={t('assistant.permLogs')} value={s.data.logs} options={dataLevels} onchange={(v) => (s!.data.logs = v as 'ask')} />
     </div>
     <h5>{t('assistant.permActions')}</h5>
     {#each s.categories ?? Object.keys(catLabel) as c (c)}
       <div class="row">
         <span>{catLabel[c] ?? c}</span>
-        <div class="sel-wrap"><Select label={catLabel[c] ?? c} value={s.levels[c] ?? 'propose'} items={levels} onchange={(v) => (s!.levels[c] = v as 'off')} /></div>
+        <Segmented label={catLabel[c] ?? c} value={s.levels[c] ?? 'propose'} options={levels} onchange={(v) => (s!.levels[c] = v as 'off')} />
       </div>
       {#if s.levels[c] === 'auto'}
         <p class="warn">Auto runs changes without asking. When the assistant read logs or other outside content in the same answer, it only proposes. Every action is in the audit log.</p>
@@ -369,7 +445,9 @@
       {/each}
     </ul>
     <p class="meta">A change of Moorage's own compose file is only proposed (never Auto) and never changes its image.</p>
+    {/if}
 
+    {#if showProviders}
     <h4>Usage</h4>
     <div class="row">
       <span>This month: {s.usageTokens.toLocaleString()} tokens</span>
@@ -379,6 +457,7 @@
       </label>
     </div>
 
+    {/if}
     <div class="acts">
       <button type="button" class="btn btn-primary" onclick={save} disabled={busy}>Save</button>
       {#if saved}<span class="ok"><Icon name="check" /> Saved. Open the assistant with Ctrl+J.</span>{/if}
@@ -416,9 +495,79 @@
   .prov {
     display: grid;
     gap: 8px;
-    padding: 10px;
-    border-radius: var(--r-md);
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: var(--card);
     box-shadow: inset 0 0 0 1px var(--rope);
+  }
+  .prov-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .prov-name {
+    font-weight: 600;
+  }
+  .prov-summary {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .sp {
+    flex: 1;
+  }
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--becalmed);
+  }
+  .dot.up {
+    background: var(--afloat);
+  }
+  .primary-pill {
+    font-size: 11px;
+    font-weight: 500;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--asst-input);
+    color: var(--asst-think-head);
+  }
+  .presets {
+    justify-content: flex-start;
+    gap: 5px;
+  }
+  .preset {
+    appearance: none;
+    border: 0;
+    background: var(--asst-seg);
+    color: var(--mist);
+    font: 500 12px var(--font);
+    padding: 4px 11px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: transform 120ms var(--ease-out);
+  }
+  .preset:active {
+    transform: scale(0.97);
+  }
+  .preset.cur {
+    background: var(--asst-seg-cur);
+    color: var(--asst-seg-cur-ink);
+    box-shadow: inset 0 0 0 1px var(--asst-bubble), 0 1px 2px oklch(0.3 0.02 var(--hue) / 0.2);
+  }
+  .preset:focus-visible {
+    outline: 2px solid var(--buoy);
+    outline-offset: 1px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .preset {
+      transition: none;
+    }
   }
   .grid {
     display: grid;

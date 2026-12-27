@@ -1,119 +1,146 @@
-/* Moorage – tokens and base components. Source of truth: .interface-design/system.md */
+/* Moorage – tokens and base components. Source of truth: .interface-design/system.md
+   Patch 7 (segment A): Open Workspace direction. Light is the default: a pale
+   blue-grey canvas (#e9eef6), one white panel with a 24px radius, Roboto,
+   Google blue (#0b57d0) as the primary colour and pastel status pills.
+   Buoy orange survives only on the logo and the New stack action. The dark
+   theme keeps the same proportions (64px rail, one panel, blue primary). */
 /* latin + latin-ext only (covers Czech); fonts ship inside the binary */
-@import '@fontsource/onest/latin-400.css';
-@import '@fontsource/onest/latin-ext-400.css';
-@import '@fontsource/onest/latin-500.css';
-@import '@fontsource/onest/latin-ext-500.css';
-@import '@fontsource/onest/latin-600.css';
-@import '@fontsource/onest/latin-ext-600.css';
+@import '@fontsource/roboto/latin-400.css';
+@import '@fontsource/roboto/latin-ext-400.css';
+@import '@fontsource/roboto/latin-500.css';
+@import '@fontsource/roboto/latin-ext-500.css';
+@import '@fontsource/roboto/latin-700.css';
+@import '@fontsource/roboto/latin-ext-700.css';
 @import '@fontsource/jetbrains-mono/latin-400.css';
 @import '@fontsource/jetbrains-mono/latin-ext-400.css';
 @import '@fontsource/jetbrains-mono/latin-500.css';
 @import '@fontsource/jetbrains-mono/latin-ext-500.css';
 
 :root,
-[data-theme='dark'] {
-  color-scheme: dark;
-  /* Patch 6 palette (Open Workspace direction): neutrals keep --hue 220 but
-     are far less saturated and the app background drops well below the
-     content, so the layers read at a glance:
-     deep-water (app bg) < panel (sidebar / top bar / section nav)
-     < card (= --pier, kept as the alias other views already use)
-     < pier-raised (menus, dialogs). --well is sunken into a card.
-     Text steps are spread wider (foam / mist / haze / murk) and the alpha
-     borders are stronger, so hierarchy survives the darker background.
-     Buoy orange stays the only accent; semantic hues are unchanged, only
-     lifted a touch for the darker ground. */
-  --hue: 220;
-  --deep-water: oklch(0.155 0.006 var(--hue));
-  --panel: oklch(0.198 0.007 var(--hue));
-  --card: oklch(0.238 0.008 var(--hue));
-  --pier: var(--card);
-  --pier-raised: oklch(0.29 0.009 var(--hue));
-  --well: oklch(0.172 0.006 var(--hue));
-  --foam: oklch(0.972 0.004 var(--hue));
-  --mist: oklch(0.802 0.008 var(--hue));
-  --haze: oklch(0.585 0.01 var(--hue));
-  --murk: oklch(0.455 0.01 var(--hue));
-  --rope: oklch(0.972 0.004 var(--hue) / 0.09);
-  --rope-strong: oklch(0.972 0.004 var(--hue) / 0.15);
-  --rope-stronger: oklch(0.972 0.004 var(--hue) / 0.23);
-  --buoy: oklch(0.727 0.176 41);
-  --buoy-hover: oklch(0.755 0.154 42);
-  --buoy-ink: oklch(0.215 0.045 47);
-  --buoy-wash: oklch(0.727 0.176 41 / 0.15);
-  --buoy-text: oklch(0.8 0.13 44);
-  --afloat: oklch(0.76 0.136 159);
-  --afloat-wash: oklch(0.76 0.136 159 / 0.15);
-  --afloat-text: oklch(0.835 0.108 161);
-  --adrift: oklch(0.685 0.193 22);
-  --adrift-wash: oklch(0.685 0.193 22 / 0.16);
-  --adrift-text: oklch(0.785 0.142 19);
-  --signal: oklch(0.855 0.141 86);
-  --signal-wash: oklch(0.855 0.141 86 / 0.15);
-  --signal-text: oklch(0.885 0.115 87);
-  --info: oklch(0.73 0.159 252);
-  --info-text: oklch(0.825 0.102 250);
-  --info-wash: oklch(0.73 0.159 252 / 0.17);
-  --becalmed: oklch(0.585 0.01 var(--hue));
-  --becalmed-wash: oklch(0.585 0.01 var(--hue) / 0.16);
-  --scrim: oklch(0.08 0.008 var(--hue) / 0.66);
-  --lift: 0 0 0 1px var(--rope), 0 1px 3px oklch(0.06 0.006 var(--hue) / 0.4);
-  /* raised layer: alpha ring + top light edge + soft tinted shadow */
-  --lift-raised:
-    0 0 0 1px var(--rope-strong), inset 0 1px 0 oklch(0.972 0.004 var(--hue) / 0.06),
-    0 14px 36px oklch(0.05 0.006 var(--hue) / 0.55);
-}
-
 [data-theme='light'] {
   color-scheme: light;
-  /* Light mirror of the dark layering: grey app background, near-white
-     panel, white cards on top; same wider text steps and stronger borders. */
-  --deep-water: oklch(0.918 0.005 var(--hue));
-  --panel: oklch(0.962 0.004 var(--hue));
-  --card: oklch(1 0 0);
+  --deep-water: #e9eef6; /* app canvas */
+  --panel: #f0f4f9; /* sunken navigation surfaces inside the white panel */
+  --card: #ffffff; /* the one white panel */
   --pier: var(--card);
-  --pier-raised: oklch(1 0 0);
-  --well: oklch(0.945 0.006 var(--hue));
-  --foam: oklch(0.198 0.012 var(--hue));
-  --mist: oklch(0.378 0.014 var(--hue));
-  --haze: oklch(0.525 0.013 var(--hue));
-  --murk: oklch(0.665 0.01 var(--hue));
-  --rope: oklch(0.198 0.012 var(--hue) / 0.1);
-  --rope-strong: oklch(0.198 0.012 var(--hue) / 0.16);
-  --rope-stronger: oklch(0.198 0.012 var(--hue) / 0.24);
-  --buoy-wash: oklch(0.727 0.176 41 / 0.14);
-  --buoy-text: oklch(0.553 0.174 38);
-  --afloat: oklch(0.574 0.126 157);
-  --afloat-wash: oklch(0.574 0.126 157 / 0.12);
-  --afloat-text: oklch(0.493 0.106 158);
-  --adrift: oklch(0.585 0.192 24);
-  --adrift-wash: oklch(0.585 0.192 24 / 0.1);
-  --adrift-text: oklch(0.509 0.174 24);
-  --signal: oklch(0.651 0.132 82);
-  --signal-wash: oklch(0.651 0.132 82 / 0.12);
-  --signal-text: oklch(0.531 0.107 83);
-  --info: oklch(0.554 0.178 257);
-  --info-text: oklch(0.47 0.149 257);
-  --info-wash: oklch(0.554 0.178 257 / 0.12);
-  --becalmed: oklch(0.525 0.013 var(--hue));
-  --becalmed-wash: oklch(0.525 0.013 var(--hue) / 0.12);
-  --scrim: oklch(0.198 0.012 var(--hue) / 0.45);
-  --lift:
-    0 0 0 1px var(--rope), 0 1px 2px -1px oklch(0.198 0.012 var(--hue) / 0.08),
-    0 3px 8px oklch(0.198 0.012 var(--hue) / 0.06);
-  --lift-raised: 0 0 0 1px var(--rope-strong), 0 10px 28px oklch(0.198 0.012 var(--hue) / 0.14);
+  --pier-raised: #ffffff; /* menus, dialogs */
+  --well: #f0f4f9; /* inputs, code, log viewer */
+  --foam: #1f1f1f; /* primary text */
+  --mist: #444746; /* secondary text */
+  --haze: #5f6368; /* metadata */
+  --murk: #80868b; /* timestamps, disabled */
+  --rope: rgb(31 31 31 / 0.1);
+  --rope-strong: rgb(31 31 31 / 0.16);
+  --rope-stronger: #c4c7c5;
+  --primary: #0b57d0;
+  --primary-hover: #0847ad;
+  --primary-ink: #ffffff;
+  --primary-wash: #d3e3fd;
+  --primary-text: #0b57d0;
+  --rail-cur-bg: #c2e7ff;
+  --rail-cur-ink: #001d35;
+  /* buoy orange: logo and New stack only */
+  --buoy: #ff7a45;
+  --buoy-hover: #ff8a5c;
+  --buoy-ink: #2a1206;
+  --buoy-wash: rgb(255 122 69 / 0.16);
+  --buoy-text: #b3261e;
+  /* pastel status pills */
+  --afloat: #146c2e;
+  --afloat-wash: #c4eed0;
+  --afloat-text: #0d652d;
+  --adrift: #b3261e;
+  --adrift-wash: #f9dedc;
+  --adrift-text: #8c1d18;
+  --signal: #e37400;
+  --signal-wash: #feefc3;
+  --signal-text: #7a5c00;
+  --info: var(--primary);
+  --info-text: var(--primary-text);
+  --info-wash: var(--primary-wash);
+  --becalmed: #5f6368;
+  --becalmed-wash: #e1e3e1;
+  --scrim: rgb(31 31 31 / 0.45);
+  --asst-bubble: #d3e3fd;
+  --asst-bubble-ink: #001d35;
+  --asst-think: #f8fafd;
+  --asst-think-line: #e1e3e1;
+  --asst-think-head: #0b57d0;
+  --asst-input: #f0f4f9;
+  --asst-seg: #f0f4f9;
+  --asst-seg-cur: #fff;
+  --asst-seg-cur-ink: #0b57d0;
+  --asst-seg-auto: #0b57d0;
+  --lift: 0 1px 2px rgb(60 64 67 / 0.15), 0 1px 3px 1px rgb(60 64 67 / 0.08);
+  --lift-raised: 0 0 0 1px var(--rope), 0 10px 28px rgb(60 64 67 / 0.18);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --deep-water: #13171f;
+  --panel: #1e242e;
+  --card: #1b2029;
+  --pier: var(--card);
+  --pier-raised: #262d38;
+  --well: #232a35;
+  --foam: #e3e3e3;
+  --mist: #c4c7c5;
+  --haze: #9aa0a6;
+  --murk: #80868b;
+  --rope: rgb(227 227 227 / 0.1);
+  --rope-strong: rgb(227 227 227 / 0.17);
+  --rope-stronger: rgb(227 227 227 / 0.28);
+  --primary: #a8c7fa;
+  --primary-hover: #c2d9fc;
+  --primary-ink: #062e6f;
+  --primary-wash: #004a77;
+  --primary-text: #a8c7fa;
+  --rail-cur-bg: #004a77;
+  --rail-cur-ink: #d3e3fd;
+  --buoy: #ff7a45;
+  --buoy-hover: #ff8a5c;
+  --buoy-ink: #2a1206;
+  --buoy-wash: rgb(255 122 69 / 0.18);
+  --buoy-text: #ffb59d;
+  --afloat: #6dd58c;
+  --afloat-wash: rgb(109 213 140 / 0.16);
+  --afloat-text: #6dd58c;
+  --adrift: #f2b8b5;
+  --adrift-wash: rgb(242 184 181 / 0.16);
+  --adrift-text: #f2b8b5;
+  --signal: #f9ab78;
+  --signal-wash: rgb(249 171 120 / 0.16);
+  --signal-text: #fdd663;
+  --info: var(--primary);
+  --info-text: var(--primary-text);
+  --info-wash: rgb(168 199 250 / 0.18);
+  --becalmed: #9aa0a6;
+  --becalmed-wash: rgb(154 160 166 / 0.18);
+  --scrim: rgb(0 0 0 / 0.6);
+  --asst-bubble: #004a77;
+  --asst-bubble-ink: #d3e3fd;
+  --asst-think: #232a35;
+  --asst-think-line: rgb(227 227 227 / 0.14);
+  --asst-think-head: #a8c7fa;
+  --asst-input: #232a35;
+  --asst-seg: #232a35;
+  --asst-seg-cur: #3a4452;
+  --asst-seg-cur-ink: #a8c7fa;
+  --asst-seg-auto: #a8c7fa;
+  --lift: 0 1px 2px rgb(0 0 0 / 0.4);
+  --lift-raised: 0 0 0 1px var(--rope-strong), 0 14px 36px rgb(0 0 0 / 0.5);
 }
 
 :root {
-  --font: 'Onest', ui-sans-serif, system-ui, sans-serif;
+  --font: 'Roboto', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, monospace;
-  --r-sm: 6px;
-  --r-md: 8px;
-  --r-card: 10px;
-  --r-shell: 14px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-card: 16px;
+  --r-panel: 24px;
+  --r-shell: 24px;
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --sidebar: 200px;
+  --rail: 64px;
 }
 
 *,
@@ -151,7 +178,7 @@ p {
 }
 
 a {
-  color: var(--buoy-text);
+  color: var(--primary-text);
   text-decoration: none;
 }
 a:hover {
@@ -174,49 +201,78 @@ code,
   border-radius: var(--r-card);
   box-shadow: var(--lift);
 }
-/* navigation surfaces (sidebar, top bar, section nav): one step below a card */
 .panel {
   background: var(--panel);
   border-radius: var(--r-card);
-  box-shadow: var(--lift);
 }
 .card-pad {
-  padding: 14px;
+  padding: 16px;
 }
 .section-title {
   font-size: 13px;
-  font-weight: 600;
-  color: var(--foam);
+  font-weight: 500;
+  color: var(--mist);
 }
 .meta {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--haze);
 }
 
-/* ---- buttons ---- */
+/* The one white panel every page lives in (Shell). Inside it there are no
+   cards: sections and rows sit flat on the panel, separated by hairlines and
+   spacing. Menus and dialogs keep their raised surface. */
+.ow-panel {
+  background: var(--card);
+  border-radius: var(--r-panel);
+  box-shadow: var(--lift);
+  padding: 20px 22px 22px;
+  min-width: 0;
+}
+.ow-panel .card:not(.menu) {
+  background: transparent;
+  box-shadow: none;
+  border-radius: var(--r-card);
+}
+.ow-panel .card-pad:not(.menu) {
+  padding: 14px 0;
+}
+.ow-panel .panel {
+  background: transparent;
+}
+@media (max-width: 767px) {
+  .ow-panel {
+    padding: 16px 14px 18px;
+    border-radius: 20px;
+  }
+}
+
+/* ---- buttons: pills; outlined blue by default, filled blue primary,
+   orange only for New stack (.btn-buoy) ---- */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 11px;
+  height: 34px;
+  padding: 0 16px;
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: 999px;
   font: 500 13px/1 var(--font);
-  color: var(--mist);
+  color: var(--primary-text);
   background: transparent;
-  box-shadow: 0 0 0 1px var(--rope-stronger);
+  box-shadow: inset 0 0 0 1px var(--rope-stronger);
   cursor: pointer;
   white-space: nowrap;
+  text-decoration: none;
   transition:
     transform 120ms var(--ease-out),
     background-color 120ms var(--ease-out),
     color 120ms var(--ease-out);
 }
 .btn:hover {
-  background: var(--rope);
-  color: var(--foam);
+  background: var(--primary-wash);
+  color: var(--primary-text);
+  text-decoration: none;
 }
 .btn:active {
   transform: scale(0.97);
@@ -227,20 +283,34 @@ code,
 .stack-item:focus-visible {
   outline: none;
   box-shadow:
-    0 0 0 2px var(--buoy),
-    0 0 0 5px var(--buoy-wash);
+    0 0 0 2px var(--primary),
+    0 0 0 5px var(--primary-wash);
 }
 .btn-primary {
+  background: var(--primary);
+  color: var(--primary-ink);
+  box-shadow: none;
+}
+.btn-primary:hover {
+  background: var(--primary-hover);
+  color: var(--primary-ink);
+}
+.btn-buoy {
   background: var(--buoy);
   color: var(--buoy-ink);
   box-shadow: none;
 }
-.btn-primary:hover {
+.btn-buoy:hover {
   background: var(--buoy-hover);
   color: var(--buoy-ink);
 }
 .btn-ghost {
   box-shadow: none;
+  color: var(--mist);
+}
+.btn-ghost:hover {
+  background: var(--rope);
+  color: var(--foam);
 }
 .btn-danger {
   color: var(--adrift-text);
@@ -249,30 +319,38 @@ code,
   color: var(--adrift-text);
   background: var(--adrift-wash);
 }
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
 .btn[aria-busy='true'] {
   cursor: progress;
-  opacity: 0.7;
+}
+.btn:disabled {
+  cursor: default;
 }
 .btn .icon {
-  font-size: 14px;
+  font-size: 15px;
 }
 .btn-icon {
-  width: 30px;
+  width: 34px;
   padding: 0;
 }
-/* compact button for banners/toolbars (was referenced but only defined
-   scoped inside two views, so it did nothing in the shell) */
 .btn-sm {
-  height: 26px;
-  padding: 0 9px;
-  font-size: 12px;
+  height: 29px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.btn-sm.btn-icon {
+  width: 29px;
+  padding: 0;
 }
 
 /* ---- inputs ---- */
 .field {
   width: 100%;
-  height: 34px;
-  padding: 0 11px;
+  height: 38px;
+  padding: 0 13px;
   border: 0;
   border-radius: var(--r-md);
   background: var(--well);
@@ -286,14 +364,14 @@ code,
 }
 textarea.field {
   height: auto;
-  padding: 9px 11px;
+  padding: 10px 13px;
   font: 400 13px/1.6 var(--mono);
   resize: vertical;
 }
 select.field {
   appearance: none;
   padding-right: 32px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238A9BA3' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235f6368' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6l6 -6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 12px center;
   cursor: pointer;
@@ -301,8 +379,8 @@ select.field {
 .field:focus-visible {
   outline: none;
   box-shadow:
-    0 0 0 2px var(--buoy),
-    0 0 0 5px var(--buoy-wash);
+    0 0 0 2px var(--primary),
+    0 0 0 5px var(--primary-wash);
 }
 .checkbox {
   display: flex;
@@ -313,7 +391,7 @@ select.field {
   cursor: pointer;
 }
 .checkbox input {
-  accent-color: var(--buoy);
+  accent-color: var(--primary);
   width: 16px;
   height: 16px;
   margin: 1px 0 0;
@@ -321,19 +399,51 @@ select.field {
 }
 .label {
   display: block;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--mist);
   margin-bottom: 4px;
 }
 .hint {
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--haze);
   margin-top: 6px;
 }
 .error-text {
   font-size: 13px;
   color: var(--adrift-text);
+}
+
+/* segmented switch (permissions, view toggles): a pill track, white thumb */
+.seg {
+  display: inline-flex;
+  background: var(--well);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.seg button {
+  border: 0;
+  background: transparent;
+  color: var(--mist);
+  font: 500 12.5px var(--font);
+  padding: 4px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--ease-out),
+    color 150ms var(--ease-out);
+}
+.seg button.on {
+  background: var(--pier-raised);
+  color: var(--primary-text);
+  box-shadow: var(--lift);
+}
+.seg button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 /* ---- status ---- */
@@ -347,10 +457,9 @@ select.field {
 .dot.up {
   background: var(--afloat);
 }
-.dot.degraded {
-  background: var(--signal);
-}
-.dot.pending {
+.dot.degraded,
+.dot.pending,
+.dot.maintenance {
   background: var(--signal);
 }
 .dot.paused,
@@ -364,25 +473,22 @@ select.field {
 }
 @keyframes down-pulse {
   0% {
-    box-shadow: 0 0 0 0 oklch(0.685 0.193 22 / 0.5);
+    box-shadow: 0 0 0 0 rgb(179 38 30 / 0.45);
   }
   70% {
-    box-shadow: 0 0 0 5px oklch(0.685 0.193 22 / 0);
+    box-shadow: 0 0 0 5px rgb(179 38 30 / 0);
   }
   100% {
-    box-shadow: 0 0 0 0 oklch(0.685 0.193 22 / 0);
+    box-shadow: 0 0 0 0 rgb(179 38 30 / 0);
   }
-}
-.dot.maintenance {
-  background: var(--signal);
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 20px;
-  padding: 0 8px;
+  min-height: 21px;
+  padding: 1px 10px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
@@ -390,53 +496,64 @@ select.field {
   color: var(--mist);
   white-space: nowrap;
 }
-.badge.up {
+.badge.up,
+.badge.ok {
   background: var(--afloat-wash);
   color: var(--afloat-text);
 }
-.badge.degraded {
+.badge.degraded,
+.badge.maintenance,
+.badge.warn {
   background: var(--signal-wash);
   color: var(--signal-text);
 }
-.badge.down {
+.badge.down,
+.badge.bad {
   background: var(--adrift-wash);
   color: var(--adrift-text);
 }
-.badge.maintenance {
-  background: var(--signal-wash);
-  color: var(--signal-text);
+.badge.info {
+  background: var(--info-wash);
+  color: var(--info-text);
+}
+.badge.neutral {
+  background: var(--becalmed-wash);
+  color: var(--mist);
 }
 
-/* ---- tabs ---- */
+/* ---- tabs: one row, blue underline (OW sub-navigation) ---- */
 .tabs {
   display: flex;
-  gap: 4px;
+  gap: 2px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--rope-strong);
+}
+.tabs::-webkit-scrollbar {
+  display: none;
 }
 .tab {
-  height: 30px;
-  padding: 0 11px;
+  height: 38px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--r-md);
+  border-radius: 12px 12px 0 0;
   background: transparent;
-  color: var(--haze);
-  font: 500 13px var(--font);
+  color: var(--mist);
+  font: 500 13.5px var(--font);
   cursor: pointer;
   white-space: nowrap;
   transition:
-    transform 120ms var(--ease-out),
     background-color 120ms var(--ease-out),
     color 120ms var(--ease-out);
 }
-.tab:active {
-  transform: scale(0.97);
-}
 .tab:hover {
   color: var(--foam);
-  background: var(--rope);
+  background: var(--well);
 }
 .tab[aria-selected='true'] {
-  color: var(--foam);
-  background: var(--rope-strong);
+  color: var(--primary-text);
+  box-shadow: inset 0 -3px 0 var(--primary);
 }
 
 /* ---- misc ---- */
@@ -487,7 +604,7 @@ select.field {
 dialog {
   border: 0;
   padding: 0;
-  border-radius: var(--r-shell);
+  border-radius: var(--r-panel);
   background: var(--pier-raised);
   color: var(--foam);
   box-shadow: var(--lift-raised);
@@ -506,7 +623,7 @@ dialog[open] {
   }
 }
 
-/* M23 (item 5, C2/C3/C7/C12/C13/C14/C17): 120-250 ms micro-animations */
+/* micro-animations: 120-250 ms, transform/opacity only */
 .fade-content,
 .route-enter {
   animation: m23-fade 120ms var(--ease-out);
@@ -531,7 +648,7 @@ dialog[open] {
 }
 @keyframes m23-flash {
   from {
-    background-color: var(--buoy-wash);
+    background-color: var(--primary-wash);
   }
 }
 .toast-enter {
@@ -581,8 +698,7 @@ dialog[open] {
   }
 }
 
-/* Dropdowns/popovers: enter from the trigger, 180 ms ease-out, no bounce.
-   Exits are instant (menus unmount); entrances carry the motion. */
+/* Dropdowns/popovers: enter from the trigger, 180 ms ease-out, no bounce. */
 .menu-pop {
   animation: menu-pop 180ms var(--ease-out);
   transform-origin: top left;

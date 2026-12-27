@@ -166,7 +166,7 @@
 
 {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 {#if data && (data.problems.length > 0 || data.ignored.length > 0)}
-  <section class="card problems" aria-label="Problems">
+  <section class="problems" aria-label="Problems">
     <header class="phead">
       <h3 class="section-title">Problems</h3>
       {#if data.basic || data.problems.some((p) => p.evidence?.includes(AGENT_NOTE))}<span class="meta">{AGENT_NOTE}</span>{/if}
@@ -254,10 +254,8 @@
 
 <style>
   .problems {
-    padding: 10px 12px;
     display: grid;
-    gap: 10px;
-    margin-bottom: 12px;
+    gap: 8px;
   }
   .phead {
     display: flex;
@@ -268,13 +266,20 @@
   .phead h3 {
     margin: 0;
   }
+  /* patch 7: the problem is the first block – a pastel alert with the cause
+     (detail + evidence) and the actions right inside it */
   .problem {
     display: grid;
     gap: 6px;
-    padding: 7px 12px;
-    border-radius: var(--r-md);
-    background: var(--well);
-    box-shadow: inset 0 0 0 1px var(--rope);
+    padding: 12px 16px;
+    border-radius: var(--r-card);
+    background: var(--signal-wash);
+  }
+  .problem.error {
+    background: var(--adrift-wash);
+  }
+  .problem .meta {
+    color: var(--mist);
   }
   .problem.ignored {
     opacity: 0.7;
@@ -302,10 +307,9 @@
   .preview {
     display: grid;
     gap: 8px;
-    padding: 10px 12px;
-    border-radius: var(--r-md);
+    padding: 12px 16px;
+    border-radius: var(--r-card);
     background: var(--info-wash);
-    box-shadow: inset 0 0 0 1px var(--info);
   }
   .diff {
     font-size: 12px;

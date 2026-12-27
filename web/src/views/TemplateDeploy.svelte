@@ -387,8 +387,8 @@
     min-width: 0;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
     overflow-wrap: anywhere;
   }
@@ -424,7 +424,7 @@
     gap: 6px;
   }
   .req {
-    color: var(--buoy-text);
+    color: var(--primary-text);
   }
   .vname {
     margin-left: 6px;

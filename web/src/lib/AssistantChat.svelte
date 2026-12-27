@@ -277,9 +277,13 @@
       return '';
     }
   }
-  /** Thinking is open while it streams (Patch 4), closed after; a click overrides. */
+  /**
+   * Thinking is open while it streams (Patch 4), closed after; a click
+   * overrides. Patch 7: with thinkingDisplay=collapsed it never auto-opens,
+   * only the live last line shows in the head.
+   */
   function thinkingOpen(it: ChatItem & { kind: 'assistant' }, i: number) {
-    return openThinking[i] ?? (it.streaming && chat.phase === 'thinking');
+    return openThinking[i] ?? (chat.info?.thinkingDisplay !== 'collapsed' && it.streaming && chat.phase === 'thinking');
   }
   // keep the live thinking tail in view while it grows
   let thinkBox = $state<HTMLPreElement | null>(null);
@@ -302,7 +306,7 @@
           {/each}
         </div>
         <p class="meta small">
-          {chat.info?.model ?? ''}{chat.info?.model ? ' · ' : ''}The chat isn't saved. Type <code>/</code> for commands.
+          {chat.info?.model ?? ''}{chat.info?.model ? ' · ' : ''}{t('assistant.savedOnServer')}
         </p>
       </div>
     {/if}
@@ -508,6 +512,7 @@
             {:else}{t('assistant.memoryDismiss')}{/if}
           </span>
           <span>{it.text}</span>
+          <span class="scope-pill">{it.scope === 'stack' ? t('assistant.memoryScopeStackOf', { stack: it.stack ?? '' }) : t('assistant.memoryScopeGlobal')}</span>
           {#if it.state === 'proposed'}
             <div class="acts wrap">
               <button type="button" class="btn btn-sm btn-primary" onclick={() => decideMemory(it, true)}>{t('assistant.memoryRemember')}</button>
@@ -662,15 +667,17 @@
     gap: 2px;
   }
   .bubble {
-    padding: 7px 10px;
-    border-radius: 12px;
+    padding: 9px 14px;
+    border-radius: 18px;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  /* Patch 7 (OW): #d3e3fd bubble in light mode, same blue ratio in dark. */
   .user {
-    background: var(--info-wash);
-    border-bottom-right-radius: 4px;
-    max-width: 88%;
+    background: var(--asst-bubble);
+    color: var(--asst-bubble-ink);
+    border-radius: 18px 18px 4px 18px;
+    max-width: 85%;
     font-size: 13.5px;
   }
   .paste {
@@ -688,16 +695,17 @@
   .faded {
     opacity: 0.45;
   }
+  /* Patch 7 (OW): #f8fafd thinking box with a hairline and a blue head. */
   .thinking,
   .steps {
     max-width: calc(100% - 16px);
     justify-self: start;
     width: fit-content;
     min-width: min(240px, 100%);
-    padding: 5px 8px;
-    border-radius: var(--r-md);
-    background: var(--well);
-    box-shadow: inset 0 0 0 1px var(--rope);
+    padding: 9px 12px;
+    border-radius: 16px;
+    background: var(--asst-think);
+    box-shadow: inset 0 0 0 1px var(--asst-think-line);
   }
   .thinking {
     display: grid;
@@ -711,9 +719,10 @@
     min-width: 0;
     border: 0;
     background: transparent;
-    color: inherit;
+    color: var(--asst-think-head);
     font: inherit;
-    font-size: 12px;
+    font-weight: 500;
+    font-size: 12.5px;
     text-align: left;
     padding: 1px 0;
     cursor: pointer;
@@ -728,10 +737,10 @@
   }
   .pulse {
     flex: none;
-    width: 7px;
-    height: 7px;
+    width: 8px;
+    height: 8px;
     border-radius: 50%;
-    background: var(--buoy);
+    background: var(--asst-think-head);
     animation: pulse 1.2s ease-in-out infinite;
   }
   @keyframes pulse {
@@ -756,7 +765,7 @@
     color: var(--mist, inherit);
     max-height: 160px;
     overflow: auto;
-    border-left: 2px solid var(--rope-stronger);
+    border-left: 2px solid var(--asst-bubble);
     padding-left: 8px;
   }
   .steps {
@@ -812,7 +821,7 @@
     height: 11px;
     border-radius: 50%;
     border: 2px solid var(--rope-stronger);
-    border-top-color: var(--buoy);
+    border-top-color: var(--primary);
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin {
@@ -909,6 +918,15 @@
   .memory-card {
     box-shadow: inset 0 0 0 1px var(--rope-strong);
     animation: mem-in 180ms ease-out;
+  }
+  .scope-pill {
+    justify-self: start;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--asst-input);
+    color: var(--asst-think-head);
   }
   .mem-head {
     display: inline-flex;
@@ -1049,22 +1067,23 @@
     align-items: center;
   }
   .attach:focus-within {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
   }
+  /* Patch 7 (OW): #f0f4f9 composer, radius 18. */
   .compose {
     display: flex;
     gap: 4px;
     align-items: end;
     padding: 5px;
-    border-radius: 16px;
-    background: var(--well);
-    box-shadow: inset 0 0 0 1px var(--rope-strong);
+    border-radius: 18px;
+    background: var(--asst-input);
+    box-shadow: inset 0 0 0 1px var(--rope);
     transition: box-shadow 140ms var(--ease-out);
   }
   .compose:focus-within {
     box-shadow:
-      inset 0 0 0 1px var(--buoy),
-      0 0 0 3px var(--buoy-wash);
+      inset 0 0 0 1px var(--asst-think-head),
+      0 0 0 3px var(--info-wash);
   }
   .compose > p {
     flex: 1;

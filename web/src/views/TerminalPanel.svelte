@@ -88,7 +88,7 @@
         theme: {
           background: '#0b1418',
           foreground: '#e8eeee',
-          cursor: '#ff7a45',
+          cursor: '#8ab4f8',
           cursorAccent: '#0b1418',
           selectionBackground: 'rgba(255, 122, 69, 0.28)',
           black: '#0b1418',
@@ -362,7 +362,7 @@
     cursor: pointer;
   }
   .seg button.active {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     color: var(--foam);
   }
   .status-pill {

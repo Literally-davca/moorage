@@ -13,8 +13,9 @@
   import ProblemsSummary from './ProblemsSummary.svelte';
   import OpPanel from './OpPanel.svelte';
   import TerminalPanel from './TerminalPanel.svelte';
+  import StackActionBar from './StackActionBar.svelte';
 
-  let { stacks, host }: { stacks: StackSummary[] | null; host: HostInfo | null } = $props();
+  let { stacks, host, onChanged }: { stacks: StackSummary[] | null; host: HostInfo | null; onChanged?: () => void } = $props();
 
   let checks = $state<Check[]>([]);
   let updateCount = $state(0);
@@ -189,6 +190,39 @@
   const startWarnings = $derived(isAdmin() ? (app.nav?.startWarnings ?? []) : []);
   const attentionCount = $derived(attentionStacks.length + attentionChecks.length + startWarnings.length);
   const runningCount = $derived((stacks ?? []).filter((s) => s.status === 'up').length);
+  const degradedCount = $derived((stacks ?? []).filter((s) => s.status === 'degraded').length);
+  const downCount = $derived((stacks ?? []).filter((s) => s.status === 'down').length);
+  const stoppedCount = $derived((stacks ?? []).filter((s) => s.status === 'stopped' || s.status === 'inactive').length);
+  // Needs attention actions: restart a down/degraded stack right here (the
+  // detail stays one click away for logs and the cause).
+  let confirmRestart = $state<StackSummary | null>(null);
+  let restartOpen = $state(false);
+  async function restartStack(st: StackSummary) {
+    ctrErr = '';
+    try {
+      ctrOp = await api.action(st.name, 'restart');
+      onChanged?.();
+    } catch (e) {
+      ctrErr = (e as Error).message;
+    }
+  }
+  const checkSince = (c: Check) =>
+    c.state.since ? t('home.attentionSince', { when: new Date(c.state.since).toLocaleString() }) : '';
+  // Select mode (bulk actions) lived in the stack sidebar until patch 7; the
+  // rail replaced the sidebar, so it moves here next to the stack list.
+  let selectMode = $state(false);
+  let picked = $state<string[]>([]);
+  let pickRunning = $state(false);
+  const canSelect = $derived(isAdmin() && canEdit() && (stacks ?? []).some((x) => x.managed && !x.self));
+  const selecting = $derived(selectMode && canSelect);
+  $effect(() => {
+    void app.host;
+    selectMode = false;
+    picked = [];
+  });
+  function togglePick(name: string) {
+    picked = picked.includes(name) ? picked.filter((n) => n !== name) : [...picked, name];
+  }
   const enabledChecks = $derived(checks.filter((c) => c.enabled));
   const checksUp = $derived(enabledChecks.filter((c) => c.state.status === 'up').length);
   const statusText = (status: StackSummary['status']) => t(`status.${status}` as MessageKey);
@@ -341,105 +375,72 @@
 {/if}
 
 {#if stacks !== null && stacks.length === 0}
-  <section class="card empty">
+  <section class="empty">
     <span class="mark"><Icon name="anchor" /></span>
     <h1>{t('home.emptyTitle')}</h1>
     <p>{t('home.emptyBody', { dir: host?.stacksDir ?? '/opt/stacks' })}</p>
-    {#if canEdit()}<a class="btn btn-primary" href={link('new')}><Icon name="plus" /> {t('home.createStack')}</a>{/if}
+    {#if canEdit()}<a class="btn btn-buoy" href={link('new')}><Icon name="plus" /> {t('home.createStack')}</a>{/if}
   </section>
 {:else if stacks !== null}
   <div class="home fade-content">
-    <section class="card card-pad head">
+    <section class="head">
       <div class="head-row">
         <div class="head-main">
           <h1 class="title">{host?.name ?? t('shell.host')}</h1>
           <p class="meta">{[engineLabel(host), host?.hostIp, host?.stacksDir].filter(Boolean).join(' · ')}</p>
-          {#if host?.resources}
-            <p class="meta res">
-              {#each host.resources.disks as d (d.path)}
-                <span
-                  class="res-item"
-                  class:warn={d.usedPct >= 85}
-                  class:bad={d.usedPct >= 95}
-                  title={t('home.diskTitle', { label: d.label, path: d.path, free: formatBytes(d.free), total: formatBytes(d.total) })}
-                >
-                  <span class="bar"><span style:width={Math.min(100, d.usedPct) + '%'}></span></span>
-                  {d.label} {Math.round(d.usedPct)} %
-                </span>
-              {/each}
-              {#if host.resources.memTotal}
-                <span
-                  class="res-item"
-                  class:warn={(host.resources.memUsedPct ?? 0) >= 90}
-                  title={t('home.memoryTitle', { available: formatBytes(host.resources.memAvailable ?? 0), total: formatBytes(host.resources.memTotal) })}
-                >
-                  <span class="bar"><span style:width={Math.min(100, host.resources.memUsedPct ?? 0) + '%'}></span></span>
-                  {t('home.memory')} {Math.round(host.resources.memUsedPct ?? 0)} %
-                </span>
-              {/if}
-            </p>
-          {/if}
         </div>
-        <div class="svc-urls">
-          {#if isAdmin()}
-            <button
-              type="button"
-              class="btn"
-              disabled={!canHostTerminal}
-              title={
-                canHostTerminal
-                  ? t('home.hostTerminalTitle')
-                  : lockTooltip('hostTerminal', 'MOORAGE_HOST_TERMINAL', false, host?.locks?.reasons ?? curEntry?.locks?.reasons, !!(host?.locks?.readOnly || curEntry?.readOnly))
-              }
-              onclick={() => (openHostTerm = !openHostTerm)}
-            >
-              <Icon name={canHostTerminal ? 'terminal' : 'lock'} /> {t('home.hostTerminal')}
-            </button>
-          {/if}
-          {#if beszelUrl}
-            <a class="btn" href={beszelUrl} target="_blank" rel="noopener noreferrer">{t('home.openInBeszel')} <Icon name="external" /></a>
-          {/if}
-          {#if canEdit()}
-            <a class="btn btn-primary" href={link('new')}><Icon name="plus" /> {t('nav.newStack')}</a>
-          {/if}
-        </div>
+        {#if canEdit()}
+          <a class="btn btn-buoy" href={link('new')}><Icon name="plus" /> {t('nav.newStack')}</a>
+        {/if}
       </div>
 
-      <!-- one-glance summary; each stat is also the way to its detail -->
+      <!-- Patch 7: the state summary is the first thing on the page – big
+           numbers, problems coloured; each stat leads to its detail. -->
       <div class="summary">
-        <button type="button" class="stat" onclick={() => (filter = attentionStacks.length ? 'problems' : 'all')}>
-          <span class="stat-label">{t('home.summaryStacks')}</span>
-          <span class="stat-value num" class:bad={attentionStacks.length > 0}>
-            <span class="dot {attentionStacks.length ? 'degraded' : 'up'}"></span>{shownRunning}/{stacks.length}
-          </span>
+        <button type="button" class="stat" onclick={() => (filter = 'all')}>
+          <span class="stat-value num">{shownRunning}</span>
+          <span class="stat-label">{t('home.summaryUp')}</span>
         </button>
+        <button type="button" class="stat" onclick={() => (filter = 'problems')}>
+          <span class="stat-value num" class:warn={degradedCount > 0}>{degradedCount}</span>
+          <span class="stat-label">{t('home.summaryDegraded')}</span>
+        </button>
+        <button type="button" class="stat" onclick={() => (filter = 'problems')}>
+          <span class="stat-value num" class:bad={downCount > 0}>{downCount}</span>
+          <span class="stat-label">{t('home.summaryDown')}</span>
+        </button>
+        <button type="button" class="stat" onclick={() => (filter = 'stopped')}>
+          <span class="stat-value num">{stoppedCount}</span>
+          <span class="stat-label">{t('home.summaryStopped')}</span>
+        </button>
+        <a class="stat" href="#/updates">
+          <span class="stat-value num" class:info={updateCount > 0}>{updateCount}</span>
+          <span class="stat-label">{t('home.summaryImageUpdates')}</span>
+        </a>
         {#if enabledChecks.length > 0}
           <a class="stat" href="#/checks">
+            <span class="stat-value num" class:bad={attentionChecks.length > 0}>{checksUp}/{enabledChecks.length}</span>
             <span class="stat-label">{t('home.summaryChecks')}</span>
-            <span class="stat-value num" class:bad={attentionChecks.length > 0}>
-              <span class="dot {attentionChecks.length ? 'down' : 'up'}"></span>{checksUp}/{enabledChecks.length}
-            </span>
           </a>
         {/if}
-        <a class="stat" href="#/updates">
-          <span class="stat-label">{t('home.summaryUpdates')}</span>
-          <span class="stat-value num" class:info={updateCount > 0}>{updateCount}</span>
-        </a>
-        <span class="stat">
-          <span class="stat-label">{t('home.summaryAttention')}</span>
-          <span class="stat-value num" class:bad={attentionCount > 0} class:ok={attentionCount === 0}>
-            {attentionCount > 0 ? attentionCount : t('home.allClear')}
+        {#if attentionCount === 0}
+          <span class="stat">
+            <span class="stat-value ok">{t('home.allClear')}</span>
+            <span class="stat-label">{t('home.summaryAttention')}</span>
           </span>
-        </span>
-        <details class="hist">
-          <summary class="meta">{t('home.resourceHistory')}</summary>
-          <MetricChart />
-        </details>
+        {/if}
       </div>
     </section>
 
+    {#if ctrErr}<p class="error-text" role="alert">{ctrErr}</p>{/if}
+    {#if ctrOp}
+      {#key ctrOp.id}
+        <OpPanel op={ctrOp} onDone={() => { void loadStandalone(); onChanged?.(); }} onClose={() => (ctrOp = null)} />
+      {/key}
+    {/if}
+
     {#if rollbacks.length > 0}
-      <section class="card card-pad rollback-banner" role="alert">
+      <section class="rollback-banner" role="alert">
         {#each rollbacks as rb (rb.id)}
           <div class="rb-row">
             <div class="rb-main">
@@ -460,41 +461,46 @@
       </section>
     {/if}
 
-    <!-- what needs me comes first, as its own card; hidden when all is fine -->
+    <!-- what needs me comes first, with the reason and the action next to it -->
     {#if attentionCount > 0}
-      <section class="card card-pad attention">
+      <section class="attention" aria-label={t('home.summaryAttention')}>
         <div class="sec-head">
           <h2 class="section-title">{t('home.summaryAttention')}</h2>
         </div>
         <ul class="rows">
           {#each startWarnings as w (w)}
-            <li>
-              <a class="row-link" href="#/settings/general">
-                <span class="dot degraded"></span>
+            <li class="attn-row">
+              <span class="dot degraded"></span>
+              <span class="attn-main">
                 <span class="n">{w}</span>
-                <span class="badge degraded">{t('home.configBadge')}</span>
-                <span class="meta row-meta">{t('home.settings')}</span>
-              </a>
+                <span class="why">{t('home.configBadge')} · {t('home.settings')}</span>
+              </span>
+              <a class="btn btn-sm" href="#/settings/general">{t('home.settings')}</a>
             </li>
           {/each}
           {#each attentionStacks as s (s.name)}
-            <li>
-              <a class="row-link" href={link('stacks/' + encodeURIComponent(s.name))}>
-                <span class="dot {s.status}"></span>
-                <span class="n">{s.displayName || s.name}</span>
-                <span class="badge {s.status}">{statusText(s.status)}</span>
-                <span class="meta num row-meta">{t('palette.running', { running: s.running, total: s.total })}</span>
-              </a>
+            <li class="attn-row">
+              <span class="dot {s.status}"></span>
+              <span class="attn-main">
+                <a class="n" href={link('stacks/' + encodeURIComponent(s.name))}>{s.displayName || s.name}</a>
+                <span class="why">{t('home.attentionStackReason', { status: statusText(s.status), running: s.running, total: s.total })}{#if updatesByStack[s.name]} · {t('home.updatePill', { count: updatesByStack[s.name] })}{/if}</span>
+              </span>
+              <a class="btn btn-sm" href={link('stacks/' + encodeURIComponent(s.name))}>{t('stack.logs')}</a>
+              {#if canEdit() && s.managed && !s.self}
+                <button type="button" class="btn btn-sm btn-primary" onclick={() => { confirmRestart = s; restartOpen = true; }}>{t('home.restart')}</button>
+              {:else}
+                <a class="btn btn-sm" href={link('stacks/' + encodeURIComponent(s.name))}>{t('home.openStack')}</a>
+              {/if}
             </li>
           {/each}
           {#each attentionChecks as c (c.id)}
-            <li>
-              <a class="row-link" href={'#/checks/' + c.id}>
-                <span class="dot {c.state.status}"></span>
-                <span class="n">{c.name}</span>
-                <span class="badge {c.state.status}">{checkText(c.state.status)}</span>
-                <span class="meta row-meta">{c.stack ? c.stack : c.kind}</span>
-              </a>
+            <li class="attn-row">
+              <span class="dot {c.state.status}"></span>
+              <span class="attn-main">
+                <a class="n" href={'#/checks/' + c.id}>{c.name}</a>
+                <span class="why">{c.state.last?.msg || checkText(c.state.status)}{#if checkSince(c)} · {checkSince(c)}{/if}{#if c.stack} · {c.stack}{/if}</span>
+              </span>
+              <a class="btn btn-sm" href={'#/checks/' + c.id}>{t('home.openCheck')}</a>
             </li>
           {/each}
         </ul>
@@ -504,7 +510,7 @@
     <ProblemsSummary />
 
     {#if trials.length > 0}
-      <section class="card card-pad" aria-label={t('home.trying')}>
+      <section class="trying" aria-label={t('home.trying')}>
         {#if trialErr}<p class="error-text" role="alert">{trialErr}</p>{/if}
         <ul class="rows">
           {#each trials as tr (tr.stack)}
@@ -545,6 +551,12 @@
               </button>
             {/each}
           </div>
+          {#if canSelect}
+            <button type="button" class="chip" class:on={selecting} aria-pressed={selecting} disabled={pickRunning}
+              onclick={() => { selectMode = !selectMode; picked = []; }}>
+              {selecting ? t('shell.doneSelecting') : t('shell.select')}
+            </button>
+          {/if}
           <div class="seg" role="group" aria-label={t('home.viewLabel')}>
             <button type="button" class:on={view === 'tiles'} aria-pressed={view === 'tiles'} onclick={() => setView('tiles')}>{t('home.tiles')}</button>
             <button type="button" class:on={view === 'list'} aria-pressed={view === 'list'} onclick={() => setView('list')}>{t('home.list')}</button>
@@ -552,12 +564,13 @@
         </div>
         {#if shownStacks.length === 0}
           <p class="meta">{t('home.noStackMatchesFilter')}</p>
-        {:else if view === 'tiles'}
+        {:else if view === 'tiles' && !selecting}
           <ul class="tiles">
             {#each shownStacks as s, i (s.name)}
               <li
-                class="card tile"
+                class="tile"
                 class:bad={isProblem(s)}
+                class:down={s.status === 'down'}
                 class:row-flash={!!flashed[s.name]}
                 class:stagger-item={firstLoad && i < 12}
                 style={firstLoad && i < 12 ? `--stagger-d:${i * 18}ms` : undefined}
@@ -588,13 +601,26 @@
             {/each}
           </ul>
         {:else}
-          <ul class="card rows list">
+          {#if selecting}
+            <StackActionBar stacks={stacks ?? []} bind:picked bind:running={pickRunning} onChanged={() => onChanged?.()} />
+          {/if}
+          <ul class="rows list">
             {#each shownStacks as s, i (s.name)}
               <li
                 class:row-flash={!!flashed[s.name]}
                 class:stagger-item={firstLoad && i < 12}
                 style={firstLoad && i < 12 ? `--stagger-d:${i * 18}ms` : undefined}
               >
+                {#if selecting}
+                  {@const can = s.managed && !s.self}
+                  <label class="row-link pick" class:off={!can} title={s.self ? t('shell.moorageItself') : !s.managed ? t('shell.readOnlyStack') : s.displayName || s.name}>
+                    <input type="checkbox" checked={picked.includes(s.name)} disabled={!can || pickRunning} onchange={() => togglePick(s.name)} />
+                    <span class="dot {s.status}"></span>
+                    <span class="n">{s.displayName || s.name}</span>
+                    <span class="badge {s.status}">{statusText(s.status)}</span>
+                    <span class="meta num">{t('palette.running', { running: s.running, total: s.total })}</span>
+                  </label>
+                {:else}
                 <a class="row-link" href={stackHref(s)}>
                   <span class="dot {s.status}"></span>
                   <span class="n">{s.displayName || s.name}</span>
@@ -603,6 +629,7 @@
                   {#if s.urls?.length}<span class="meta grow-url">{hostLabel(s.urls[0])}</span>{/if}
                   {#if updatesByStack[s.name]}<span class="upd">{t('home.updatePill', { count: updatesByStack[s.name] })}</span>{/if}
                 </a>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -635,17 +662,11 @@
     <ServiceLinksCard {stacks} />
 
     {#if standalone.length > 0}
-      <section class="card card-pad" aria-label={t('home.standaloneTitle')}>
+      <section class="standalone" aria-label={t('home.standaloneTitle')}>
         <div class="sec-head">
           <h2 class="section-title">{t('home.standaloneTitle')}</h2>
           <span class="meta">{canManageExternal ? t('home.standaloneManaged') : t('home.standaloneHint')}</span>
         </div>
-        {#if ctrErr}<p class="error-text" role="alert">{ctrErr}</p>{/if}
-        {#if ctrOp}
-          {#key ctrOp.id}
-            <OpPanel op={ctrOp} onDone={() => void loadStandalone()} onClose={() => (ctrOp = null)} />
-          {/key}
-        {/if}
         <ul class="rows">
           {#each standalone as c (c.id)}
             <li class="svc-row">
@@ -693,10 +714,66 @@
         </ul>
       </section>
     {/if}
+
+    <!-- Patch 7: resources and secondary actions live in a quiet footer row;
+         the only primary action on Home is New stack. -->
+    <footer class="home-foot">
+      {#if host?.resources}
+        <span class="res">
+          {#each host.resources.disks as d (d.path)}
+            <span
+              class="res-item"
+              class:warn={d.usedPct >= 85}
+              class:bad={d.usedPct >= 95}
+              title={t('home.diskTitle', { label: d.label, path: d.path, free: formatBytes(d.free), total: formatBytes(d.total) })}
+            >
+              <span class="bar"><span style:width={Math.min(100, d.usedPct) + '%'}></span></span>
+              {d.label} {Math.round(d.usedPct)} %
+            </span>
+          {/each}
+          {#if host.resources.memTotal}
+            <span
+              class="res-item"
+              class:warn={(host.resources.memUsedPct ?? 0) >= 90}
+              title={t('home.memoryTitle', { available: formatBytes(host.resources.memAvailable ?? 0), total: formatBytes(host.resources.memTotal) })}
+            >
+              <span class="bar"><span style:width={Math.min(100, host.resources.memUsedPct ?? 0) + '%'}></span></span>
+              {t('home.memory')} {Math.round(host.resources.memUsedPct ?? 0)} %
+            </span>
+          {/if}
+        </span>
+      {/if}
+      <span class="foot-links">
+        <details class="hist">
+          <summary>{t('home.resourceHistory')}</summary>
+          <div class="hist-chart"><MetricChart /></div>
+        </details>
+        <a href={link('deps')}>{t('home.footerDeps')}</a>
+        <a href={link('templates')}>{t('home.footerTemplates')}</a>
+        {#if beszelUrl}
+          <a href={beszelUrl} target="_blank" rel="noopener noreferrer">{t('home.openInBeszel')}</a>
+        {/if}
+        {#if isAdmin()}
+          <button
+            type="button"
+            class="foot-btn"
+            disabled={!canHostTerminal}
+            title={
+              canHostTerminal
+                ? t('home.hostTerminalTitle')
+                : lockTooltip('hostTerminal', 'MOORAGE_HOST_TERMINAL', false, host?.locks?.reasons ?? curEntry?.locks?.reasons, !!(host?.locks?.readOnly || curEntry?.readOnly))
+            }
+            onclick={() => (openHostTerm = !openHostTerm)}
+          >
+            <Icon name={canHostTerminal ? 'terminal' : 'lock'} /> {t('home.hostTerminal')}
+          </button>
+        {/if}
+      </span>
+    </footer>
   </div>
 {:else}
   <div class="home" aria-busy="true" aria-label={t('home.loadingHost')}>
-    <section class="card card-pad" style="display:grid;gap:10px">
+    <section style="display:grid;gap:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
         <span class="skeleton" style="height:18px;width:160px"></span>
         <span class="skeleton" style="height:24px;width:96px;border-radius:var(--r-md)"></span>
@@ -706,6 +783,16 @@
     <SkeletonCards count={6} />
   </div>
 {/if}
+
+<Confirm
+  bind:open={restartOpen}
+  title={t('home.confirmRestartTitle', { name: confirmRestart?.displayName || confirmRestart?.name || '' })}
+  confirmLabel={t('home.restart')}
+  body={t('home.confirmRestartBody')}
+  onConfirm={() => {
+    if (confirmRestart) void restartStack(confirmRestart);
+  }}
+/>
 
 <Confirm
   bind:open={removeOpen}
@@ -722,15 +809,7 @@
   .home {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .head {
-    padding: 12px 14px 10px;
-  }
-  .head .btn {
-    height: 30px;
-    padding: 0 10px;
-    font-size: 12.5px;
+    gap: 18px;
   }
   .head-row {
     display: flex;
@@ -749,37 +828,19 @@
   .trial-row > * {
     min-width: 0;
   }
-  /* Patch 6: the summary is one compact strip (label + value on one line,
-     hairline dividers), scrolling sideways instead of wrapping tall. */
+  /* Patch 7: state summary as big numbers under the host name. */
   .summary {
     display: flex;
-    align-items: center;
-    gap: 6px 18px;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin-top: 10px;
-    padding-top: 9px;
-    border-top: 1px solid var(--rope);
-  }
-  .summary::-webkit-scrollbar {
-    display: none;
-  }
-  /* the resource history chart needs the full width when opened */
-  .summary:has(.hist[open]) {
+    align-items: flex-start;
+    gap: 10px 30px;
     flex-wrap: wrap;
-    overflow-x: visible;
-  }
-  .summary > .stat + .stat {
-    box-shadow: -1px 0 0 var(--rope);
+    margin-top: 14px;
   }
   .stat {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 7px;
-    flex: none;
-    padding: 3px 8px;
-    margin: -3px -8px;
+    display: grid;
+    gap: 0;
+    padding: 4px 8px;
+    margin: -4px -8px;
     border: 0;
     border-radius: var(--r-md);
     background: transparent;
@@ -790,52 +851,123 @@
   }
   a.stat:hover,
   button.stat:hover {
-    background: var(--rope);
+    background: var(--well);
     text-decoration: none;
   }
   button.stat {
     cursor: pointer;
   }
-  .stat-label {
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--haze);
-  }
   .stat-value {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
+    line-height: 1.25;
     letter-spacing: -0.01em;
     color: var(--foam);
   }
-  .stat-value.bad {
+  .stat-value.warn {
     color: var(--signal-text);
+  }
+  .stat-value.bad {
+    color: var(--adrift-text);
   }
   .stat-value.info {
     color: var(--info-text);
   }
   .stat-value.ok {
     color: var(--afloat-text);
-    font-size: 13px;
+    font-size: 17px;
+    padding-top: 3px;
   }
-  .hist {
+  .stat-label {
+    font-size: 12px;
+    color: var(--haze);
+  }
+  /* Needs attention: reason under the name, action at the right edge */
+  .attn-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 9px 10px;
+    margin: 0 -10px;
+    border-radius: var(--r-md);
+  }
+  .attn-row:hover {
+    background: var(--well);
+  }
+  .attn-main {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+  }
+  .attn-main .n {
+    color: var(--foam);
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .attn-main .why {
+    color: var(--haze);
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* quiet footer: resources + secondary actions */
+  .home-foot {
+    display: flex;
+    align-items: center;
+    gap: 8px 22px;
+    flex-wrap: wrap;
+    padding-top: 14px;
+    border-top: 1px solid var(--rope);
+    color: var(--haze);
+    font-size: 12.5px;
+  }
+  .foot-links {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px 18px;
+    flex-wrap: wrap;
     margin-left: auto;
-    align-self: center;
+  }
+  .foot-links a {
+    color: var(--primary-text);
+  }
+  .foot-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: var(--primary-text);
+    font: inherit;
+    cursor: pointer;
+  }
+  .foot-btn:disabled {
+    color: var(--murk);
+    cursor: default;
   }
   .hist summary {
     cursor: pointer;
-    white-space: nowrap;
+    color: var(--primary-text);
+    list-style: none;
+  }
+  .hist summary::-webkit-details-marker {
+    display: none;
   }
   .hist[open] {
     flex-basis: 100%;
-    margin-left: 0;
+    order: 2;
   }
-  .hist[open] summary {
-    margin-bottom: 8px;
+  .hist-chart {
+    margin-top: 8px;
+  }
+  .attention .section-title,
+  .stacks-title {
+    font-size: 14px;
+    color: var(--foam);
   }
   .sec-head {
     display: flex;
@@ -855,8 +987,8 @@
     width: 40px;
     height: 40px;
     border-radius: 12px;
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -864,8 +996,8 @@
   }
   .empty h1,
   .title {
-    font-size: 18px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .empty p {
@@ -887,9 +1019,8 @@
     gap: 7px;
     padding: 5px 10px;
     border: 0;
-    border-radius: var(--r-card);
-    background: var(--pier);
-    box-shadow: inset 0 0 0 1px var(--rope);
+    border-radius: 999px;
+    background: var(--well);
     color: var(--foam);
     font: inherit;
     font-size: 13px;
@@ -900,13 +1031,10 @@
   }
   @media (hover: hover) and (pointer: fine) {
     .hostchip:hover {
-      box-shadow: inset 0 0 0 1px var(--rope-stronger);
+      background: var(--primary-wash);
     }
     .tile:hover {
       box-shadow: inset 0 0 0 1px var(--rope-stronger);
-    }
-    .tile.bad:hover {
-      box-shadow: inset 0 0 0 1px var(--signal);
     }
   }
   .hostchip:active {
@@ -916,7 +1044,8 @@
     transition: background-color 200ms var(--ease-out);
   }
   .hostchip.on {
-    box-shadow: inset 0 0 0 2px var(--buoy);
+    background: var(--primary-wash);
+    color: var(--rail-cur-ink);
   }
   .host-tag {
     padding: 1px 6px;
@@ -994,35 +1123,12 @@
     transform: scale(0.97);
   }
   .chip.on {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     box-shadow: none;
-    color: var(--foam);
+    color: var(--rail-cur-ink);
   }
   .chip .num {
     color: var(--haze);
-  }
-  .seg {
-    display: inline-flex;
-    padding: 2px;
-    border-radius: var(--r-md);
-    background: var(--well);
-  }
-  .seg button {
-    height: 24px;
-    padding: 0 9px;
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--haze);
-    font: 500 12px var(--font);
-    cursor: pointer;
-    transition:
-      background-color 150ms var(--ease-out),
-      color 150ms var(--ease-out);
-  }
-  .seg button.on {
-    background: var(--pier-raised);
-    color: var(--foam);
   }
   .tiles {
     list-style: none;
@@ -1030,25 +1136,25 @@
     padding: 0;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(172px, 100%), 1fr));
-    gap: 6px;
+    gap: 8px;
   }
   .tile {
     position: relative;
+    min-width: 0;
+    overflow: hidden;
     display: grid;
     gap: 3px;
     align-content: start;
-    padding: 9px 12px;
-    transition:
-      box-shadow 150ms var(--ease-out),
-      transform 150ms var(--ease-out);
-  }
-  @media (hover: hover) and (pointer: fine) {
-    .tile:hover {
-      transform: translateY(-1px);
-    }
+    padding: 12px 14px;
+    border-radius: var(--r-card);
+    background: var(--well);
+    transition: background-color 150ms var(--ease-out);
   }
   .tile.bad {
-    box-shadow: inset 0 0 0 1px var(--signal);
+    background: var(--signal-wash);
+  }
+  .tile.down {
+    background: var(--adrift-wash);
   }
   .tile-name {
     display: flex;
@@ -1066,8 +1172,8 @@
   }
   .tile-name:focus-visible::after {
     box-shadow:
-      0 0 0 2px var(--buoy),
-      0 0 0 5px var(--buoy-wash);
+      0 0 0 2px var(--primary),
+      0 0 0 5px var(--primary-wash);
   }
   .tile-name strong {
     flex: 1;
@@ -1096,8 +1202,9 @@
   }
   .tile-foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 7px;
+    gap: 4px 7px;
     min-height: 17px;
     white-space: nowrap;
   }
@@ -1123,21 +1230,21 @@
     font-size: 11px;
     padding: 1px 8px;
     border-radius: 999px;
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
   .warnt {
     color: var(--signal);
   }
   .spark {
-    flex: 1;
+    flex: 1 1 36px;
     min-width: 24px;
     height: 16px;
     display: block;
   }
   .spark polyline {
     fill: none;
-    stroke: var(--afloat);
+    stroke: var(--mist);
     stroke-width: 1.5;
     vector-effect: non-scaling-stroke;
   }
@@ -1157,7 +1264,21 @@
     white-space: nowrap;
   }
   .rows.list {
-    padding: 2px 14px;
+    padding: 0;
+  }
+  .row-link.pick {
+    cursor: pointer;
+  }
+  .row-link.pick.off {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .row-link.pick input {
+    accent-color: var(--primary);
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    flex: none;
   }
   .grow-url {
     max-width: 30%;
@@ -1270,7 +1391,10 @@
   .rollback-banner {
     display: grid;
     gap: 8px;
-    box-shadow: inset 3px 0 0 var(--signal);
+    padding: 12px 16px;
+    border-radius: var(--r-card);
+    background: var(--signal-wash);
+    color: var(--signal-text);
   }
   .rb-row {
     display: flex;

@@ -142,7 +142,7 @@
     width: 3px;
     height: 26px;
     border-radius: 2px;
-    background: var(--buoy);
+    background: var(--primary);
   }
   .none {
     font-size: 12px;
@@ -189,6 +189,6 @@
   .k.anchor-k {
     width: 3px;
     height: 12px;
-    background: var(--buoy);
+    background: var(--primary);
   }
 </style>

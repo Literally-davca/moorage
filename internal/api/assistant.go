@@ -75,6 +75,10 @@ type assistantSettings struct {
 	Providers    []assistantProvider `json:"providers"`
 	Default      assistantDefault    `json:"default"`
 	ShowThinking *bool               `json:"showThinking,omitempty"`
+	// ThinkingDisplay is live (open while streaming), collapsed (kept behind
+	// "Thought for … s") or off (never sent), Patch 7. Empty derives from the
+	// older ShowThinking switch.
+	ThinkingDisplay string `json:"thinkingDisplay,omitempty"`
 	// ThinkingEffort is the default thinking depth (off/low/medium/high, Patch 4);
 	// a chat may override it per message.
 	ThinkingEffort string `json:"thinkingEffort,omitempty"`
@@ -84,7 +88,18 @@ type assistantSettings struct {
 	FallbackEnabled bool             `json:"fallbackEnabled,omitempty"`
 }
 
-func (a assistantSettings) thinking() bool { return a.ShowThinking == nil || *a.ShowThinking }
+func (a assistantSettings) thinkingDisplay() string {
+	switch a.ThinkingDisplay {
+	case "live", "collapsed", "off":
+		return a.ThinkingDisplay
+	}
+	if a.ShowThinking != nil && !*a.ShowThinking {
+		return "off"
+	}
+	return "live"
+}
+
+func (a assistantSettings) thinking() bool { return a.thinkingDisplay() != "off" }
 
 // effort resolves the thinking depth of one chat request.
 func (a assistantSettings) effort(req string) string {
@@ -213,6 +228,12 @@ func (s *Server) putAssistantSettings(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, "Unknown data level.")
 			return
 		}
+	}
+	switch in.ThinkingDisplay {
+	case "", "live", "collapsed", "off":
+	default:
+		writeErr(w, http.StatusBadRequest, "Unknown thinking display.")
+		return
 	}
 	if in.MonthlyTokenLimit < 0 {
 		in.MonthlyTokenLimit = 0
@@ -501,7 +522,7 @@ func (s *Server) assistantContext(ctx context.Context, user auth.User, req assis
 		}
 	}
 	if user.ID > 0 && user.Source != "token" && user.Source != "" {
-		b.WriteString(s.assistantMemoryContext(ctx, user.ID))
+		b.WriteString(s.assistantMemoryContext(ctx, user.ID, req.Context.HostID, req.Context.Stack))
 	}
 	if len(req.Notices) > 0 {
 		// M19I: what the user sees; quoted container output stays marked as data
@@ -676,7 +697,7 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 	}
 
 	s.addReadTools(add, set, allowed)
-	s.addMemoryTools(add, r)
+	s.addMemoryTools(add, r, req.Context.HostID, req.Context.Stack)
 
 	// ---- actions (admins only, per category level) ----
 	if !admin {
@@ -1099,12 +1120,13 @@ func (s *Server) assistantStatus(w http.ResponseWriter, r *http.Request) {
 	admin := currentUser(r).Role == "admin"
 	resp := map[string]any{
 		"enabled": on, "configured": configured, "admin": admin,
-		"model":          def.Name + " · " + set.Default.Model,
-		"default":        set.Default,
-		"showThinking":   set.thinking(),
-		"thinkingEffort": assistant.NormalizeEffort(set.ThinkingEffort),
-		"tokenLimit":     set.MonthlyTokenLimit,
-		"tokensUsed":     set.UsageTokens,
+		"model":           def.Name + " · " + set.Default.Model,
+		"default":         set.Default,
+		"showThinking":    set.thinking(),
+		"thinkingDisplay": set.thinkingDisplay(),
+		"thinkingEffort":  assistant.NormalizeEffort(set.ThinkingEffort),
+		"tokenLimit":      set.MonthlyTokenLimit,
+		"tokensUsed":      set.UsageTokens,
 	}
 	if admin && on && r.URL.Query().Get("models") == "1" {
 		type group struct {

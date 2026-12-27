@@ -316,8 +316,8 @@
     gap: 6px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .grid1 {

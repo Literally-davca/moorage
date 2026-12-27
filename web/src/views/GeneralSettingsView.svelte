@@ -356,7 +356,7 @@
   .link-btn {
     background: none;
     border: 0;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     font-size: 12px;
     cursor: pointer;
     padding: 0;
@@ -504,8 +504,8 @@
     color: var(--signal-text);
   }
   .pill.env {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
   .dir-list {
     list-style: none;

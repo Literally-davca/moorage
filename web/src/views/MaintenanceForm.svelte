@@ -395,8 +395,8 @@
     font-size: 12px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
     overflow-wrap: anywhere;
   }
@@ -483,14 +483,14 @@
     cursor: pointer;
   }
   .day.on {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     color: var(--foam);
-    box-shadow: 0 0 0 1px var(--buoy);
+    box-shadow: 0 0 0 1px var(--primary);
   }
   .day:focus-within {
     box-shadow:
-      0 0 0 2px var(--buoy),
-      0 0 0 5px var(--buoy-wash);
+      0 0 0 2px var(--primary),
+      0 0 0 5px var(--primary-wash);
   }
   .dur {
     display: flex;

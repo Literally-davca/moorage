@@ -661,8 +661,8 @@
     gap: 12px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .block {
@@ -729,7 +729,7 @@
     background: none;
     border: 0;
     padding: 0;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     font: inherit;
     font-size: 12px;
     cursor: pointer;
@@ -780,7 +780,7 @@
     color: var(--signal-text);
   }
   .pill.env {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
 </style>

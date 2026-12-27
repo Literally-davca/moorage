@@ -1129,8 +1129,8 @@
     box-shadow: 0 0 0 1px var(--rope-strong);
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .add-card {
@@ -1275,9 +1275,9 @@
     box-shadow: inset 0 0 0 1px var(--rope-stronger);
   }
   .chip.on {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     color: var(--foam);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .legend {
     display: flex;
@@ -1345,7 +1345,7 @@
     opacity: 0.7;
   }
   .e.hi-up {
-    stroke: var(--buoy);
+    stroke: var(--primary);
     stroke-width: 2.25;
   }
   .e.hi-down {
@@ -1353,7 +1353,7 @@
     stroke-width: 2.25;
   }
   .e.selected {
-    stroke: var(--buoy);
+    stroke: var(--primary);
     stroke-width: 2.5;
   }
   .edge-hit {
@@ -1366,7 +1366,7 @@
     fill: var(--haze);
   }
   .arrow-up {
-    fill: var(--buoy);
+    fill: var(--primary);
   }
   .arrow-down {
     fill: var(--signal);
@@ -1404,7 +1404,7 @@
   .node:hover .box,
   .node:focus-visible .box,
   .node.pinned .box {
-    stroke: var(--buoy);
+    stroke: var(--primary);
     stroke-width: 2;
   }
   .node.blast .box {
@@ -1412,7 +1412,7 @@
     stroke-width: 1.75;
   }
   .node.upstream .box {
-    stroke: var(--buoy-text);
+    stroke: var(--primary-text);
     stroke-width: 1.75;
   }
   .st {
@@ -1520,7 +1520,7 @@
     cursor: pointer;
   }
   .fp-chip.direct {
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .fp-chip.blast-direct {
     box-shadow: inset 0 0 0 1px var(--signal);

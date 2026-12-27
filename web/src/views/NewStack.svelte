@@ -719,23 +719,23 @@ CMD ["node", "server.js"]
     cursor: pointer;
   }
   .tile:hover {
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    box-shadow: inset 0 0 0 1px var(--primary);
     text-decoration: none;
   }
   .tile:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
   }
   .tile.pref {
-    box-shadow: inset 0 0 0 2px var(--buoy);
+    box-shadow: inset 0 0 0 2px var(--primary);
   }
   .ticon {
-    color: var(--buoy-text);
+    color: var(--primary-text);
     font-size: 18px;
     margin-bottom: 4px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .name {
@@ -837,7 +837,7 @@ CMD ["node", "server.js"]
     box-shadow: inset 0 0 0 1px var(--rope);
   }
   .cand.on {
-    box-shadow: inset 0 0 0 2px var(--buoy);
+    box-shadow: inset 0 0 0 2px var(--primary);
   }
   .tag {
     font-size: 11px;

@@ -24,8 +24,11 @@
     padding: 24px 16px;
   }
   .panel {
-    width: min(400px, 100%);
-    padding: 24px 24px 20px;
+    width: min(420px, 100%);
+    padding: 28px 28px 24px;
+    background: var(--card);
+    border-radius: var(--r-panel);
+    box-shadow: var(--lift);
   }
   .brand {
     display: flex;
@@ -34,23 +37,23 @@
     margin-bottom: 28px;
   }
   .logo {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--r-md);
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
     background: var(--buoy);
     color: var(--buoy-ink);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 17px;
+    font-size: 20px;
   }
   .word {
     font-weight: 600;
     font-size: 16px;
   }
   h1 {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 24px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .lead {

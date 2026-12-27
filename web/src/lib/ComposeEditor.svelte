@@ -305,7 +305,7 @@
     gap: 10px;
     padding: 6px 10px;
     border-radius: var(--r-sm);
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     color: var(--foam);
     font-size: 12.5px;
   }
@@ -317,7 +317,7 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     font: inherit;
     cursor: pointer;
     margin-left: 6px;

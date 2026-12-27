@@ -399,8 +399,8 @@
     font-size: 12px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
     word-break: break-word;
   }
@@ -467,7 +467,7 @@
   }
   .before-link {
     margin-left: auto;
-    color: var(--buoy-text);
+    color: var(--primary-text);
   }
   .incidents,
   .locations {
@@ -600,7 +600,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--buoy);
+    background: var(--primary);
     animation: pulse 1.2s ease-in-out infinite;
   }
   @keyframes pulse {

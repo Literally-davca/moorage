@@ -181,8 +181,8 @@
     gap: 12px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .add-form {
@@ -258,8 +258,8 @@
     margin-left: 6px;
   }
   .pill.env {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
   @media (max-width: 820px) {
     .grid-4 {

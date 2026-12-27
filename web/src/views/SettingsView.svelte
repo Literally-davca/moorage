@@ -104,7 +104,7 @@
 </script>
 
 <div class="set-page">
-  <nav class="panel set-nav" aria-label="Settings sections">
+  <nav class="set-nav" aria-label="Settings sections">
     {#if problems.length}
       <p class="attn">
         <strong>{problems.length} need{problems.length === 1 ? 's' : ''} attention</strong>
@@ -158,39 +158,39 @@
 </div>
 
 <style>
+  /* patch 7: settings sections are rows inside the one white panel */
   .set-page {
     display: grid;
-    grid-template-columns: 188px minmax(0, 1fr);
-    gap: 10px;
+    grid-template-columns: 204px minmax(0, 1fr);
+    gap: 30px;
     align-items: start;
   }
   .set-nav {
     position: sticky;
-    top: 46px;
+    top: 16px;
     display: grid;
     gap: 1px;
-    padding: 5px;
   }
   .set-body {
     min-width: 0;
     display: grid;
-    gap: 10px;
+    gap: 18px;
     align-content: start;
   }
   .attn {
-    margin: 0 0 4px;
-    padding: 6px 8px;
+    margin: 0 0 6px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
-    background: var(--well);
-    color: var(--mist);
-    font-size: 12px;
+    background: var(--signal-wash);
+    color: var(--signal-text);
+    font-size: 12.5px;
   }
   .attn strong {
     color: var(--signal-text);
     font-weight: 600;
   }
   .sect {
-    padding: 8px 8px 2px;
+    padding: 12px 12px 3px;
     color: var(--murk);
     font: 600 10.5px var(--font);
     text-transform: uppercase;
@@ -202,10 +202,10 @@
   .item {
     display: flex;
     align-items: center;
-    gap: 7px;
-    height: 30px;
-    padding: 0 8px;
-    border-radius: var(--r-md);
+    gap: 9px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
     color: var(--mist);
     font-size: 13px;
     text-decoration: none;
@@ -218,17 +218,17 @@
     color: var(--haze);
   }
   .item:hover {
-    background: var(--rope);
+    background: var(--well);
     color: var(--foam);
     text-decoration: none;
   }
   .item[aria-current='page'] {
-    background: var(--buoy-wash);
-    color: var(--foam);
+    background: var(--primary-wash);
+    color: var(--rail-cur-ink);
     font-weight: 500;
   }
   .item[aria-current='page'] :global(.icon) {
-    color: var(--buoy-text);
+    color: var(--primary-text);
   }
   .lbl {
     flex: 1;

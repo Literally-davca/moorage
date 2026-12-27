@@ -181,7 +181,7 @@
     padding: 14px;
     display: grid;
     gap: 12px;
-    border-left: 3px solid var(--buoy);
+    border-left: 3px solid var(--primary);
   }
   .gate-head {
     display: flex;
@@ -192,8 +192,8 @@
     width: 36px;
     height: 36px;
     border-radius: var(--r-sm);
-    background: var(--buoy-wash);
-    color: var(--buoy-text, var(--buoy));
+    background: var(--primary-wash);
+    color: var(--primary-text);
     display: grid;
     place-items: center;
     flex-shrink: 0;

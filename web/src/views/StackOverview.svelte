@@ -38,10 +38,13 @@
 
   type TabId = 'overview' | 'compose' | 'logs' | 'deps' | 'history' | 'snapshots' | 'files';
 
+  // Patch 7 default: problem first on the left, meta (resources, checks,
+  // setup, dependencies) in the right column. Customize Overview stays –
+  // a saved layout is never rewritten by this default.
   const DEFAULT_LAYOUT: StackOverviewLayout = {
     left: ['attention', 'services', 'activity'],
-    right: ['resources', 'checks', 'setup'],
-    hidden: ['data', 'deps'],
+    right: ['resources', 'checks', 'setup', 'deps'],
+    hidden: ['data'],
   };
 
   // The two columns switch on the room this page has, not on the window: a docked assistant
@@ -426,6 +429,18 @@
     return e.detail ? `${base} · ${e.detail}` : base;
   }
 
+  // Patch 7: repeated activity collapses into one row ("3× terminal session")
+  const mergedActivity = $derived.by(() => {
+    const out: { key: string; at: string; mark: string; text: string; count: number }[] = [];
+    for (const e of activity ?? []) {
+      const text = activityText(e);
+      const last = out[out.length - 1];
+      if (last && last.text === text && last.mark === activityMark(e)) last.count++;
+      else out.push({ key: e.key, at: e.at, mark: activityMark(e), text, count: 1 });
+    }
+    return out;
+  });
+
   function sourceLabel(src?: string): string {
     switch (src) {
       case 'tailscale':
@@ -483,7 +498,7 @@
 <div class="ov-wrap" class:editing class:narrow={ovWidth > 0 && ovWidth < 760} bind:clientWidth={ovWidth}>
   {#if editing}
     <div
-      class="tray card card-pad"
+      class="tray"
       class:over={overCol === 'tray'}
       role="region"
       aria-label={t('stack.hiddenSections')}
@@ -528,7 +543,7 @@
   {/if}
 
   {#if isAdmin() && setupCode?.found && setupCode.code}
-    <section class="card card-pad first-setup" aria-label={t('stack.firstSetup')}>
+    <section class="first-setup" aria-label={t('stack.firstSetup')}>
       <div class="fs-head">
         <div class="fs-title">
           <Icon name="key" />
@@ -592,7 +607,7 @@
         {#each visibleSections(col) as id, idx (id)}
           <section
             animate:flip={{ duration: prefersReducedMotion() ? 0 : 200 }}
-            class="card card-pad w"
+            class="w"
               class:drag={editing && dragId === id}
               draggable={editing}
               ondragstart={() => {
@@ -810,11 +825,11 @@
                     <p class="meta">{t('stack.activityEmpty')}</p>
                   {:else}
                     <div class="tl">
-                      {#each activity.slice(0, 4) as e (e.key)}
+                      {#each mergedActivity.slice(0, 4) as e (e.key)}
                         <div class="tl-row">
                           <span class="meta num when">{relTime(e.at)}</span>
-                          <span class="mark {activityMark(e)}"></span>
-                          <span class="tl-txt">{activityText(e)}</span>
+                          <span class="mark {e.mark}"></span>
+                          <span class="tl-txt">{e.count > 1 ? t('stack.activityRepeated', { count: e.count, text: e.text }) : e.text}</span>
                         </div>
                       {/each}
                     </div>
@@ -863,6 +878,10 @@
                     {/if}
                   </div>
                   <dl class="kv">
+                    <dt>{t('stack.metaHost')}</dt>
+                    <dd>{app.hosts.find((h) => h.id === app.host)?.name ?? app.host}</dd>
+                    <dt>{t('stack.metaPorts')}</dt>
+                    <dd class="mono">{stack.containers.flatMap((c) => c.ports ?? []).join(', ') || '–'}</dd>
                     <dt>{t('stack.folder')}</dt>
                     <dd class="mono">{stack.location || (stack.managed ? stack.name : '–')}</dd>
                     <dt>{t('stack.source')}</dt>
@@ -1032,10 +1051,12 @@
     align-items: center;
     gap: 6px;
     flex-wrap: wrap;
-    padding: 6px 10px;
+    padding: 10px 14px;
+    border-radius: var(--r-card);
+    background: var(--well);
   }
   .tray.over {
-    outline: 2px dashed var(--buoy);
+    outline: 2px dashed var(--primary);
     outline-offset: 2px;
   }
   .chip {
@@ -1058,28 +1079,33 @@
   }
   .two {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 320px;
-    gap: 8px;
+    grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr);
+    gap: 4px 30px;
     align-items: start;
   }
   .col {
     display: grid;
-    gap: 8px;
+    gap: 2px;
     align-content: start;
     min-height: 60px;
   }
   .col.over {
-    outline: 2px dashed var(--buoy);
+    outline: 2px dashed var(--primary);
     outline-offset: 4px;
     border-radius: var(--r-card);
   }
-  /* Patch 6: 14px card padding everywhere, small muted section titles so
-     the content (not the headings) carries the hierarchy. Short stagger on
-     entry (the global reduced-motion rule in app.css turns it off). */
+  /* Patch 7: sections are flat rows inside the one panel – no cards, just a
+     hairline between sections and denser padding. Short stagger on entry
+     (the global reduced-motion rule in app.css turns it off). */
   .w {
     position: relative;
-    padding: 14px;
+    padding: 14px 0 12px;
+    border-top: 1px solid var(--rope);
     animation: m23-stagger 200ms var(--ease-out) backwards;
+  }
+  .col .w:first-child {
+    border-top: 0;
+    padding-top: 4px;
   }
   .col .w:nth-child(2) {
     animation-delay: 30ms;
@@ -1091,7 +1117,9 @@
     animation-delay: 90ms;
   }
   .editing .w {
-    box-shadow: inset 0 0 0 1px var(--rope-stronger), 0 0 0 1px var(--buoy-wash);
+    box-shadow: inset 0 0 0 1px var(--rope-stronger);
+    border-radius: var(--r-card);
+    padding: 14px;
     cursor: grab;
   }
   .editing .w .wbody {
@@ -1126,11 +1154,9 @@
     margin-bottom: 5px;
   }
   .w .section-title {
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
-    color: var(--haze);
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--mist);
   }
   .sec-head .linkish {
     white-space: nowrap;
@@ -1148,8 +1174,8 @@
     align-items: center;
     gap: 7px;
     flex-wrap: wrap;
-    padding: 6px 9px;
-    border-radius: var(--r-md);
+    padding: 10px 14px;
+    border-radius: var(--r-card);
     background: var(--signal-wash);
     color: var(--signal-text);
     font-size: 13px;
@@ -1222,7 +1248,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     text-decoration: none;
   }
   .svc-url:hover {
@@ -1312,26 +1338,6 @@
     gap: 6px;
     flex-wrap: wrap;
   }
-  .seg {
-    display: inline-flex;
-    padding: 2px;
-    border-radius: var(--r-md);
-    background: var(--well);
-    box-shadow: inset 0 0 0 1px var(--rope);
-  }
-  .seg button {
-    border: 0;
-    background: transparent;
-    color: var(--mist);
-    font: 500 12px var(--font);
-    padding: 3px 8px;
-    border-radius: var(--r-sm);
-    cursor: pointer;
-  }
-  .seg button.on {
-    background: var(--pier-raised);
-    color: var(--foam);
-  }
   .img-rows {
     list-style: none;
     margin: 0;
@@ -1363,17 +1369,12 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     font: inherit;
     cursor: pointer;
   }
   .linkish:hover {
     text-decoration: underline;
-  }
-  .btn-sm {
-    height: 26px;
-    padding: 0 8px;
-    font-size: 12px;
   }
   @media (max-width: 1100px) {
     .two {
@@ -1386,8 +1387,9 @@
   .first-setup {
     display: grid;
     gap: 7px;
-    padding: 14px;
-    border-left: 3px solid var(--buoy);
+    padding: 12px 16px;
+    border-radius: var(--r-card);
+    background: var(--primary-wash);
   }
   .fs-head {
     display: flex;

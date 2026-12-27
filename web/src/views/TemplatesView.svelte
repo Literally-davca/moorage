@@ -176,8 +176,8 @@
     flex-wrap: wrap;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .problems-wrap {
@@ -240,12 +240,12 @@
     cursor: pointer;
   }
   .chip[aria-pressed='true'] {
-    background: var(--buoy-wash);
-    border-color: var(--buoy);
+    background: var(--primary-wash);
+    border-color: var(--primary);
     color: var(--foam);
   }
   .chip:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .grid {
@@ -268,8 +268,8 @@
   a.tpl:focus-visible {
     outline: none;
     box-shadow:
-      0 0 0 2px var(--buoy),
-      0 0 0 5px var(--buoy-wash);
+      0 0 0 2px var(--primary),
+      0 0 0 5px var(--primary-wash);
   }
   .top {
     display: flex;
@@ -298,7 +298,7 @@
     box-shadow: 0 0 0 1px var(--rope-stronger);
   }
   button.set:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .broken .desc {

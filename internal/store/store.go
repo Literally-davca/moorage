@@ -851,6 +851,31 @@ var migrations = []string{
 		user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
 		mode TEXT NOT NULL DEFAULT 'ask'
 	);`,
+	// Patch 7: memory scope (global, or per host+stack) and chat history on the
+	// server, per user. Existing memories become global (the column defaults).
+	// Chat messages keep only the user/assistant text: attachments, thinking and
+	// tool results are never stored.
+	`ALTER TABLE assistant_memories ADD COLUMN scope TEXT NOT NULL DEFAULT 'global';
+	ALTER TABLE assistant_memories ADD COLUMN host_id TEXT NOT NULL DEFAULT '';
+	ALTER TABLE assistant_memories ADD COLUMN stack TEXT NOT NULL DEFAULT '';
+	CREATE TABLE assistant_chats (
+		id INTEGER PRIMARY KEY,
+		user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+		title TEXT NOT NULL DEFAULT '',
+		host_id TEXT NOT NULL DEFAULT '',
+		stack TEXT NOT NULL DEFAULT '',
+		created INTEGER NOT NULL,
+		updated INTEGER NOT NULL
+	);
+	CREATE INDEX assistant_chats_user ON assistant_chats(user_id, updated DESC, id DESC);
+	CREATE TABLE assistant_chat_messages (
+		id INTEGER PRIMARY KEY,
+		chat_id INTEGER NOT NULL REFERENCES assistant_chats(id) ON DELETE CASCADE,
+		role TEXT NOT NULL,
+		text TEXT NOT NULL,
+		created INTEGER NOT NULL
+	);
+	CREATE INDEX assistant_chat_messages_chat ON assistant_chat_messages(chat_id, id);`,
 }
 
 // Open opens (and migrates) moorage.db in dataDir.

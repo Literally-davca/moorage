@@ -282,7 +282,7 @@
     cursor: pointer;
   }
   .kind.on {
-    box-shadow: inset 0 0 0 2px var(--buoy);
+    box-shadow: inset 0 0 0 2px var(--primary);
   }
   .kind input {
     position: absolute;
@@ -339,8 +339,8 @@
     color: var(--afloat-text);
   }
   .cert-badge.warn {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
   .cert-badge.error {
     background: var(--adrift-wash);

@@ -439,8 +439,8 @@
     gap: 12px;
   }
   .title {
-    font-size: 20px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
   }
   .section-title {
     font-size: 13px;

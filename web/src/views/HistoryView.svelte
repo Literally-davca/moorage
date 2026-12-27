@@ -496,12 +496,12 @@
     cursor: pointer;
   }
   .chip[aria-pressed='true'] {
-    background: var(--buoy-wash);
-    border-color: var(--buoy);
+    background: var(--primary-wash);
+    border-color: var(--primary);
     color: var(--foam);
   }
   .chip:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 1px;
   }
   .window {
@@ -605,10 +605,10 @@
     background: var(--rope);
   }
   .entry.sel {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
   }
   .entry:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: -2px;
   }
   .time {
@@ -627,7 +627,7 @@
     color: var(--mist);
   }
   .kind.restore {
-    color: var(--buoy-text);
+    color: var(--primary-text);
   }
   .kind.external {
     color: var(--signal-text);
@@ -677,7 +677,7 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     cursor: pointer;
     font-size: inherit;
   }
@@ -766,7 +766,7 @@
     cursor: pointer;
   }
   .deploy input {
-    accent-color: var(--buoy);
+    accent-color: var(--primary);
     width: 16px;
     height: 16px;
   }

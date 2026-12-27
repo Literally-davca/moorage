@@ -411,7 +411,7 @@
     align-items: center;
     gap: 5px;
     font-size: 13px;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     text-decoration: none;
     max-width: 280px;
   }

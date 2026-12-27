@@ -275,8 +275,8 @@
     height: 10px;
     margin-right: 6px;
     border-radius: 50%;
-    border: 2px solid var(--buoy-wash);
-    border-top-color: var(--buoy);
+    border: 2px solid var(--primary-wash);
+    border-top-color: var(--primary);
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin {

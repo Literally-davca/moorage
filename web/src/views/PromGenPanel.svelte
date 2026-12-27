@@ -280,9 +280,9 @@
     box-shadow: inset 0 0 0 1px var(--rope);
   }
   .stab[aria-selected='true'] {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    background: var(--primary-wash);
+    color: var(--primary-text);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .controls {
     display: grid;
@@ -300,9 +300,9 @@
     align-items: center;
   }
   .btn.active {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    background: var(--primary-wash);
+    color: var(--primary-text);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .snip-head {
     display: flex;

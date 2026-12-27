@@ -152,8 +152,8 @@
     font-size: 11px;
     padding: 1px 8px;
     border-radius: 999px;
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
   .pending {
     display: flex;

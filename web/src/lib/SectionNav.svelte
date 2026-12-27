@@ -26,7 +26,7 @@
 </script>
 
 <div class="sec-page">
-  <nav class="card sec-nav" aria-label={label}>
+  <nav class="sec-nav" aria-label={label}>
     {#if problems.length}
       <p class="attn">
         <strong>{problems.length} need{problems.length === 1 ? 's' : ''} attention</strong>
@@ -50,39 +50,38 @@
 </div>
 
 <style>
+  /* patch 7: section rows inside the one panel, like Settings */
   .sec-page {
     display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: 204px minmax(0, 1fr);
+    gap: 30px;
     align-items: start;
   }
   .sec-nav {
     position: sticky;
-    top: 62px;
+    top: 16px;
     display: grid;
     gap: 1px;
-    padding: 8px;
   }
   .sec-body {
     min-width: 0;
     display: grid;
-    gap: 12px;
+    gap: 18px;
     align-content: start;
   }
   .attn {
     margin: 0 0 6px;
-    padding: 8px 10px;
+    padding: 8px 12px;
     border-radius: var(--r-md);
-    background: var(--well);
-    color: var(--mist);
-    font-size: 12px;
+    background: var(--signal-wash);
+    color: var(--signal-text);
+    font-size: 12.5px;
   }
   .attn strong {
-    color: var(--signal);
-    font-weight: 600;
+    font-weight: 500;
   }
   .sect {
-    padding: 10px 10px 4px;
+    padding: 12px 12px 3px;
     color: var(--murk);
     font: 600 11px var(--font);
     text-transform: uppercase;
@@ -91,22 +90,22 @@
   .item {
     display: flex;
     align-items: center;
-    gap: 8px;
-    min-height: 32px;
-    padding: 0 10px;
-    border-radius: var(--r-md);
+    gap: 9px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 999px;
     color: var(--mist);
     font-size: 13px;
     text-decoration: none;
   }
   .item:hover {
-    background: var(--rope);
+    background: var(--well);
     color: var(--foam);
     text-decoration: none;
   }
   .item[aria-current='page'] {
-    background: var(--buoy-wash);
-    color: var(--foam);
+    background: var(--primary-wash);
+    color: var(--rail-cur-ink);
     font-weight: 500;
   }
   .lbl {
@@ -123,10 +122,10 @@
     color: var(--haze);
   }
   .note.ok {
-    color: var(--afloat);
+    color: var(--afloat-text);
   }
   .note.warn {
-    color: var(--signal);
+    color: var(--signal-text);
   }
   .note.bad {
     color: var(--adrift-text);

@@ -400,7 +400,7 @@
   </section>
 
   {#if isAdmin() && (showAdd || joined)}
-  <section class="card card-pad add" bind:this={addCard}>
+  <section class="add" bind:this={addCard}>
     <h2 class="section-title">Add a host</h2>
     {#if !acceptsAgents}
       <p class="meta">The agent port is off on this hub. Set <code>MOORAGE_AGENT_LISTEN</code> (for example <code>:5081</code>) and restart Moorage.</p>
@@ -467,7 +467,7 @@
 
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
 
-  <section class="card list" aria-label="Hosts">
+  <section class="list" aria-label="Hosts">
     {#if !hosts}
       <div class="row"><SkeletonRows rows={3} /></div>
     {:else if hosts.length === 0}
@@ -599,7 +599,7 @@
   {/if}
 
   {#if isAdmin() && pruneHost}
-    <section class="card card-pad prune-card">
+    <section class="prune-card">
       <div class="head-bar">
         <h2 class="section-title">Disk cleanup · {pruneHost.name}</h2>
         <button type="button" class="btn btn-ghost" onclick={() => (pruneHost = null)}><Icon name="x" /> Close</button>
@@ -647,7 +647,7 @@
     <SystemUpdates primaryBusy={wdDirty || editing !== null} onUpdateAvail={(v) => (sysUpdateAvail = v)} />
 
     {#if pending.length}
-      <section class="card card-pad pending" aria-label="Open join tokens">
+      <section class="pending" aria-label="Open join tokens">
         <h2 class="section-title">Open join tokens</h2>
         <ul class="pending-list">
           {#each pending as t (t.id)}
@@ -666,7 +666,7 @@
       </section>
     {/if}
 
-    <form class="card card-pad watchdog" onsubmit={saveWatchdog}>
+    <form class="watchdog" onsubmit={saveWatchdog}>
       <div class="wd-head">
         <div class="wd-summary">
           <h2 class="section-title">Hub watchdog</h2>
@@ -791,7 +791,17 @@
   .hosts {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
+    gap: 18px;
+  }
+  /* patch 7: sections are flat rows in the panel, split by hairlines */
+  .hosts > section + section,
+  .hosts > form {
+    border-top: 1px solid var(--rope);
+    padding-top: 16px;
+  }
+  .hosts > .head {
+    border-top: 0;
+    padding-top: 0;
   }
   .ext-link {
     display: inline-flex;
@@ -799,7 +809,7 @@
     gap: 4px;
     font-size: 12px;
     font-weight: 500;
-    color: var(--buoy-text);
+    color: var(--primary-text);
   }
   .head {
     padding: 2px 2px 0;
@@ -829,20 +839,25 @@
     gap: 8px;
   }
   .title {
-    font-size: 18px;
-    font-weight: 600;
-    letter-spacing: -0.015em;
+    font-size: 21px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
   }
   .list {
-    padding: 2px 0;
+    padding: 0;
   }
-  /* patch 6: one compact line per host — status, name, meta, actions right */
+  /* one compact row per host — status, name, meta, quiet actions right */
   .row {
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-height: 44px;
-    padding: 6px 14px;
+    gap: 11px;
+    min-height: 46px;
+    padding: 7px 10px;
+    margin: 0 -10px;
+    border-radius: var(--r-md);
+  }
+  .row:hover {
+    background: var(--well);
   }
   .more {
     position: relative;
@@ -906,7 +921,7 @@
     font-weight: 500;
     padding: 0 7px;
     border-radius: 999px;
-    background: var(--rope);
+    background: var(--becalmed-wash);
     color: var(--mist);
   }
   .tag.ro {
@@ -941,8 +956,8 @@
     gap: 2px;
   }
   .row-actions .btn {
-    height: 28px;
-    padding: 0 8px;
+    height: 29px;
+    padding: 0 11px;
     font-size: 12.5px;
   }
   .danger {
@@ -1022,7 +1037,7 @@
     cursor: pointer;
   }
   .check input {
-    accent-color: var(--buoy);
+    accent-color: var(--primary);
     width: 16px;
     height: 16px;
   }

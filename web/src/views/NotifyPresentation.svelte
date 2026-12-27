@@ -181,12 +181,12 @@
     box-shadow: inset 0 0 0 1px var(--rope-stronger);
   }
   .seg button.on {
-    background: var(--buoy-wash);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    background: var(--primary-wash);
+    box-shadow: inset 0 0 0 1px var(--primary);
     color: var(--foam);
   }
   .seg button:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .pname {
@@ -225,7 +225,7 @@
     padding: 10px 12px;
     border-radius: var(--r-md);
     background: var(--well);
-    box-shadow: inset 3px 0 0 var(--buoy), inset 0 0 0 1px var(--rope);
+    box-shadow: inset 3px 0 0 var(--primary), inset 0 0 0 1px var(--rope);
     display: grid;
     gap: 6px;
     min-width: 0;
@@ -309,7 +309,7 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    color: var(--buoy-text);
+    color: var(--primary-text);
   }
   .raw-toggle {
     margin-top: 6px;

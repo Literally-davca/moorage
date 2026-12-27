@@ -1293,6 +1293,8 @@ export interface AssistantSettings {
   keysSet?: Record<string, boolean>;
   /** M19I: show the model's thinking (never stored). */
   showThinking?: boolean;
+  /** Patch 7: live (open while streaming), collapsed, or off. */
+  thinkingDisplay?: 'live' | 'collapsed' | 'off';
   /** Patch 4: default thinking depth; a chat may override it per message. */
   thinkingEffort?: AssistantEffort;
   /** Patch 5: retry once on this provider+model when the chosen one fails. */
@@ -1304,8 +1306,33 @@ export interface AssistantMemory {
   id: number;
   text: string;
   source: 'user' | 'assistant';
+  /** Patch 7: global (every chat) or stack (only chats about that host+stack). */
+  scope: 'global' | 'stack';
+  hostId?: string;
+  stack?: string;
   created: string;
   updated: string;
+}
+export interface AssistantMemoryInput {
+  text: string;
+  scope?: 'global' | 'stack';
+  hostId?: string;
+  stack?: string;
+}
+/** Patch 7: one saved conversation of the signed-in user. */
+export interface AssistantChatSummary {
+  id: number;
+  title: string;
+  hostId?: string;
+  stack?: string;
+  messageCount: number;
+  created: string;
+  updated: string;
+}
+export interface AssistantChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  created: string;
 }
 export type AssistantMemoryMode = 'ask' | 'auto' | 'off';
 export interface AssistantMemoryState {
@@ -1337,6 +1364,7 @@ export interface AssistantStatus {
   model?: string;
   default?: { provider: string; model: string };
   showThinking?: boolean;
+  thinkingDisplay?: 'live' | 'collapsed' | 'off';
   thinkingEffort?: AssistantEffort;
   tokenLimit?: number;
   tokensUsed?: number;
@@ -1413,7 +1441,7 @@ export interface AssistantEvent {
   links?: AssistantLink[];
   choice?: { question: string; options: string[] };
   /** Patch 5: a proposed, saved or forgotten memory. */
-  memory?: { id?: number; text: string; state: 'proposed' | 'saved' | 'forgotten' };
+  memory?: { id?: number; text: string; state: 'proposed' | 'saved' | 'forgotten'; scope?: 'global' | 'stack'; hostId?: string; stack?: string };
   code?: string;
   detail?: string;
   model?: string;
@@ -2364,11 +2392,25 @@ export const api = {
   deleteAssistantCommand: (name: string) => request<void>('DELETE', `/api/assistant/commands/${enc(name)}`),
   /** Patch 5: the signed-in user's assistant memory. */
   assistantMemory: () => request<AssistantMemoryState>('GET', '/api/assistant/memory'),
-  addAssistantMemory: (text: string) => request<{ memory: AssistantMemory; created: boolean }>('POST', '/api/assistant/memory', { text }),
-  updateAssistantMemory: (id: number, text: string) => request<{ memory: AssistantMemory }>('PUT', `/api/assistant/memory/${id}`, { text }),
+  addAssistantMemory: (input: string | AssistantMemoryInput) =>
+    request<{ memory: AssistantMemory; created: boolean }>('POST', '/api/assistant/memory', typeof input === 'string' ? { text: input } : input),
+  updateAssistantMemory: (id: number, input: string | AssistantMemoryInput) =>
+    request<{ memory: AssistantMemory }>('PUT', `/api/assistant/memory/${id}`, typeof input === 'string' ? { text: input } : input),
   deleteAssistantMemory: (id: number) => request<void>('DELETE', `/api/assistant/memory/${id}`),
   clearAssistantMemory: () => request<{ deleted: number }>('DELETE', '/api/assistant/memory'),
   setAssistantMemoryMode: (mode: AssistantMemoryMode) => request<AssistantMemoryState>('PUT', '/api/assistant/memory/mode', { mode }),
+  /** Patch 7: chat history on the server, per signed-in user. */
+  assistantChats: () => request<{ chats: AssistantChatSummary[]; max: number }>('GET', '/api/assistant/chats'),
+  assistantChat: (id: number) =>
+    request<{ chat: AssistantChatSummary; messages: AssistantChatMessage[] }>('GET', `/api/assistant/chats/${id}`),
+  saveAssistantChat: (id: number | null, hostId: string, stack: string, messages: { role: string; text: string }[]) =>
+    request<{ chat: AssistantChatSummary }>(id ? 'PUT' : 'POST', id ? `/api/assistant/chats/${id}` : '/api/assistant/chats', {
+      hostId,
+      stack,
+      messages,
+    }),
+  deleteAssistantChat: (id: number) => request<void>('DELETE', `/api/assistant/chats/${id}`),
+  clearAssistantChats: () => request<{ deleted: number }>('DELETE', '/api/assistant/chats'),
   problemsSummary: () => request<unknown>('GET', '/api/problems'),
   tailscaleStatus: () =>
     request<{ available: boolean; reason?: string; dnsName?: string; entries: { port: number; url: string; target: string; moorage: boolean }[] }>(

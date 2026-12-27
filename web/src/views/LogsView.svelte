@@ -167,8 +167,8 @@
     flex-wrap: wrap;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .actions {
@@ -187,9 +187,9 @@
     max-width: 280px;
   }
   .btn.active {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    background: var(--primary-wash);
+    color: var(--primary-text);
+    box-shadow: inset 0 0 0 1px var(--primary);
   }
   .panes {
     display: grid;

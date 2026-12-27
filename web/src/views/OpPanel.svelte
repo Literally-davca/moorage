@@ -99,7 +99,7 @@
   }
   .op-bar {
     height: 2px;
-    background: linear-gradient(90deg, transparent 0%, var(--buoy) 50%, transparent 100%);
+    background: linear-gradient(90deg, transparent 0%, var(--primary) 50%, transparent 100%);
     background-size: 40% 100%;
     background-repeat: no-repeat;
     animation: op-sweep 1.2s ease-in-out infinite;
@@ -116,8 +116,8 @@
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    border: 2px solid var(--buoy-wash);
-    border-top-color: var(--buoy);
+    border: 2px solid var(--primary-wash);
+    border-top-color: var(--primary);
     animation: spin 0.8s linear infinite;
   }
   @keyframes spin {

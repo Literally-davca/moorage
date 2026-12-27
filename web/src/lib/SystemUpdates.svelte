@@ -214,7 +214,7 @@
   }
 </script>
 
-<section class="card card-pad sysupd" aria-label="Moorage updates">
+<section class="sysupd" aria-label="Moorage updates">
   <div class="su-head">
     <div>
       <h2 class="section-title">Moorage updates</h2>
@@ -421,19 +421,18 @@
     display: flex;
     align-items: flex-start;
     gap: 8px;
-    padding: 8px 12px;
-    border-radius: var(--r-md);
+    padding: 10px 14px;
+    border-radius: var(--r-card);
     font-size: 13px;
     background: var(--signal-wash);
     color: var(--signal-text);
   }
+  /* patch 7: release notes render as plain markdown in the panel,
+     no nested (dark) box around them */
   .su-release {
-    padding: 10px 12px;
-    border-radius: var(--r-md);
-    background: var(--well);
-    box-shadow: inset 0 0 0 1px var(--rope);
+    padding: 4px 0 2px;
     display: grid;
-    gap: 6px;
+    gap: 8px;
   }
   .su-rel-top {
     display: flex;

@@ -3,17 +3,21 @@
   import EffortPicker from './EffortPicker.svelte';
   import ModelPicker from './ModelPicker.svelte';
   import AssistantChat from './AssistantChat.svelte';
+  import AssistantHistory from './AssistantHistory.svelte';
+  import { t } from './i18n/index.svelte';
   import { app, go } from './state.svelte';
   import { chat, reset, revoke, loadStatus, loadCommands } from './assistantStore.svelte';
 
   // The assistant panel (M18G, M19E): docked on the right from 1280 px (the page gets
   // narrower), an overlay below, full screen under 768 px. Expand opens the same chat on
   // #/assistant. The chat lives in assistantChat.svelte.ts, so it survives page changes.
-  // Patch 6: ~360 px by default (OW side-panel width) and collapsible to a slim
-  // rail; the collapsed state is remembered for the session only. The chat
-  // stays mounted while collapsed, so streaming/scroll state is untouched.
+  // Patch 6: collapsible to a slim rail; the collapsed state is remembered
+  // for the session only. The chat stays mounted while collapsed, so
+  // streaming/scroll state is untouched.
+  // Patch 7: narrower still (340 px, OW side panel) on a white/light surface,
+  // with the saved-chat history one click away in the header.
 
-  const MIN_W = 320;
+  const MIN_W = 300;
   const MAX_W = 560;
   const RAIL_W = 44;
   let width = $state(readWidth());
@@ -28,13 +32,13 @@
 
   function readWidth(): number {
     try {
-      // v2: patch 6 narrowed the default; an old 420+ preference is not kept
-      const n = Number(localStorage.getItem('moorage-assistant-width-2'));
+      // v3: patch 7 narrowed the default again; older preferences are not kept
+      const n = Number(localStorage.getItem('moorage-assistant-width-3'));
       if (n >= MIN_W && n <= MAX_W) return n;
     } catch {
       /* storage blocked */
     }
-    return 360;
+    return 340;
   }
   function readCollapsed(): boolean {
     try {
@@ -67,6 +71,7 @@
     }
   });
 
+  let showHistory = $state(false);
   let dragging = $state(false);
   function startDrag(e: PointerEvent) {
     dragging = true;
@@ -79,7 +84,7 @@
   function endDrag() {
     dragging = false;
     try {
-      localStorage.setItem('moorage-assistant-width-2', String(width));
+      localStorage.setItem('moorage-assistant-width-3', String(width));
     } catch {
       /* storage blocked */
     }
@@ -124,7 +129,7 @@
     class:railed
     class:dragging
     style:width={mobile ? undefined : panelW + 'px'}
-    aria-label="Assistant"
+    aria-label={t('assistant.title')}
     onkeydown={onKey}
   >
     {#if !mobile && !railed}
@@ -133,7 +138,7 @@
         class="grip"
         role="separator"
         aria-orientation="vertical"
-        aria-label="Resize the assistant"
+        aria-label={t('assistant.resizePanel')}
         aria-valuemin={MIN_W}
         aria-valuemax={MAX_W}
         aria-valuenow={width}
@@ -145,22 +150,33 @@
       ></div>
     {/if}
     <header class="ahead">
-      <strong><Icon name="wand" /> <span class="ahead-title">Assistant</span>{#if railed && chat.busy}<span class="rail-busy" aria-label="Working"></span>{/if}</strong>
+      <strong><Icon name="wand" /> <span class="ahead-title">{t('assistant.title')}</span>{#if railed && chat.busy}<span class="rail-busy" aria-label="Working"></span>{/if}</strong>
       {#if !mobile}
         <button
           type="button"
           class="btn btn-ghost btn-sm btn-icon"
           onclick={toggleCollapsed}
           aria-expanded={!railed}
-          aria-label={railed ? 'Expand assistant' : 'Collapse assistant'}
-          title={railed ? 'Expand assistant' : 'Collapse assistant'}
+          aria-label={railed ? t('assistant.expandPanel') : t('assistant.collapsePanel')}
+          title={railed ? t('assistant.expandPanel') : t('assistant.collapsePanel')}
         >
           <Icon name={railed ? 'chevronLeft' : 'chevronRight'} />
         </button>
       {/if}
-      <button type="button" class="btn btn-ghost btn-sm hide-railed" onclick={reset} title="New chat (Ctrl+Shift+O)" disabled={chat.items.length === 0}>New chat</button>
-      <button type="button" class="btn btn-ghost btn-sm btn-icon hide-railed" onclick={() => go('assistant')} aria-label="Expand to a page"><Icon name="maximize" /></button>
-      <button type="button" class="btn btn-ghost btn-sm btn-icon hide-railed" onclick={close} aria-label="Close assistant (Esc)"><Icon name="x" /></button>
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm btn-icon hide-railed"
+        class:hist-on={showHistory}
+        onclick={() => (showHistory = !showHistory)}
+        aria-expanded={showHistory}
+        aria-label={t('assistant.history')}
+        title={t('assistant.history')}
+      >
+        <Icon name="history" />
+      </button>
+      <button type="button" class="btn btn-ghost btn-sm hide-railed" onclick={() => { showHistory = false; reset(); }} title="{t('assistant.newChat')} (Ctrl+Shift+O)" disabled={chat.items.length === 0 && chat.chatId === null}>{t('assistant.newChat')}</button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon hide-railed" onclick={() => go('assistant')} aria-label={t('assistant.expandPage')}><Icon name="maximize" /></button>
+      <button type="button" class="btn btn-ghost btn-sm btn-icon hide-railed" onclick={close} aria-label={t('assistant.closePanel')}><Icon name="x" /></button>
     </header>
     <div class="sub">
       <ModelPicker />
@@ -170,24 +186,43 @@
       {/each}
       {#if tokenWarn}<span class="meta warn">{tokenWarn}</span>{/if}
     </div>
-    <AssistantChat />
+    {#if showHistory && !railed}
+      <div class="hist-wrap"><AssistantHistory compact onopen={() => (showHistory = false)} /></div>
+    {:else}
+      <AssistantChat />
+    {/if}
   </aside>
 {/if}
 
 <style>
   .assistant {
     position: fixed;
-    right: 8px;
-    top: 46px;
-    bottom: 8px;
-    max-width: calc(100vw - 16px);
+    right: 14px;
+    top: 68px;
+    bottom: 14px;
+    max-width: calc(100vw - 28px);
     z-index: 60;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto auto 1fr;
     gap: 5px;
     padding: 10px 12px;
+    /* Patch 7: the OW panel is a white sheet in light mode; --card is that
+       white, and its dark mirror keeps the same layering. */
+    background: var(--card);
+    border-radius: var(--r-panel);
+    box-shadow: var(--lift-raised);
     transition: width 180ms var(--ease-out);
+  }
+  .hist-wrap {
+    min-height: 0;
+    overflow: auto;
+    display: grid;
+    align-content: start;
+  }
+  .hist-on {
+    background: var(--asst-input);
+    color: var(--asst-think-head);
   }
   .assistant.dragging {
     transition: none;
@@ -199,6 +234,7 @@
     grid-template-rows: auto;
   }
   .assistant.railed .sub,
+  .assistant.railed .hist-wrap,
   .assistant.railed :global(.chat),
   .assistant.railed .ahead-title,
   .assistant.railed .hide-railed {
@@ -217,7 +253,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--buoy);
+    background: var(--primary);
     animation: rail-pulse 1.2s ease-in-out infinite;
   }
   @keyframes rail-pulse {
@@ -248,7 +284,7 @@
     cursor: col-resize;
   }
   .grip:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
   }
   .ahead {
     display: flex;

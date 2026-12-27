@@ -91,7 +91,7 @@
     background: var(--rope);
   }
   .more:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .pop {

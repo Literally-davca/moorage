@@ -2,11 +2,10 @@
   import { dismiss, menuKeys } from '../lib/dismiss';
   import { untrack } from 'svelte';
   import { api, engineLabel, type HostEntry, type HostInfo, type StackSummary } from '../lib/api';
-  import { app, canEdit, currentHost, go, isAdmin, link, monitoringBadge, setHost, toggleTheme, updatesBadge, type NavBadge } from '../lib/state.svelte';
+  import { app, currentHost, go, isAdmin, link, monitoringBadge, setHost, toggleTheme, updatesBadge, type NavBadge } from '../lib/state.svelte';
   import Icon, { type IconName } from '../lib/Icon.svelte';
   import StackDetail from './StackDetail.svelte';
   import NewStack from './NewStack.svelte';
-  import StackActionBar from './StackActionBar.svelte';
   import Home from './Home.svelte';
   import SettingsView from './SettingsView.svelte';
   import MonitoringView from './MonitoringView.svelte';
@@ -101,32 +100,8 @@
   let stacks = $state<StackSummary[] | null>(null);
   let listError = $state('');
   let host = $state<HostInfo | null>(null);
-  let query = $state('');
-  let navOpen = $state(false);
   let hostMenu = $state(false);
   let hostsLoaded = $state(false);
-  let searchInput = $state<HTMLInputElement | null>(null);
-  let sideCollapsed = $state(false);
-  try {
-    sideCollapsed = localStorage.getItem('moorage-sidebar-collapsed') === '1';
-  } catch {
-    /* ignore */
-  }
-  function toggleSidebar() {
-    sideCollapsed = !sideCollapsed;
-    try {
-      localStorage.setItem('moorage-sidebar-collapsed', sideCollapsed ? '1' : '0');
-    } catch {
-      /* ignore */
-    }
-  }
-  function stackInitials(name: string): string {
-    const clean = name.replace(/[^a-zA-Z0-9]+/g, ' ').trim();
-    if (!clean) return name.slice(0, 2).toLowerCase() || 'st';
-    const parts = clean.split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toLowerCase();
-    return parts[0].slice(0, 2).toLowerCase();
-  }
 
   const cur = $derived(currentHost());
   let availUpdateVer = $state('');
@@ -151,14 +126,18 @@
     return '#/settings/general';
   }
 
-  // M21D: pages live in the sidebar above the stacks (no top row, so nothing folds or overlaps).
-  type PageLink = { href: string; label: string; icon: IconName; current: boolean; badge?: NavBadge };
+  // Patch 7: one navigation level – a 64px icon rail (Home / Logs / Checks /
+  // Updates / Assistant / Settings) instead of the top row + stack sidebar.
+  // Checks is the monitoring page, Updates the image updates page, Assistant
+  // its full page (#/assistant); the panel still opens with Ctrl+J. Stacks are
+  // reached through Home, Ctrl+K and the pill strip above a stack detail.
+  type PageLink = { href: string; label: string; icon: IconName; current: boolean; badge?: NavBadge; id?: string };
   const pages = $derived<PageLink[]>([
-    { href: link(''), label: t('nav.home'), icon: 'home', current: app.route.page === 'home' },
+    { href: link(''), label: t('nav.home'), icon: 'home', current: app.route.page === 'home' || app.route.page === 'stack' || app.route.page === 'new' },
     { href: link('logs'), label: t('nav.logs'), icon: 'logs', current: app.route.page === 'logs' },
-    { href: '#/monitoring/checks', label: t('nav.monitoring'), icon: 'pulse', current: onMonitoring, badge: monitoringBadge() },
-    { href: link('deps'), label: t('nav.dependencies'), icon: 'hierarchy', current: app.route.page === 'deps' },
-    { href: '#/updates', label: t('nav.imageUpdates'), icon: 'cloudDown', current: app.route.page === 'updates', badge: updatesBadge() },
+    { href: '#/monitoring/checks', label: t('nav.checks'), icon: 'pulse', current: onMonitoring, badge: monitoringBadge() },
+    { href: '#/updates', label: t('nav.updates'), icon: 'cloudDown', current: app.route.page === 'updates', badge: updatesBadge() },
+    { href: '#/assistant', label: t('nav.assistant'), icon: 'wand', current: app.route.page === 'assistant' || chat.open, id: 'assistant-toggle' },
     {
       // with MCP drafts or HA MQTT commands waiting, Settings leads straight to them; else
       // to the first section with a problem (M21D), else General
@@ -435,90 +414,12 @@
     app.restarting = null;
   }
 
-  const filtered = $derived.by(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return stacks ?? [];
-    return (stacks ?? []).filter((s) => {
-      const hay = [s.name, s.displayName, s.coolifyProject, ...(s.urls ?? [])].filter(Boolean).join(' ').toLowerCase();
-      return hay.includes(q);
-    });
-  });
-
-  // Select mode (checkboxes + action bar): off by default, admins who can edit only, scoped to
-  // the current host. The collapsed sidebar has no room for it.
-  let selectMode = $state(false);
-  let picked = $state<string[]>([]);
-  let pickRunning = $state(false);
-  const canSelect = $derived(isAdmin() && canEdit() && (stacks ?? []).some((s) => s.managed && !s.self));
-  const selecting = $derived(selectMode && canSelect && !sideCollapsed);
-  $effect(() => {
-    void app.host;
-    selectMode = false;
-    picked = [];
-  });
-  $effect(() => {
-    // drop names that vanished (removed stack, search narrowed nothing: picks survive the search)
-    const have = new Set((stacks ?? []).map((s) => s.name));
-    if (stacks && picked.some((n) => !have.has(n))) picked = picked.filter((n) => have.has(n));
-  });
-  function togglePick(name: string) {
-    picked = picked.includes(name) ? picked.filter((n) => n !== name) : [...picked, name];
-  }
-
-  const hasCoolifyGroups =$derived(filtered.some((s) => !!s.coolifyUuid || !!s.coolifyProject));
-  let collapsedGroups = $state<Record<string, boolean>>({});
-  try {
-    const raw = localStorage.getItem('moorage-sidebar-groups');
-    if (raw) collapsedGroups = JSON.parse(raw) as Record<string, boolean>;
-  } catch {
-    /* ignore */
-  }
-  function toggleGroup(key: string) {
-    collapsedGroups = { ...collapsedGroups, [key]: !collapsedGroups[key] };
-    try {
-      localStorage.setItem('moorage-sidebar-groups', JSON.stringify(collapsedGroups));
-    } catch {
-      /* ignore */
-    }
-  }
-
-  const groupedStacks = $derived.by(() => {
-    if (!hasCoolifyGroups) return [] as { key: string; label: string; items: StackSummary[] }[];
-    const managed: StackSummary[] = [];
-    const coolifyByProj = new Map<string, StackSummary[]>();
-    const coolifySys: StackSummary[] = [];
-    const other: StackSummary[] = [];
-    for (const s of filtered) {
-      if (s.managed) {
-        managed.push(s);
-      } else if (s.coolifyUuid || s.coolifyProject) {
-        const proj = s.coolifyProject || 'Coolify';
-        const list = coolifyByProj.get(proj) ?? [];
-        list.push(s);
-        coolifyByProj.set(proj, list);
-      } else if (s.name === 'coolify' || s.name === 'coolify-proxy') {
-        coolifySys.push(s);
-      } else {
-        other.push(s);
-      }
-    }
-    const groups: { key: string; label: string; items: StackSummary[] }[] = [];
-    if (managed.length) groups.push({ key: 'managed', label: t('shell.groupManaged'), items: managed });
-    for (const proj of [...coolifyByProj.keys()].sort((a, b) => a.localeCompare(b))) {
-      const items = [...(coolifyByProj.get(proj) ?? [])].sort((a, b) =>
-        (a.displayName || a.name).localeCompare(b.displayName || b.name),
-      );
-      groups.push({ key: `coolify:${proj}`, label: t('shell.groupCoolifyProject', { project: proj }), items });
-    }
-    if (coolifySys.length) groups.push({ key: 'coolify-system', label: t('shell.groupCoolifySystem'), items: coolifySys });
-    if (other.length) groups.push({ key: 'other', label: t('shell.groupOther'), items: other });
-    return groups;
-  });
   const counts = $derived({
     up: (stacks ?? []).filter((s) => s.status === 'up').length,
     issues: (stacks ?? []).filter((s) => s.status === 'down' || s.status === 'degraded').length,
   });
   const selected = $derived(app.route.page === 'stack' ? app.route.name : '');
+  const avatarInitial = $derived((app.user?.username ?? '?').slice(0, 1).toUpperCase());
 
   export async function refresh() {
     loadHosts();
@@ -592,7 +493,6 @@
   // close the mobile nav after navigating
   $effect(() => {
     app.route;
-    navOpen = false;
     hostMenu = false;
     userMenu = false;
   });
@@ -609,179 +509,107 @@
   }
 </script>
 
-<div class="shell" class:nav-open={navOpen}>
-  <header class="topnav panel">
-    <button class="btn btn-ghost nav-toggle" onclick={() => (navOpen = !navOpen)} aria-expanded={navOpen} aria-label={t('nav.toggleStacksMenu')}>
-      <Icon name={navOpen ? 'x' : 'menu'} />
-    </button>
-    <a class="brand" href={link('')} aria-label={t('nav.brandHome')}>
-      <span class="logo"><Icon name="anchor" /></span>
-      <span class="word">Moorage</span>
-    </a>
-    <nav class="top-pages" aria-label={t('nav.pages')}>
-      {#each pages as p (p.href)}
-        <a class="pg" href={p.href} aria-current={p.current ? 'page' : undefined} title={p.label}>
-          <Icon name={p.icon} />
-          <span class="t">{p.label}</span>
+<div class="shell">
+  <aside class="rail" aria-label={t('nav.railLabel')}>
+    <a class="logo" href={link('')} aria-label={t('nav.brandHome')} title="Moorage"><Icon name="anchor" /></a>
+    <nav class="rail-nav" aria-label={t('nav.pages')}>
+      {#each pages as p (p.href + p.label)}
+        <a class="rail-item" id={p.id} href={p.href} aria-current={p.current ? 'page' : undefined} title={p.label}>
+          <span class="rail-ic"><Icon name={p.icon} /></span>
+          <span class="rail-lbl">{p.label}</span>
           {#if p.badge}<span class="cnt" class:blue={p.badge.tone === 'blue'} class:badge-bump={!!badgeBumps[p.href]} title={p.badge.title}>{p.badge.n}</span>{/if}
         </a>
       {/each}
     </nav>
-    <span class="top-grow"></span>
-    {#if canEdit() && cur?.connected}
-      <a class="tab top-icon" href={link('new')} aria-label={t('nav.newStack')} title={t('nav.newStack')}><Icon name="plus" /></a>
-    {/if}
-    <button type="button" class="tab pal-btn" onclick={() => (paletteOpen = true)} title={t('nav.quickSearchTitle')} aria-label={t('nav.quickSearch')}>
-      <Icon name="search" /> <kbd class="kbd-hint">Ctrl K</kbd>
-    </button>
-    <a class="tab top-icon" class:cur={app.route.page === 'help'} href="#/help" aria-label={t('nav.help')} title={t('nav.help')}><Icon name="help" /></a>
-    {#if assistantOn}
-      <button type="button" id="assistant-toggle" class="tab pal-btn" onclick={() => (chat.open ? (chat.open = false) : openAssistant())} title={t('nav.assistantTitle')} aria-label={t('nav.assistant')} aria-expanded={chat.open}>
-        <Icon name="wand" />
-      </button>
-    {/if}
-    <div class="pop user" use:dismiss={() => (userMenu = false)}>
-      <button class="tab user-btn" class:cur={app.route.page === 'account'} onclick={() => (userMenu = !userMenu)}
-        aria-haspopup="menu" aria-expanded={userMenu} title={t('nav.accountTitle', { username: app.user?.username ?? t('nav.account') })}>
-        <Icon name="userCircle" /> <span class="uname">{app.user?.username}</span> <Icon name="chevronDown" />
-      </button>
-      {#if userMenu}
-        <div class="menu card end menu-pop menu-pop-end" role="menu" use:menuKeys>
-          {#if !app.demo}<a role="menuitem" href="#/account" onclick={() => (userMenu = false)}><Icon name="userCircle" /> {t('nav.account')}</a>{/if}
-          <button role="menuitem" onclick={() => { toggleTheme(); userMenu = false; }}>
-            <Icon name={app.theme === 'dark' ? 'sun' : 'moon'} /> {app.theme === 'dark' ? t('nav.lightTheme') : t('nav.darkTheme')}
-          </button>
-          {#if !app.demo}
-            <hr />
-            <button role="menuitem" onclick={signOut}><Icon name="logout" /> {t('nav.signOut')}</button>
-          {/if}
-        </div>
-      {/if}
-    </div>
-  </header>
+    <span class="rail-grow"></span>
+    <a class="rail-item" class:cur={app.route.page === 'help'} href="#/help" aria-label={t('nav.help')} title={t('nav.help')}>
+      <span class="rail-ic"><Icon name="help" /></span>
+      <span class="rail-lbl">{t('nav.help')}</span>
+    </a>
+  </aside>
 
-  {#snippet stackRow(s: StackSummary)}
-    {@const disp = s.displayName || s.name}
-    {#if selecting}
-      {@const can = s.managed && !s.self}
-      <label class="stack-item pick" class:off={!can} title={s.self ? t('shell.moorageItself') : !s.managed ? t('shell.readOnlyStack') : disp}>
-        <input type="checkbox" checked={picked.includes(s.name)} disabled={!can || pickRunning} onchange={() => togglePick(s.name)} />
-        <span class="dot {s.status}" title={t(`status.${s.status}`)}></span>
-        <span class="name">{disp}</span>
-        {#if s.total}<span class="svc num" class:partial={s.running > 0 && s.running < s.total} title={t('palette.running', { running: s.running, total: s.total })}>{s.running}/{s.total}</span>{/if}
-      </label>
-    {:else}
-      <a class="stack-item" class:row-flash={!!sideFlash[s.name]} href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
-        title={`${disp} · ${t(`status.${s.status}`)}`}>
-        <span class="dot {s.status}" title={t(`status.${s.status}`)}></span>
-        <span class="ini" aria-hidden="true">{stackInitials(disp)}<span class="dot {s.status}"></span></span>
-        <span class="name">{disp}</span>
-        {#if s.total}<span class="svc num" class:partial={s.running > 0 && s.running < s.total} title={t('palette.running', { running: s.running, total: s.total })}>{s.running}/{s.total}</span>{/if}
-        {#if s.busy || s.coolifyDeploying}<span class="busy" title={t('shell.operationRunning')}></span>{/if}
-        {#if !s.managed && !s.coolifyUuid}<span class="ro" title={t('shell.readOnly')}><Icon name="lock" /></span>{/if}
-      </a>
-    {/if}
-  {/snippet}
-
-  <div class="body" class:collapsed={sideCollapsed}>
-    <aside class="side panel" aria-label={t('shell.stacks')}>
-      <div class="side-top">
-        <div class="hostsw" use:dismiss={() => (hostMenu = false)}>
-          <button class="host-btn" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}
-            title={cur?.name ?? (hostsLoaded && !app.hosts.length ? t('shell.noHostsYet') : t('shell.host'))}>
-            <span class="dot {hostDot(cur)}"></span>
-            <span class="hname">{cur?.name ?? (hostsLoaded && !app.hosts.length ? t('shell.noHostsYet') : t('shell.host'))}</span>
-            {#if cur?.readOnly}<span class="ro" title={t('shell.readOnlyHost')}><Icon name="lock" /></span>{/if}
-            <span class="hsel"><Icon name="selector" /></span>
-          </button>
-          {#if hostMenu}
-            <div class="menu card menu-pop" role="menu">
-              {#each app.hosts as h (h.id)}
-                <button role="menuitemradio" aria-checked={h.id === app.host} class:on={h.id === app.host}
-                  onclick={() => { hostMenu = false; setHost(h.id); }}>
-                  <span class="dot {hostDot(h)}"></span>
-                  <span class="mname">{h.name}</span>
-                  <span class="mmeta">{h.connected ? (h.kind === 'local' ? t('shell.thisServer') : h.readOnly ? t('shell.readOnlyMeta') : '') : seen(h.lastSeen)}</span>
-                </button>
-              {/each}
-              {#if app.hosts.length}<hr />{/if}
-              <a role="menuitem" href="#/settings/hosts" onclick={() => (hostMenu = false)}><Icon name="server" /> {isAdmin() ? t('shell.manageHosts') : t('shell.allHosts')}</a>
-            </div>
-          {/if}
-        </div>
-        <button type="button" class="btn btn-ghost btn-icon collapse-btn" onclick={toggleSidebar}
-          aria-label={sideCollapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}
-          title={sideCollapsed ? t('shell.expandSidebar') : t('shell.collapseSidebar')}>
-          <Icon name={sideCollapsed ? 'chevronRight' : 'chevronLeft'} />
-        </button>
-      </div>
-
-      <!-- svelte-ignore a11y_click_events_have_key_events -->
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <label class="search" onclick={() => { if (sideCollapsed) { toggleSidebar(); setTimeout(() => searchInput?.focus(), 20); } }}>
+  <div class="body">
+    <header class="topbar">
+      <button type="button" class="search-pill" onclick={() => (paletteOpen = true)} title={t('nav.quickSearchTitle')} aria-label={t('nav.quickSearch')}>
         <Icon name="search" />
-        <span class="sr-only">{t('shell.searchStacks')}</span>
-        <input bind:this={searchInput} bind:value={query} placeholder={t('shell.searchStacks')} spellcheck="false" />
-      </label>
-      {#if canSelect && !sideCollapsed}
-        <button type="button" class="btn btn-sm btn-ghost sel-btn" class:on={selectMode} aria-pressed={selectMode} disabled={pickRunning}
-          onclick={() => { selectMode = !selectMode; picked = []; }}>
-          {selectMode ? t('shell.doneSelecting') : t('shell.select')}
+        <span class="search-txt">{t('nav.searchPlaceholder')}</span>
+        <kbd>Ctrl K</kbd>
+      </button>
+      <span class="top-grow"></span>
+      <div class="pop hostsw" use:dismiss={() => (hostMenu = false)}>
+        <button class="host-pill" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}
+          title={cur?.name ?? (hostsLoaded && !app.hosts.length ? t('shell.noHostsYet') : t('shell.host'))}>
+          <span class="dot {hostDot(cur)}"></span>
+          <span class="hname">{cur?.name ?? (hostsLoaded && !app.hosts.length ? t('shell.noHostsYet') : t('shell.host'))}</span>
+          {#if cur?.readOnly}<span class="ro" title={t('shell.readOnlyHost')}><Icon name="lock" /></span>{/if}
+          <Icon name="chevronDown" />
         </button>
-      {/if}
-
-      <nav class="list">
-        {#if stacks === null}
-          {#each [1, 2, 3, 4] as i (i)}
-            <div class="stack-item"><span class="skeleton" style="width:8px;height:8px;border-radius:50%"></span><span class="skeleton slbl" style="height:10px;width:{60 + i * 12}px"></span></div>
-          {/each}
-        {:else if filtered.length === 0}
-          <p class="meta empty slbl">{query ? t('shell.noStackMatches') : listError ? '' : t('shell.noStacksYet')}</p>
-        {:else if hasCoolifyGroups}
-          {#each groupedStacks as grp (grp.key)}
-            {@const collapsed = !!collapsedGroups[grp.key] && !query.trim()}
-            <div class="sgrp">
-              <button type="button" class="sgrp-btn" onclick={() => toggleGroup(grp.key)} aria-expanded={!collapsed}>
-                <Icon name="chevronDown" />
-                <span class="sgrp-lbl">{grp.label}</span>
-                <span class="meta num">{grp.items.length}</span>
+        {#if hostMenu}
+          <div class="menu card menu-pop menu-pop-end" role="menu">
+            {#each app.hosts as h (h.id)}
+              <button role="menuitemradio" aria-checked={h.id === app.host} class:on={h.id === app.host}
+                onclick={() => { hostMenu = false; setHost(h.id); }}>
+                <span class="dot {hostDot(h)}"></span>
+                <span class="mname">{h.name}</span>
+                <span class="mmeta">{h.connected ? (h.kind === 'local' ? t('shell.thisServer') : h.readOnly ? t('shell.readOnlyMeta') : '') : seen(h.lastSeen)}</span>
               </button>
-              {#if !collapsed}
-                {#each grp.items as s (s.name)}
-                  {@render stackRow(s)}
-                {/each}
-              {/if}
-            </div>
+            {/each}
+            {#if app.hosts.length}<hr />{/if}
+            <a role="menuitem" href="#/settings/hosts" onclick={() => (hostMenu = false)}><Icon name="server" /> {isAdmin() ? t('shell.manageHosts') : t('shell.allHosts')}</a>
+          </div>
+        {/if}
+      </div>
+      <div class="pop user" use:dismiss={() => (userMenu = false)}>
+        <button class="avatar" class:cur={app.route.page === 'account'} onclick={() => (userMenu = !userMenu)}
+          aria-haspopup="menu" aria-expanded={userMenu} title={t('nav.accountTitle', { username: app.user?.username ?? t('nav.account') })}>
+          {avatarInitial}
+        </button>
+        {#if userMenu}
+          <div class="menu card end menu-pop menu-pop-end" role="menu" use:menuKeys>
+            <p class="menu-user">{app.user?.username}</p>
+            {#if !app.demo}<a role="menuitem" href="#/account" onclick={() => (userMenu = false)}><Icon name="userCircle" /> {t('nav.account')}</a>{/if}
+            <button role="menuitem" onclick={() => { toggleTheme(); userMenu = false; }}>
+              <Icon name={app.theme === 'dark' ? 'sun' : 'moon'} /> {app.theme === 'dark' ? t('nav.lightTheme') : t('nav.darkTheme')}
+            </button>
+            {#if !app.demo}
+              <hr />
+              <button role="menuitem" onclick={signOut}><Icon name="logout" /> {t('nav.signOut')}</button>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </header>
+
+    {#if app.route.page === 'stack' && stacks && stacks.length > 1}
+      <!-- compact stack switcher above the panel (replaces the stack sidebar) -->
+      <nav class="stack-pills" aria-label={t('shell.stackSwitcher')}>
+        <span class="badge info host-sum">
+          {t('shell.hostSummary', { name: cur?.name ?? t('shell.host'), up: counts.up, total: stacks.length })}
+        </span>
+        <span class="pills-scroll">
+          {#each stacks as s (s.name)}
+            <a class="stack-pill" class:cur={selected === s.name} class:row-flash={!!sideFlash[s.name]}
+              href={link('stacks/' + encodeURIComponent(s.name))} aria-current={selected === s.name ? 'page' : undefined}
+              title={`${s.displayName || s.name} · ${t(`status.${s.status}`)}`}>
+              <span class="dot {s.status}"></span>
+              <span class="pill-name">{s.displayName || s.name}</span>
+              {#if !s.managed && !s.coolifyUuid}<span class="ro" title={t('shell.readOnly')}><Icon name="lock" /></span>{/if}
+              {#if s.busy || s.coolifyDeploying}<span class="busy" title={t('shell.operationRunning')}></span>{/if}
+            </a>
           {/each}
-        {:else}
-          {#each filtered as s (s.name)}
-            {@render stackRow(s)}
-          {/each}
+        </span>
+        {#if host}
+          <span class="meta pills-meta">{engineLabel(host)}{host.stacksDir ? ` · ${host.stacksDir}` : ''}</span>
         {/if}
       </nav>
-
-      {#if selecting && stacks}
-        <StackActionBar {stacks} bind:picked bind:running={pickRunning} onChanged={refresh} />
-      {/if}
-
-      <div class="side-foot">
-        {#if listError}<p class="warn"><Icon name="alert" /> {listError}</p>{/if}
-        <div class="host">
-          <span class="dot" class:up={host?.reachable} class:down={host && !host.reachable}></span>
-          <span class="meta truncate">{engineLabel(host) || (cur?.connected === false ? t('shell.agentOffline') : 'Docker')}{host?.stacksDir ? ` · ${host.stacksDir}` : ''}</span>
-        </div>
-        <div class="foot-row">
-          <span class="meta num">{t('shell.stackCount', { count: stacks?.length ?? 0 })} · {t('shell.upCount', { count: counts.up })}{#if counts.issues}<span class="issues"> · {t('shell.needAttention', { count: counts.issues })}</span>{/if}</span>
-        </div>
-      </div>
-    </aside>
+    {/if}
 
     <main class="main">
     {#each selfNotices as n (n.hostId + n.stack)}
-      <div class="card self-banner" role="alert">
+      <div class="banner alert" role="alert">
         <Icon name="rollback" />
         <span><strong>{t('shell.rollbackTitle')}</strong> {t('shell.rollbackBody', { host: n.hostName, when: new Date(n.at).toLocaleString(), reason: n.reason || n.message })}</span>
-        <span class="self-acts">
+        <span class="banner-acts">
           <button type="button" class="btn btn-sm" onclick={() => showSelfLog(n)}>{t('shell.showLog')}</button>
           <a class="btn btn-sm" href={`#/h/${encodeURIComponent(n.hostId)}/stacks/${encodeURIComponent(n.stack)}`}>{t('shell.openStack')}</a>
           <button type="button" class="btn btn-sm btn-primary" onclick={() => ackSelf(n)}>{t('shell.acknowledge')}</button>
@@ -789,31 +617,38 @@
       </div>
     {/each}
     {#if selfLog !== null}
-      <div class="card self-log" role="dialog" aria-label={t('shell.rollbackLog')}>
+      <div class="banner self-log" role="dialog" aria-label={t('shell.rollbackLog')}>
         <pre class="mono">{selfLog}</pre>
         <button type="button" class="btn btn-sm" onclick={() => (selfLog = null)}>{t('common.close')}</button>
       </div>
     {/if}
     {#if app.demo}
-      <div class="card demo-banner" role="status">
+      <div class="banner info" role="status">
         <Icon name="eye" />
         <span><strong>{t('shell.demoTitle')}</strong> {t('shell.demoBody')}</span>
       </div>
     {/if}
     {#if adminRole && availUpdateVer && dismissedUpdateVer !== availUpdateVer}
-      <div class="card upd-banner" role="status">
-        <span class="upd-msg">
+      <div class="banner info" role="status">
+        <span class="banner-msg">
           <Icon name="cloudDown" />
           <span>{t('shell.updateAvailable', { version: availUpdateVer })}</span>
         </span>
-        <span class="upd-actions">
-          <a class="btn btn-ghost" href="#/settings/hosts">{t('shell.viewUpdates')}</a>
-          <button type="button" class="btn btn-ghost btn-icon" aria-label={t('shell.dismissUpdateNotice')} onclick={dismissUpdateBanner}>
+        <span class="banner-acts">
+          <a class="btn btn-ghost btn-sm" href="#/settings/hosts">{t('shell.viewUpdates')}</a>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm" aria-label={t('shell.dismissUpdateNotice')} onclick={dismissUpdateBanner}>
             <Icon name="x" />
           </button>
         </span>
       </div>
     {/if}
+    {#if listError && app.route.page !== 'home'}
+      <div class="banner warn" role="status">
+        <Icon name="alert" />
+        <span>{listError}</span>
+      </div>
+    {/if}
+    <div class="ow-panel">
     {#key routeAnimKey}
       <div class="route-enter">
     {#if app.route.page === 'settings'}
@@ -853,16 +688,17 @@
     {:else if app.route.page === 'new'}
       <NewStack onCreated={(n) => { refresh(); go('stacks/' + encodeURIComponent(n)); }} />
     {:else if hostsLoaded && !app.hosts.length}
-      <section class="card card-pad first">
+      <section class="first">
         <h1 class="ftitle">{t('shell.firstHostTitle')}</h1>
         <p class="meta">{t('shell.firstHostBody')}</p>
         {#if isAdmin()}<a class="btn btn-primary" href="#/settings/hosts"><Icon name="plus" /> {t('shell.addHost')}</a>{/if}
       </section>
     {:else}
-      <Home {stacks} {host} />
+      <Home {stacks} {host} onChanged={refresh} />
     {/if}
       </div>
     {/key}
+    </div>
   </main>
   </div>
 </div>
@@ -918,79 +754,443 @@
 {/if}
 
 <style>
+  /* Patch 7 shell: 64px icon rail + top pill search/host/avatar + one white
+     panel (radius 24). The same proportions in the dark theme. */
   .shell {
     min-height: 100svh;
-    max-width: 1464px;
+    max-width: 1500px;
     margin: 0 auto;
-    padding: 0 8px 8px;
+    padding: 10px 14px 14px 6px;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: var(--rail) minmax(0, 1fr);
+    gap: 10px;
+    align-items: start;
   }
-  .topnav {
+  .rail {
     position: sticky;
-    top: 4px;
-    z-index: 20;
+    top: 10px;
+    height: calc(100svh - 24px);
     display: flex;
+    flex-direction: column;
     align-items: center;
-    gap: 2px;
-    padding: 3px 6px;
-    margin-top: 4px;
+    gap: 4px;
+    padding: 6px 0;
   }
-  .top-pages {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    min-width: 0;
+  .logo {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: var(--buoy);
+    color: var(--buoy-ink);
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    margin-bottom: 12px;
+    flex: none;
   }
-  .pg {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 8px;
-    border-radius: var(--r-md);
-    color: var(--mist);
+  .logo:hover {
     text-decoration: none;
-    font-size: 13px;
-    white-space: nowrap;
+  }
+  .rail-nav {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+  }
+  .rail-grow {
+    flex: 1;
+  }
+  .rail-item {
+    position: relative;
+    width: 56px;
+    padding: 7px 0 5px;
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    color: var(--mist);
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1.2;
+    text-decoration: none;
     transition:
-      transform 120ms var(--ease-out),
       background-color 120ms var(--ease-out),
       color 120ms var(--ease-out);
   }
-  .pg:active {
-    transform: scale(0.97);
+  .rail-ic {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 30px;
+    border-radius: 999px;
+    font-size: 19px;
+    transition: background-color 120ms var(--ease-out);
   }
-  .pg:hover {
-    background: var(--rope);
+  .rail-item:hover {
     color: var(--foam);
     text-decoration: none;
   }
-  .pg[aria-current='page'] {
-    background: var(--buoy-wash);
+  .rail-item:hover .rail-ic {
+    background: var(--rope);
+  }
+  .rail-item[aria-current='page'],
+  .rail-item.cur {
     color: var(--foam);
-    font-weight: 500;
+  }
+  .rail-item[aria-current='page'] .rail-ic,
+  .rail-item.cur .rail-ic {
+    background: var(--rail-cur-bg);
+    color: var(--rail-cur-ink);
+  }
+  .rail-item:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+  .cnt {
+    position: absolute;
+    top: 2px;
+    right: 6px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--adrift);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .cnt.blue {
+    background: var(--primary);
+    color: var(--primary-ink);
+  }
+
+  .body {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    min-width: 0;
+  }
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 2px 6px 2px 2px;
+    min-width: 0;
+  }
+  .search-pill {
+    flex: 1;
+    max-width: 520px;
+    min-width: 0;
+    height: 46px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px 0 18px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--card);
+    box-shadow: var(--lift);
+    color: var(--haze);
+    font: 400 14px var(--font);
+    cursor: pointer;
+    text-align: left;
+    transition: box-shadow 120ms var(--ease-out);
+  }
+  .search-pill:hover {
+    box-shadow: var(--lift-raised);
+  }
+  .search-pill:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .search-txt {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .search-pill kbd {
+    font: 500 11px var(--mono);
+    color: var(--haze);
+    background: var(--well);
+    border-radius: 6px;
+    padding: 2px 7px;
+    flex: none;
   }
   .top-grow {
     flex: 1;
   }
-  .top-icon {
-    padding: 0 8px;
+  .pop {
+    position: relative;
+    flex: none;
   }
-  .body {
+  .host-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--primary-wash);
+    color: var(--rail-cur-ink);
+    font: 500 13px var(--font);
+    cursor: pointer;
+    max-width: 240px;
+    transition: transform 120ms var(--ease-out);
+  }
+  .host-pill:active {
+    transform: scale(0.97);
+  }
+  .host-pill:focus-visible,
+  .avatar:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .hname {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .ro {
+    color: inherit;
+    opacity: 0.75;
+    font-size: 13px;
+    display: inline-flex;
+  }
+  .avatar {
+    width: 38px;
+    height: 38px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--primary);
+    color: var(--primary-ink);
+    font: 500 15px var(--font);
+    cursor: pointer;
     display: grid;
-    grid-template-columns: var(--sidebar) minmax(0, 1fr);
+    place-items: center;
+    transition: transform 120ms var(--ease-out);
+  }
+  .avatar:active {
+    transform: scale(0.97);
+  }
+  .avatar.cur {
+    box-shadow: 0 0 0 2px var(--deep-water), 0 0 0 4px var(--primary);
+  }
+  .menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 6px);
+    z-index: 40;
+    min-width: 220px;
+    padding: 6px;
+    background: var(--pier-raised);
+    box-shadow: var(--lift-raised);
+    border-radius: var(--r-card);
+    display: grid;
+    gap: 2px;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .menu button,
+  .menu a {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 34px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--mist);
+    font: 400 13.5px var(--font);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+  .menu button:hover,
+  .menu a:hover {
+    background: var(--well);
+    color: var(--foam);
+    text-decoration: none;
+  }
+  .menu .on {
+    background: var(--primary-wash);
+    color: var(--foam);
+    font-weight: 500;
+  }
+  .menu hr {
+    border: 0;
+    border-top: 1px solid var(--rope);
+    margin: 3px 0;
+  }
+  .menu-user {
+    padding: 6px 11px 2px;
+    font-weight: 500;
+    color: var(--foam);
+  }
+  .mname {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mmeta {
+    font-size: 11.5px;
+    color: var(--haze);
+    white-space: nowrap;
+  }
+  .dot.offline {
+    background: var(--becalmed);
+  }
+
+  /* compact stack pills above the panel on a stack detail */
+  .stack-pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 4px;
+    min-width: 0;
+  }
+  .host-sum {
+    flex: none;
+  }
+  .pills-scroll {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+    padding: 2px;
+  }
+  .pills-scroll::-webkit-scrollbar {
+    display: none;
+  }
+  .stack-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--becalmed-wash);
+    color: var(--mist);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-decoration: none;
+    white-space: nowrap;
+    flex: none;
+    transition:
+      background-color 120ms var(--ease-out),
+      color 120ms var(--ease-out);
+  }
+  .stack-pill:hover {
+    background: var(--primary-wash);
+    color: var(--foam);
+    text-decoration: none;
+  }
+  .stack-pill.cur {
+    background: var(--primary-wash);
+    color: var(--rail-cur-ink);
+  }
+  .pills-meta {
+    margin-left: auto;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .busy {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    border: 2px solid var(--primary-wash);
+    border-top-color: var(--primary);
+    animation: spin 0.8s linear infinite;
+    flex: none;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .main {
+    min-width: 0;
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    /* room for the docked assistant */
+    margin-right: var(--assistant-dock, 0px);
+  }
+  .banner {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 16px;
+    border-radius: var(--r-card);
+    font-size: 13.5px;
+    background: var(--card);
+    box-shadow: var(--lift);
+  }
+  .banner.alert {
+    background: var(--adrift-wash);
+    color: var(--adrift-text);
+  }
+  .banner.warn {
+    background: var(--signal-wash);
+    color: var(--signal-text);
+  }
+  .banner.info {
+    background: var(--info-wash);
+    color: var(--foam);
+  }
+  .banner-msg {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .banner-acts {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .self-log {
+    display: grid;
     gap: 8px;
     align-items: start;
-    transition: grid-template-columns 200ms var(--ease-out);
   }
-  .slbl {
-    transition: opacity 150ms var(--ease-out);
+  .self-log pre {
+    margin: 0;
+    max-height: 320px;
+    overflow: auto;
+    font-size: 12px;
+    white-space: pre-wrap;
   }
-  .body.collapsed {
-    grid-template-columns: 56px minmax(0, 1fr);
+  .first {
+    display: grid;
+    gap: 10px;
+    justify-items: start;
+    max-width: 560px;
   }
+  .ftitle {
+    font-size: 21px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+  }
+
   .toasts {
     position: fixed;
     right: 16px;
@@ -1004,9 +1204,10 @@
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 9px 11px;
+    padding: 11px 14px;
     background: var(--pier-raised);
-    box-shadow: 0 0 0 1px var(--rope-strong), inset 3px 0 0 var(--adrift);
+    border-radius: var(--r-card);
+    box-shadow: var(--lift-raised), inset 3px 0 0 var(--adrift);
   }
   .toast-body {
     flex: 1;
@@ -1014,566 +1215,8 @@
   }
   .toast-title {
     font-size: 13px;
-    font-weight: 600;
-    color: var(--foam);
-  }
-  .side {
-    position: sticky;
-    top: 46px;
-    height: calc(100svh - 54px);
-    display: flex;
-    flex-direction: column;
-    padding: 5px;
-  }
-  .side-top {
-    display: flex;
-    align-items: center;
-    gap: 3px;
-    margin-bottom: 3px;
-  }
-  .side-top .hostsw {
-    flex: 1;
-    min-width: 0;
-    margin-bottom: 0;
-  }
-  .collapse-btn {
-    flex: none;
-    width: 30px;
-    height: 30px;
-  }
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    color: var(--foam);
-    text-decoration: none;
-    margin-right: 8px;
-    flex: none;
-  }
-  .logo {
-    width: 20px;
-    height: 20px;
-    border-radius: 6px;
-    background: var(--buoy);
-    color: var(--buoy-ink);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 13px;
-  }
-  .word {
-    font-weight: 600;
-    font-size: 14px;
-  }
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 28px;
-    padding: 0 8px;
-    margin-bottom: 3px;
-    border-radius: var(--r-md);
-    background: var(--well);
-    color: var(--murk);
-    box-shadow: inset 0 0 0 1px var(--rope);
-    cursor: text;
-  }
-  .search:focus-within {
-    box-shadow:
-      0 0 0 2px var(--buoy),
-      0 0 0 5px var(--buoy-wash);
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    background: transparent;
-    color: var(--foam);
-    font: 400 13px var(--font);
-    outline: none;
-  }
-  .search input::placeholder {
-    color: var(--haze);
-  }
-  .list {
-    flex: 1;
-    overflow-y: auto;
-    display: grid;
-    align-content: start;
-    gap: 1px;
-  }
-  .stack-item {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 28px;
-    padding: 0 8px;
-    border-radius: var(--r-md);
-    color: var(--mist);
-    text-decoration: none;
-    font-size: 13px;
-    transition:
-      background-color 120ms var(--ease-out),
-      color 120ms var(--ease-out);
-  }
-  .stack-item.pick {
-    cursor: pointer;
-  }
-  .stack-item.pick.off {
-    opacity: 0.5;
-    cursor: default;
-  }
-  .stack-item.pick input {
-    accent-color: var(--buoy);
-    width: 16px;
-    height: 16px;
-    margin: 0;
-    flex: none;
-  }
-  .sel-btn {
-    justify-self: start;
-    margin: -1px 0 4px;
-  }
-  .stack-item:hover {
-    background: var(--rope);
-    text-decoration: none;
-    color: var(--foam);
-  }
-  .stack-item[aria-current='page'] {
-    background: var(--buoy-wash);
-    color: var(--foam);
     font-weight: 500;
-  }
-  .ini {
-    display: none;
-    position: relative;
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
-    background: var(--pier-raised);
-    color: var(--mist);
-    font-size: 11px;
-    font-weight: 600;
-    place-items: center;
-    flex: none;
-  }
-  .ini .dot {
-    position: absolute;
-    right: -2px;
-    bottom: -2px;
-    width: 7px;
-    height: 7px;
-    box-shadow: 0 0 0 2px var(--panel);
-  }
-  .body.collapsed .side-top {
-    flex-direction: column;
-    gap: 4px;
-  }
-  .body.collapsed .hostsw {
-    width: 100%;
-  }
-  .body.collapsed .host-btn {
-    justify-content: center;
-    padding: 0;
-  }
-  .body.collapsed .hname,
-  .body.collapsed .hsel,
-  .body.collapsed .host-btn .ro,
-  .body.collapsed .search input,
-  .body.collapsed .slbl,
-  .body.collapsed .stack-item > .dot,
-  .body.collapsed .stack-item .name,
-  .body.collapsed .stack-item .ro,
-  .body.collapsed .stack-item .svc,
-  .body.collapsed .stack-item .busy,
-  .body.collapsed .sgrp-btn,
-  .body.collapsed .side-foot {
-    display: none;
-  }
-  .body.collapsed .search {
-    justify-content: center;
-    padding: 0;
-    cursor: pointer;
-  }
-  .body.collapsed .stack-item {
-    justify-content: center;
-    padding: 0;
-  }
-  .body.collapsed .ini {
-    display: grid;
-  }
-  .body.collapsed .hostsw .menu {
-    left: 0;
-    right: auto;
-    min-width: 210px;
-  }
-  .svc {
-    flex: none;
-    font-size: 11px;
-    color: var(--haze);
-  }
-  .svc.partial {
-    color: var(--signal-text);
-  }
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .ro {
-    color: var(--murk);
-    font-size: 13px;
-    display: inline-flex;
-  }
-  .busy {
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    border: 2px solid var(--buoy-wash);
-    border-top-color: var(--buoy);
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  .sgrp {
-    display: grid;
-    gap: 1px;
-    margin-bottom: 4px;
-  }
-  .sgrp-btn {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 8px;
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--haze);
-    font: 600 11px var(--font);
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    cursor: pointer;
-    text-align: left;
-  }
-  .sgrp-btn:hover {
     color: var(--foam);
-    background: var(--rope);
-  }
-  .sgrp-lbl {
-    flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .empty {
-    padding: 8px 10px;
-  }
-  .cnt {
-    min-width: 20px;
-    height: 20px;
-    padding: 0 6px;
-    border-radius: 999px;
-    background: var(--adrift-wash);
-    color: var(--adrift-text);
-    font-size: 11px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .cnt.blue {
-    background: var(--info-wash);
-    color: var(--info-text);
-  }
-  .side-foot {
-    display: grid;
-    gap: 3px;
-    padding: 5px 5px 1px 8px;
-    border-top: 1px solid var(--rope);
-  }
-  .host {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .host .dot {
-    width: 6px;
-    height: 6px;
-  }
-  .hostsw {
-    position: relative;
-    margin-bottom: 8px;
-  }
-  .host-btn {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    width: 100%;
-    height: 30px;
-    padding: 0 7px 0 8px;
-    transition:
-      transform 120ms var(--ease-out),
-      background-color 120ms var(--ease-out);
-    border: 0;
-    border-radius: var(--r-md);
-    background: var(--rope);
-    color: var(--foam);
-    font: 500 13px var(--font);
-    cursor: pointer;
-    text-align: left;
-  }
-  .host-btn:hover {
-    background: var(--rope-strong);
-  }
-  .host-btn:active {
-    transform: scale(0.97);
-  }
-  .host-btn:focus-visible {
-    outline: 2px solid var(--buoy);
-  }
-  .hname {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .host-btn :global(.icon:last-child) {
-    color: var(--haze);
-  }
-  .dot.offline {
-    background: var(--becalmed);
-  }
-  .menu {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 34px;
-    z-index: 20;
-    padding: 4px;
-    background: var(--pier-raised);
-    box-shadow: var(--lift-raised);
-    display: grid;
-    gap: 2px;
-    max-height: 60vh;
-    overflow-y: auto;
-  }
-  .menu button,
-  .menu a {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-height: 30px;
-    padding: 0 9px;
-    transition:
-      transform 120ms var(--ease-out),
-      background-color 120ms var(--ease-out),
-      color 120ms var(--ease-out);
-    border: 0;
-    border-radius: var(--r-sm);
-    background: transparent;
-    color: var(--mist);
-    font: 400 13px var(--font);
-    text-align: left;
-    text-decoration: none;
-    cursor: pointer;
-  }
-  .menu button:hover,
-  .menu a:hover {
-    background: var(--rope-strong);
-    color: var(--foam);
-  }
-  .menu button:active,
-  .menu a:active {
-    transform: scale(0.97);
-  }
-  .menu .on {
-    background: var(--buoy-wash);
-    color: var(--foam);
-  }
-  .mname {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .mmeta {
-    font-size: 11px;
-    color: var(--haze);
-    white-space: nowrap;
-  }
-  .menu hr {
-    border: 0;
-    border-top: 1px solid var(--rope);
-    margin: 2px 0;
-  }
-  .first {
-    display: grid;
-    gap: 10px;
-    justify-items: start;
-    max-width: 560px;
-  }
-  .ftitle {
-    font-size: 20px;
-    font-weight: 600;
-    letter-spacing: -0.015em;
-  }
-  .foot-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    min-height: 0;
-  }
-  .foot-row:first-of-type {
-    min-height: 0;
-  }
-  .issues {
-    color: var(--adrift-text);
-  }
-  .warn {
-    display: flex;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--signal-text);
-  }
-  .truncate {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .main {
-    min-width: 0;
-    /* M19E: room for the docked assistant */
-    margin-right: var(--assistant-dock, 0px);
-  }
-  .nav-toggle {
-    display: none;
-  }
-  .tab {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 8px;
-    transition:
-      transform 120ms var(--ease-out),
-      background-color 120ms var(--ease-out),
-      color 120ms var(--ease-out);
-    border: 0;
-    border-radius: var(--r-md);
-    background: transparent;
-    color: var(--mist);
-    font: 400 13px var(--font);
-    text-decoration: none;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .tab:hover {
-    background: var(--rope);
-    color: var(--foam);
-    text-decoration: none;
-  }
-  .tab:active {
-    transform: scale(0.97);
-  }
-  /* chevron follows the open state of its menu */
-  .user-btn :global(.icon:last-child) {
-    transition: transform 180ms var(--ease-out);
-  }
-  .user-btn[aria-expanded='true'] :global(.icon:last-child) {
-    transform: rotate(180deg);
-  }
-  .tab:focus-visible {
-    outline: 2px solid var(--buoy);
-  }
-  .tab.cur {
-    background: var(--buoy-wash);
-    color: var(--foam);
-    font-weight: 500;
-  }
-  .pop {
-    position: relative;
-  }
-  .uname {
-    max-width: 140px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .menu.end {
-    left: auto;
-    right: 0;
-    min-width: 200px;
-  }
-  .self-banner {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 8px 12px;
-    margin-bottom: 8px;
-    box-shadow: inset 0 0 0 1px var(--adrift);
-  }
-  .self-acts {
-    display: flex;
-    gap: 6px;
-    margin-left: auto;
-    flex-wrap: wrap;
-  }
-  .self-log {
-    padding: 9px;
-    margin-bottom: 8px;
-    display: grid;
-    gap: 8px;
-  }
-  .self-log pre {
-    margin: 0;
-    max-height: 320px;
-    overflow: auto;
-    font-size: 12px;
-    white-space: pre-wrap;
-  }
-  .demo-banner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 11px;
-    margin-bottom: 8px;
-    font-size: 13px;
-    color: var(--foam);
-    background: var(--info-wash);
-    box-shadow: inset 0 0 0 1px var(--rope-strong);
-  }
-  .upd-banner {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    flex-wrap: wrap;
-    padding: 7px 11px;
-    margin-bottom: 8px;
-    max-width: 880px;
-    background: var(--buoy-wash);
-    box-shadow: inset 0 0 0 1px var(--rope-strong);
-  }
-  .upd-msg {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
-    color: var(--foam);
-  }
-  .upd-actions {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
   }
   .restart-overlay {
     position: fixed;
@@ -1588,6 +1231,8 @@
     width: min(440px, 100%);
     display: grid;
     gap: 8px;
+    padding: 20px 22px;
+    border-radius: var(--r-panel);
   }
   .restart-head {
     display: flex;
@@ -1596,70 +1241,39 @@
   }
   .restart-head h2 {
     font-size: 16px;
-    font-weight: 600;
+    font-weight: 500;
   }
   .restart-actions {
     display: flex;
     justify-content: flex-end;
   }
 
-  .pal-btn {
-    border: 0;
-    background: transparent;
-    cursor: pointer;
-    font: 500 13px var(--font);
-    gap: 6px;
-  }
-  .kbd-hint {
-    font: 500 11px var(--mono);
-    color: var(--haze);
-    padding: 1px 5px;
-    border-radius: 5px;
-    background: var(--well);
-    box-shadow: inset 0 0 0 1px var(--rope);
-  }
-
-  @media (max-width: 900px) {
-    .pg .t,
-    .kbd-hint,
-    .uname {
-      display: none;
-    }
-  }
-
   @media (max-width: 767px) {
     .shell {
-      padding: 0 8px 8px;
+      grid-template-columns: 56px minmax(0, 1fr);
+      padding: 8px 8px 10px 2px;
+      gap: 6px;
     }
-    .body,
-    .body.collapsed {
-      grid-template-columns: minmax(0, 1fr);
+    .rail-item {
+      width: 50px;
+      font-size: 9px;
     }
-    .side {
-      display: none;
-      position: static;
-      height: auto;
-      min-height: calc(100svh - 58px);
+    .rail-ic {
+      width: 40px;
+      height: 28px;
+      font-size: 17px;
     }
-    .nav-open .side {
-      display: flex;
-    }
-    .nav-open .main {
-      display: none;
-    }
-    .collapse-btn {
-      display: none;
-    }
-    .nav-toggle {
-      display: inline-flex;
-    }
-    .stack-item {
+    .search-pill {
       height: 42px;
-      font-size: 14px;
+      padding-left: 14px;
     }
-    .pg,
-    .tab {
-      height: 36px;
+    .search-pill kbd,
+    .pills-meta {
+      display: none;
+    }
+    .host-pill {
+      max-width: 130px;
+      padding: 0 10px;
     }
   }
 </style>

@@ -921,7 +921,7 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     font: inherit;
     cursor: pointer;
     margin-left: 4px;

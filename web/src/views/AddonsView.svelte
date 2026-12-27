@@ -912,7 +912,7 @@
     padding: 10px 12px;
     border-radius: var(--r-md);
     background: var(--well);
-    border-left: 3px solid var(--buoy);
+    border-left: 3px solid var(--primary);
     display: grid;
     gap: 8px;
   }

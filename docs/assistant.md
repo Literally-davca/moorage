@@ -2,23 +2,29 @@
 
 A chat panel that knows where things are in Moorage, reads your stacks and their Problems
 card, finds where services run, gives exact links and steps, and – at the levels you
-allow – proposes or makes changes. The conversation lives only in your browser: reloading
-the page ends it, and the server stores nothing of it. A chat holds 40 messages. What it
+allow – proposes or makes changes. Chats are saved on the server for your account
+(the user/assistant text only – attachments, thinking and tool results are not stored):
+reopen one from **History** in the panel or on `#/assistant` to continue it, search it,
+or delete it. The newest 100 chats are kept. A chat holds 40 messages. What it
 remembers about you across chats is separate, listed under **Memory** on `#/assistant`,
 and yours to edit or delete.
 
 ## Setup
 
-**Settings → Add-ons → AI assistant → Enable → Configure.** The same settings – providers,
-permissions, fallback – are also on the assistant page itself (`#/assistant` →
-**Assistant settings**, admins), next to your **Memory**.
+**Settings → Add-ons → AI assistant → Enable → Configure.** The same settings are also
+on the assistant page itself (`#/assistant`), in sections – **History**, **Providers**,
+**Permissions**, **Memory**, **Thinking & language**, **Your commands** (provider,
+permission and thinking sections are admins-only), with segmented switches instead of
+dropdowns wherever the whole scale fits.
 
 - **Providers:** Anthropic (Claude, default model `claude-opus-5-5`, official Go SDK with
   the server-side refusal fallback), OpenAI, Google Gemini, Ollama or any OpenAI-compatible
   endpoint (OpenRouter, Groq, Mistral, DeepSeek, LM Studio, vLLM, LocalAI…). Add several
   – for example Ollama on a GPU PC and on a NAS plus a paid API – each with its own key.
-  For OpenAI-compatible endpoints, **Service** has presets: **OpenRouter**
-  (`https://openrouter.ai/api/v1`; a new provider starts as OpenRouter), **Azure OpenAI**
+  For OpenAI-compatible endpoints, preset chips fill the endpoint: **OpenRouter**
+  (`https://openrouter.ai/api/v1`; a new provider starts as OpenRouter, and the default
+  provider's card is marked **primary**), **Groq**, **Mistral**, **DeepSeek**,
+  **LM Studio**, **vLLM**, **Azure OpenAI**
   (`https://<resource>.openai.azure.com/openai/v1`, key in the `api-key` header, models are
   your deployment names) and **Amazon Bedrock**
   (`https://bedrock-runtime.<region>.amazonaws.com/openai/v1` with a Bedrock API key).
@@ -53,9 +59,9 @@ host's address (`http://192.168.1.20:11434/v1`) or `http://host.docker.internal:
   written, Esc stops it), **Ctrl+Shift+O** starts a new chat, **Ctrl+K** has "Ask the
   assistant…".
 - From 1280 px the panel is docked on the right and the page gets narrower; drag its left
-  edge (360–640 px). Narrower windows show it over the page, phones full screen.
-- **Expand** opens the same chat on its own page, `#/assistant`, where you also manage your
-  saved commands, your **Memory**, and (admins) the **Assistant settings**.
+  edge (300–560 px, 340 by default). Narrower windows show it over the page, phones full
+  screen. The history button in its header lists your saved chats.
+- **Expand** opens the same chat on its own page, `#/assistant`, with the sections above.
 - **Ask the assistant** on a problem (Problems card, Home → Problems), on a failed action
   and on banners fills in a question. **Explain this alert** on an incident (check page and the
   stack's Logbook) does the same,
@@ -79,8 +85,9 @@ host's address (`http://192.168.1.20:11434/v1`) or `http://host.docker.internal:
 - **Read:** lists what the assistant really looked at (from its tool calls), e.g.
   `stack immich · Problems · compose.yaml (values hidden) · 200 log lines of immich
   (masked)`. Click an item to see exactly what was sent to the model.
-- **Thinking** of models that return it is a collapsed block above the answer – never
-  stored, and it can be turned off in the settings.
+- **Thinking** of models that return it streams open above the answer and folds to
+  "Thought for … s" after it – never stored. **Thinking & language** can keep it
+  collapsed or turn it off, and sets the default reasoning effort.
 - **Screen notices:** the banners, errors and warnings you see go with your question as
   text (never a screenshot). Text quoted from containers counts as outside content.
 - Markdown is shown safely (no HTML, no images); code blocks have **Copy**. Moorage pages
@@ -124,9 +131,10 @@ Viewers get only the reading tools. Read-only hosts have changes turned off.
 ## Memory
 
 On `#/assistant` → **Memory** you see everything the assistant keeps about you across
-chats: facts and preferences, at most 100, only for your account. The list goes into every
-chat, so it can answer in your language, in your style, and knowing what your stacks are
-for. Add, edit, delete one, or delete all there at any time.
+chats: facts and preferences, at most 100, only for your account. A memory is **global**
+(it goes into every chat) or **per stack** (only chats about that host+stack see it);
+the card in the chat and the list both say which. Add, edit (including moving between
+global and per stack), delete one, or delete all there at any time.
 
 When the assistant learns something lasting, what happens is your choice:
 

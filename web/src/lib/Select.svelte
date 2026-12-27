@@ -293,7 +293,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    color: var(--buoy-text, var(--buoy));
+    color: var(--primary-text);
     flex-shrink: 0;
   }
   .olabel {
@@ -314,7 +314,7 @@
     flex-shrink: 0;
   }
   .custom-opt {
-    color: var(--buoy-text, var(--buoy));
+    color: var(--primary-text);
   }
   .none {
     margin: 6px 8px;

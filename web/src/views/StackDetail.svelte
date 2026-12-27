@@ -212,6 +212,39 @@
     return failed ? `exit ${failed.exitCode}` : '';
   });
 
+  // Patch 7: Deploy is the primary action only when there is something to
+  // deploy. The API has no "saved but not deployed" flag for regular stacks
+  // (only selfPending for Moorage's own stack), so pending is derived from
+  // what exists: an unsaved compose/.env draft, selfPending, an image update
+  // waiting (update-available / pulled-not-applied / newer tag), or a stack
+  // that is not running at all. Saving without deploying therefore does not
+  // light Deploy up – that state is not in the data yet.
+  const pendingImages = $derived(
+    (imgInfo?.services ?? []).filter(
+      (x) => x.status === 'update-available' || x.status === 'pulled-not-applied' || !!x.newerTag || !!x.newerMajor,
+    ).length,
+  );
+  const pendingChanges = $derived(
+    dirty ||
+      !!stack?.selfPending ||
+      pendingImages > 0 ||
+      stack?.status === 'stopped' ||
+      stack?.status === 'inactive',
+  );
+  // Contextual primary action: down -> Restart, degraded -> Logs,
+  // pending changes -> Deploy, otherwise none (actions stay quiet).
+  const primaryKind = $derived<'restart' | 'logs' | 'deploy' | 'none'>(
+    !stack
+      ? 'none'
+      : stack.status === 'down'
+        ? 'restart'
+        : stack.status === 'degraded'
+          ? 'logs'
+          : pendingChanges
+            ? 'deploy'
+            : 'none',
+  );
+
   async function load(first = false) {
     try {
       const s = await api.stack(name);
@@ -662,13 +695,13 @@
 }} />
 
 {#if loadError && !stack}
-  <section class="card card-pad">
+  <section>
     <h1 class="title">{name}</h1>
     <p class="error-text" style="margin-top:8px">{loadError}</p>
   </section>
 {:else if !stack}
   <div class="stackview" aria-busy="true" aria-label={t('stack.loading')}>
-    <section class="card card-pad" style="display:grid;gap:12px">
+    <section style="display:grid;gap:12px">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
         <div style="display:grid;gap:8px;flex:1">
           <span class="skeleton" style="height:22px;width:210px"></span>
@@ -686,12 +719,12 @@
         <span class="skeleton" style="height:26px;width:84px;border-radius:var(--r-md)"></span>
       </div>
     </section>
-    <section class="card card-pad"><SkeletonRows rows={4} /></section>
+    <section><SkeletonRows rows={4} /></section>
   </div>
 {:else}
   <div class="stackview fade-content">
     {#if autoRollbacks.length > 0}
-      <section class="card card-pad" style="box-shadow:inset 3px 0 0 var(--signal)" role="alert">
+      <section class="rollback-note" role="alert">
         {#each autoRollbacks as rb (rb.id)}
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
             <div style="display:flex;align-items:flex-start;gap:10px">
@@ -709,7 +742,7 @@
       </section>
     {/if}
 
-    <section class="card card-pad head">
+    <section class="head">
       <div class="head-row">
         <div class="ident">
           <h1 class="title">{stack.displayName || stack.name}</h1>
@@ -767,7 +800,7 @@
               disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> {t('stack.restart')}</button
             >
             <button
-              class="btn btn-primary"
+              class="btn {stack.selfPending ? 'btn-primary' : ''}"
               class:pulse-attention={stack.selfPending}
               onclick={() =>
                 maybeConfirm(
@@ -790,8 +823,12 @@
           </div>
         {:else if editable}
           <div class="actions">
+            {#if primaryKind === 'none'}<span class="meta pending-note">{t('stack.noPendingChanges')}</span>{/if}
+            <button type="button" class="btn {primaryKind === 'logs' ? 'btn-primary' : 'btn-ghost'}" onclick={() => { editingOverview = false; tab = 'logs'; }}>
+              <Icon name="logs" /> {t('stack.logs')}
+            </button>
             <button
-              class="btn"
+              class="btn {primaryKind === 'restart' ? 'btn-primary' : ''}"
               onclick={() =>
                 maybeConfirm(
                   t('stack.confirmRestartTitle', { name: stack?.displayName || stack?.name || '' }),
@@ -813,11 +850,11 @@
               disabled={stack.busy || stack.running === 0}><Icon name="stop" /> {t('stack.stop')}</button
             >
             <div class="split" use:dismiss={() => (deployMenu = false)}>
-              <button class="btn {dirty && tab === 'compose' ? '' : 'btn-primary'} split-main" onclick={() => deploy()} disabled={stack.busy}
+              <button class="btn {primaryKind === 'deploy' && !(dirty && tab === 'compose') ? 'btn-primary' : ''} split-main" onclick={() => deploy()} disabled={stack.busy}
                 title={dirty ? t('stack.deployTitleDirty') : strategy === 'rolling' ? t('stack.deployTitleRolling') : t('stack.deployTitleStandard')}>
                 <Icon name="play" /> {t('stack.deploy')}{#if strategy === 'rolling'}<span class="strat">{t('stack.deployRollingTag')}</span>{/if}
               </button>
-              <button class="btn {dirty && tab === 'compose' ? '' : 'btn-primary'} split-arrow" aria-label={t('stack.deployOptions')} aria-expanded={deployMenu}
+              <button class="btn {primaryKind === 'deploy' && !(dirty && tab === 'compose') ? 'btn-primary' : ''} split-arrow" aria-label={t('stack.deployOptions')} aria-expanded={deployMenu}
                 onclick={() => (deployMenu = !deployMenu)} disabled={stack.busy}><Icon name="chevronDown" /></button>
               {#if deployMenu}
                 <div class="menu card" role="menu">
@@ -862,7 +899,7 @@
             <button class="btn" onclick={() => runCoolify('restart')} disabled={coolifyBusy}><Icon name="refresh" /> {t('stack.restart')}</button>
             <button class="btn btn-quiet" onclick={() => runCoolify('stop')} disabled={coolifyBusy || stack.running === 0}><Icon name="stop" /> {t('stack.stop')}</button>
             <button class="btn" onclick={() => runCoolify('start')} disabled={coolifyBusy}><Icon name="play" /> {t('stack.start')}</button>
-            <button class="btn btn-primary" onclick={() => runCoolify('redeploy', false)} disabled={coolifyBusy}>
+            <button class="btn {stack.status === 'stopped' || stack.status === 'inactive' ? 'btn-primary' : ''}" onclick={() => runCoolify('redeploy', false)} disabled={coolifyBusy}>
               <Icon name="cloudDown" /> {coolifyBusy ? t('stack.working') : t('stack.redeploy')}
             </button>
             {#if stack.coolifyType === 'application'}
@@ -873,7 +910,7 @@
           <div class="actions">
             <button class="btn" onclick={() => runExternal('restart')} disabled={stack.busy || stack.running === 0}><Icon name="refresh" /> {t('stack.restart')}</button>
             <button class="btn btn-quiet" onclick={() => runExternal('stop')} disabled={stack.busy || stack.running === 0}><Icon name="stop" /> {t('stack.stop')}</button>
-            <button class="btn btn-primary" onclick={() => runExternal('start')} disabled={stack.busy}><Icon name="play" /> {t('stack.start')}</button>
+            <button class="btn {stack.running === 0 ? 'btn-primary' : ''}" onclick={() => runExternal('start')} disabled={stack.busy}><Icon name="play" /> {t('stack.start')}</button>
           </div>
         {/if}
       </div>
@@ -914,7 +951,7 @@
     </section>
 
     {#if hasHeadNotes}
-      <section class="card card-pad head-notes">
+      <section class="head-notes">
         {#if stack.self}
           <p class="note">
             {t('stack.selfNoteBefore')} <strong>{t('stack.applyRestart')}</strong> {t('stack.selfNoteAfter')}
@@ -1059,7 +1096,7 @@
         onRollbackUpdate={(upd) => void rollbackUpdate(upd)}
       />
     {:else if tab === 'compose' && isCoolify}
-      <section class="card card-pad compose">
+      <section class="compose">
         <div class="ed-head env">
           <span class="section-title">{t('stack.envVarsCoolify')}</span>
           {#if stack.coolifyUrl}
@@ -1083,7 +1120,7 @@
         {/if}
       </section>
     {:else if tab === 'compose'}
-      <section class="card card-pad compose">
+      <section class="compose">
         {#if stack.managed && !stack.self}<GitPanel {name} onLinked={(l) => (gitLinked = l)} />{/if}
         <ComposeEditor bind:value={draftCompose} bind:env={draftEnv} {name} {issues} readonly={!editable || gitLinked} title={stack.composeFile ?? 'compose.yaml'}>
           {#snippet actions()}
@@ -1135,7 +1172,7 @@
     {:else if tab === 'history'}
       <HistoryView name={stack.name} coolifyUuid={stack.coolifyUuid} at={routeAt} {editable} {dirty} refresh={historyRefresh} onRestored={(o) => { if (o) op = o; load(true); onChanged(); }} />
     {:else}
-      <section class="card card-pad">
+      <section>
         <LogViewer stack={stack.name} containers={stack.containers} />
       </section>
     {/if}
@@ -1166,22 +1203,31 @@
   .stackview {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    gap: 14px;
   }
-  /* Patch 6: the head sticks under the shell topnav (same 46px offset as
-     the sidebar) so name, status, Deploy/Restart/Stop and the tab row stay
-     reachable while the overview scrolls. Notes moved to .head-notes. */
+  /* Patch 7: the head sticks to the top of the white panel so name, status,
+     the contextual action and the one-row tab bar stay reachable while the
+     overview scrolls. */
   .head {
     position: sticky;
-    top: 46px;
+    top: 0;
     z-index: 15;
-    padding: 10px 14px 6px;
-    box-shadow: var(--lift), 0 10px 24px -18px oklch(0.12 0.02 var(--hue) / 0.55);
+    margin: -6px -6px 0;
+    padding: 6px 6px 0;
+    background: var(--card);
   }
   .head-notes {
     display: grid;
     gap: 8px;
-    padding: 10px 14px;
+  }
+  .rollback-note {
+    padding: 12px 16px;
+    border-radius: var(--r-card);
+    background: var(--signal-wash);
+    color: var(--signal-text);
+  }
+  .pending-note {
+    margin-right: 4px;
   }
   .head-notes .note,
   .head-notes .self-pending,
@@ -1225,10 +1271,10 @@
     min-width: 0;
   }
   .title {
-    font-size: 17px;
-    line-height: 1.2;
-    font-weight: 600;
-    letter-spacing: -0.015em;
+    font-size: 21px;
+    line-height: 1.25;
+    font-weight: 500;
+    letter-spacing: -0.01em;
     word-break: break-word;
   }
   .sub {
@@ -1253,8 +1299,8 @@
     gap: 5px;
     padding: 1px 8px;
     border-radius: 999px;
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
     font-size: 12px;
     font-weight: 500;
     text-decoration: none;
@@ -1270,25 +1316,14 @@
   }
   .actions {
     display: flex;
-    gap: 5px;
+    gap: 7px;
     flex-wrap: wrap;
     align-items: center;
     margin-left: auto;
   }
-  .head .btn {
-    height: 30px;
-    padding: 0 10px;
-    font-size: 12.5px;
-  }
-  .head .btn-icon {
-    width: 30px;
-    padding: 0;
-  }
-  .head .split-arrow {
-    padding: 0 6px;
-  }
-  /* Action hierarchy: Deploy/Redeploy/Start is the filled primary, Restart an
-     outline, Stop/Force-rebuild quiet (no outline, danger tint on hover). */
+  /* Action hierarchy (patch 7): one contextual filled primary at most
+     (Restart when down, Logs when degraded, Deploy only with pending
+     changes); everything else is a quiet outline or ghost pill. */
   .btn-quiet {
     box-shadow: none;
     color: var(--haze);
@@ -1343,7 +1378,8 @@
   .menu {
     position: absolute;
     right: 0;
-    top: 38px;
+    top: calc(100% + 6px);
+    border-radius: var(--r-card);
     z-index: 10;
     min-width: 200px;
     padding: 4px;
@@ -1374,7 +1410,7 @@
     text-align: left;
   }
   .menu button:hover {
-    background: var(--rope-strong);
+    background: var(--well);
     color: var(--foam);
   }
   .menu .danger {
@@ -1393,33 +1429,23 @@
   }
   .tabs {
     position: relative;
-    margin-top: 8px;
-    margin-left: -4px;
-    border-top: 1px solid var(--rope);
-    padding-top: 4px;
-    display: flex;
+    margin-top: 12px;
     align-items: center;
-    flex-wrap: nowrap;
-    gap: 2px;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .tabs::-webkit-scrollbar {
-    display: none;
   }
   .tabs .tab {
     flex: none;
-    height: 28px;
-    padding: 0 9px;
-    font-size: 12.5px;
+  }
+  /* the sliding underline replaces the static one from app.css */
+  .tabs .tab[aria-selected='true'] {
+    box-shadow: none;
   }
   .tab-underline {
     position: absolute;
     left: 0;
     top: 0;
-    height: 2px;
+    height: 3px;
     border-radius: 2px;
-    background: var(--buoy);
+    background: var(--primary);
     pointer-events: none;
     transition: transform 180ms var(--ease-out), width 180ms var(--ease-out);
   }
@@ -1432,14 +1458,14 @@
     gap: 6px;
     flex: none;
     padding-left: 12px;
-    background: linear-gradient(90deg, transparent, var(--pier) 12px);
+    background: linear-gradient(90deg, transparent, var(--card) 12px);
   }
   .unsaved {
     display: inline-block;
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--buoy);
+    background: var(--primary);
     margin-left: 6px;
     vertical-align: middle;
   }
@@ -1481,15 +1507,9 @@
     font-size: 12px;
     white-space: pre-wrap;
   }
-  .btn-sm {
-    height: 26px;
-    padding: 0 10px;
-    font-size: 12px;
-  }
   @media (max-width: 767px) {
     .head {
-      top: 54px;
-      padding: 9px 12px 5px;
+      padding-top: 4px;
     }
     .actions {
       margin-left: 0;

@@ -324,9 +324,11 @@
     animation: m23-fade 120ms var(--ease-out);
   }
   .pal-box {
-    width: min(600px, 100%);
+    width: min(620px, 100%);
     overflow: hidden;
-    box-shadow: 0 0 0 1px var(--rope-stronger);
+    border-radius: var(--r-panel);
+    background: var(--pier-raised);
+    box-shadow: var(--lift-raised);
     animation: pal-pop 180ms var(--ease-out);
   }
   @keyframes pal-pop {
@@ -339,7 +341,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 12px 14px;
+    padding: 14px 18px;
     border-bottom: 1px solid var(--rope);
     color: var(--haze);
   }
@@ -375,7 +377,7 @@
     align-items: center;
     gap: 10px;
     width: 100%;
-    padding: 8px 10px;
+    padding: 9px 12px;
     border: 0;
     border-radius: var(--r-md);
     background: transparent;
@@ -385,7 +387,7 @@
     cursor: pointer;
   }
   .pal-item.active {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
   }
   .pal-main {
     flex: 1;

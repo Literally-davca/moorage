@@ -57,7 +57,7 @@
     padding: 10px 12px;
     display: grid;
     gap: 10px;
-    border-left: 3px solid var(--buoy);
+    border-left: 3px solid var(--primary);
   }
   .hint.warn {
     border-left-color: var(--signal);
@@ -69,7 +69,7 @@
     flex-wrap: wrap;
   }
   .hint-icon {
-    color: var(--buoy-text, var(--buoy));
+    color: var(--primary-text);
     margin-top: 2px;
     flex-shrink: 0;
   }

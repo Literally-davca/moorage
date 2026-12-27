@@ -837,8 +837,8 @@
     font-size: 12px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .grid {
@@ -872,12 +872,12 @@
     box-shadow: inset 0 0 0 1px var(--rope-stronger);
   }
   .seg button.on {
-    background: var(--buoy-wash);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    background: var(--primary-wash);
+    box-shadow: inset 0 0 0 1px var(--primary);
     color: var(--foam);
   }
   .seg button:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .kname {

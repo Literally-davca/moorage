@@ -1,12 +1,15 @@
 <script lang="ts">
   import { api, type AssistantMemory, type AssistantMemoryMode } from '../lib/api';
   import Icon from '../lib/Icon.svelte';
-  import Select from '../lib/Select.svelte';
+  import Segmented from '../lib/Segmented.svelte';
+  import { app } from '../lib/state.svelte';
   import { t } from '../lib/i18n/index.svelte';
 
-  // Assistant memory (Patch 5): the signed-in user's facts and preferences, kept
-  // across chats. The mode decides whether the assistant asks first (default),
-  // remembers automatically with a note in the chat, or keeps nothing.
+  // Assistant memory (Patch 5, scope in Patch 7): the signed-in user's facts
+  // and preferences, kept across chats — globally, or per host+stack (only
+  // chats about that stack see those). The mode decides whether the assistant
+  // asks first (default), remembers automatically with a note in the chat, or
+  // keeps nothing. Secrets are refused by the server, whoever sends them.
 
   let memories = $state<AssistantMemory[]>([]);
   let mode = $state<AssistantMemoryMode>('ask');
@@ -16,13 +19,26 @@
   let draft = $state('');
   let editing = $state<number | null>(null);
   let editText = $state('');
+  let editScope = $state<'global' | 'stack'>('global');
+  let editStack = $state('');
   let busy = $state(false);
+  // the add form's scope; a per-stack memory defaults to the open stack
+  let draftScope = $state<'global' | 'stack'>('global');
+  let draftStack = $state('');
 
   const modes = $derived([
-    { value: 'ask', label: t('assistant.memoryAsk') },
-    { value: 'auto', label: t('assistant.memoryAuto') },
-    { value: 'off', label: t('assistant.memoryOff') },
+    { value: 'ask', label: t('assistant.memoryAskShort'), title: t('assistant.memoryAsk') },
+    { value: 'auto', label: t('assistant.memoryAutoShort'), title: t('assistant.memoryAuto') },
+    { value: 'off', label: t('assistant.memoryOffShort'), title: t('assistant.memoryOff') },
   ]);
+  const scopes = $derived([
+    { value: 'global', label: t('assistant.memoryScopeGlobal') },
+    { value: 'stack', label: t('assistant.memoryScopeStack') },
+  ]);
+  const currentStack = $derived.by(() => {
+    const r = app.route as { page: string; name?: string };
+    return r.page === 'stack' ? (r.name ?? '') : '';
+  });
 
   async function load() {
     try {
@@ -59,17 +75,34 @@
 
   const add = () =>
     run(async () => {
-      const r = await api.addAssistantMemory(draft.trim());
+      const stack = draftScope === 'stack' ? draftStack.trim() || currentStack : '';
+      const r = await api.addAssistantMemory({
+        text: draft.trim(),
+        scope: draftScope,
+        hostId: draftScope === 'stack' && stack === currentStack ? app.host : '',
+        stack,
+      });
       if (r.created) memories = [...memories, r.memory];
       draft = '';
     });
 
-  const saveEdit = (id: number) =>
+  const saveEdit = (m: AssistantMemory) =>
     run(async () => {
-      const r = await api.updateAssistantMemory(id, editText.trim());
-      memories = memories.map((m) => (m.id === id ? r.memory : m));
+      const r = await api.updateAssistantMemory(m.id, {
+        text: editText.trim(),
+        scope: editScope,
+        hostId: editScope === 'stack' ? (m.hostId ?? '') : '',
+        stack: editScope === 'stack' ? editStack.trim() : '',
+      });
+      memories = memories.map((x) => (x.id === m.id ? r.memory : x));
       editing = null;
     });
+  const startEdit = (m: AssistantMemory) => {
+    editing = m.id;
+    editText = m.text;
+    editScope = m.scope;
+    editStack = m.stack ?? '';
+  };
 
   const remove = (id: number) =>
     run(async () => {
@@ -90,7 +123,7 @@
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   <div class="row">
     <span>{t('assistant.memoryMode')}</span>
-    <div class="sel-wrap"><Select label={t('assistant.memoryMode')} value={mode} items={modes} onchange={setMode} /></div>
+    <Segmented label={t('assistant.memoryMode')} value={mode} options={modes} onchange={setMode} />
   </div>
   {#if loaded}
     <p class="meta count">{t('assistant.memoryCount', { count: memories.length, max })}</p>
@@ -102,14 +135,19 @@
           <li>
             {#if editing === m.id}
               <input class="field grow" bind:value={editText} maxlength="500" aria-label={t('assistant.memoryEdit')} />
-              <button type="button" class="btn btn-sm btn-primary" disabled={busy || !editText.trim()} onclick={() => saveEdit(m.id)}>{t('assistant.memorySave')}</button>
+              <Segmented label={t('assistant.memoryScopeGlobal')} value={editScope} options={scopes} onchange={(v) => (editScope = v as 'global' | 'stack')} />
+              {#if editScope === 'stack'}
+                <input class="field stack-in" bind:value={editStack} maxlength="128" placeholder={t('assistant.memoryStackPlaceholder')} aria-label={t('assistant.memoryScopeStack')} />
+              {/if}
+              <button type="button" class="btn btn-sm btn-primary" disabled={busy || !editText.trim() || (editScope === 'stack' && !editStack.trim())} onclick={() => saveEdit(m)}>{t('assistant.memorySave')}</button>
               <button type="button" class="btn btn-sm btn-ghost" onclick={() => (editing = null)}>{t('common.cancel')}</button>
             {:else}
               <span class="grow">
                 {m.text}
                 {#if m.source === 'assistant'}<span class="meta">· {t('assistant.memoryFromAssistant')}</span>{/if}
               </span>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={() => { editing = m.id; editText = m.text; }}>{t('assistant.memoryEdit')}</button>
+              <span class="scope-pill">{m.scope === 'stack' ? t('assistant.memoryScopeStackOf', { stack: m.stack ?? '' }) : t('assistant.memoryScopeGlobal')}</span>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => startEdit(m)}>{t('assistant.memoryEdit')}</button>
               <button type="button" class="btn btn-sm btn-ghost" disabled={busy} onclick={() => remove(m.id)} aria-label="{t('assistant.memoryDelete')}: {m.text}"><Icon name="trash" /></button>
             {/if}
           </li>
@@ -118,7 +156,11 @@
     {/if}
     <form class="add" onsubmit={(e) => { e.preventDefault(); if (draft.trim()) void add(); }}>
       <input class="field grow" bind:value={draft} maxlength="500" placeholder={t('assistant.memoryPlaceholder')} aria-label={t('assistant.memoryAdd')} />
-      <button type="submit" class="btn btn-sm" disabled={busy || !draft.trim()}><Icon name="plus" /> {t('assistant.memoryAdd')}</button>
+      <Segmented label={t('assistant.memoryScopeGlobal')} value={draftScope} options={scopes} onchange={(v) => (draftScope = v as 'global' | 'stack')} />
+      {#if draftScope === 'stack'}
+        <input class="field stack-in" bind:value={draftStack} maxlength="128" placeholder={currentStack || t('assistant.memoryStackPlaceholder')} aria-label={t('assistant.memoryScopeStack')} />
+      {/if}
+      <button type="submit" class="btn btn-sm" disabled={busy || !draft.trim() || (draftScope === 'stack' && !draftStack.trim() && !currentStack)}><Icon name="plus" /> {t('assistant.memoryAdd')}</button>
       {#if memories.length > 0}
         <button type="button" class="btn btn-sm btn-ghost" disabled={busy} onclick={clearAll}>{t('assistant.memoryClearAll')}</button>
       {/if}
@@ -138,8 +180,19 @@
     gap: 10px;
     flex-wrap: wrap;
   }
-  .sel-wrap {
-    min-width: min(320px, 100%);
+  .scope-pill {
+    flex: none;
+    font-size: 11px;
+    font-weight: 500;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--asst-input);
+    color: var(--asst-think-head);
+    white-space: nowrap;
+  }
+  .stack-in {
+    width: 160px;
+    max-width: 100%;
   }
   .count {
     margin: 0;
@@ -154,6 +207,7 @@
   .list li {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 6px;
     padding: 6px 8px;
     border-radius: var(--r-md);

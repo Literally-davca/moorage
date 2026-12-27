@@ -416,8 +416,8 @@
     margin-top: 4px;
   }
   .title {
-    font-size: 22px;
-    font-weight: 600;
+    font-size: 21px;
+    font-weight: 500;
     letter-spacing: -0.015em;
   }
   .settings-form {
@@ -458,8 +458,8 @@
     cursor: pointer;
   }
   .pill.on {
-    border-color: var(--buoy);
-    background: var(--buoy-wash);
+    border-color: var(--primary);
+    background: var(--primary-wash);
     color: var(--foam);
   }
   .msg {
@@ -544,7 +544,7 @@
     cursor: pointer;
   }
   .seg button.active {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     color: var(--foam);
   }
   .seg button:disabled {
@@ -600,7 +600,7 @@
     color: var(--mist);
   }
   .badge.tag-cand {
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     color: var(--foam);
   }
   .badge.major-cand {

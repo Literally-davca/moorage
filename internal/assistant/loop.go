@@ -94,6 +94,10 @@ type MemoryNote struct {
 	ID    int64  `json:"id,omitempty"`
 	Text  string `json:"text"`
 	State string `json:"state"` // proposed | saved | forgotten
+	// Scope is global or stack (Patch 7); Stack names the stack of a stack memory.
+	Scope  string `json:"scope,omitempty"`
+	HostID string `json:"hostId,omitempty"`
+	Stack  string `json:"stack,omitempty"`
 }
 
 // Event is streamed to the browser (SSE).

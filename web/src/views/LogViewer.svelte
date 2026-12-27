@@ -547,8 +547,8 @@
     letter-spacing: 0.04em;
     padding: 4px 8px;
     border-radius: var(--r-sm);
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
   .sel {
     width: 220px;
@@ -574,8 +574,8 @@
   .find:focus-within,
   .range-sel:focus-within {
     box-shadow:
-      0 0 0 2px var(--buoy),
-      0 0 0 5px var(--buoy-wash);
+      0 0 0 2px var(--primary),
+      0 0 0 5px var(--primary-wash);
   }
   .find.bad {
     box-shadow: inset 0 0 0 1px var(--adrift);
@@ -744,8 +744,8 @@
     color: var(--afloat-text);
   }
   .ctr.tone-2 {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
   }
   .ctr.tone-3 {
     background: var(--signal-wash);
@@ -825,7 +825,7 @@
     color: var(--info-text);
   }
   .ansi-magenta {
-    color: var(--buoy-text);
+    color: var(--primary-text);
   }
   .ansi-gray {
     color: var(--haze);
@@ -892,10 +892,10 @@
   }
 
   mark {
-    background: var(--buoy-wash);
-    color: var(--buoy-text);
+    background: var(--primary-wash);
+    color: var(--primary-text);
     border-radius: 3px;
-    box-shadow: 0 0 0 1px var(--buoy-wash);
+    box-shadow: 0 0 0 1px var(--primary-wash);
   }
   .quiet {
     padding: 12px 16px;

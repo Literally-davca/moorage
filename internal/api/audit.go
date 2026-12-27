@@ -162,6 +162,10 @@ var auditActions = map[string]string{
 	"PUT /api/assistant/memory/{id}":                              "assistant.memory_save",
 	"DELETE /api/assistant/memory/{id}":                           "assistant.memory_delete",
 	"DELETE /api/assistant/memory":                                "assistant.memory_clear",
+	"POST /api/assistant/chats":                                   auditSkip, // own history, saved after each answer; the chat itself is auditSkip
+	"PUT /api/assistant/chats/{id}":                               auditSkip, // ditto
+	"DELETE /api/assistant/chats/{id}":                            "assistant.chat_delete",
+	"DELETE /api/assistant/chats":                                 "assistant.chat_clear",
 	"PUT /api/assistant/commands/{name}":                          "assistant.command_save",
 	"DELETE /api/assistant/commands/{name}":                       "assistant.command_delete",
 	"POST /api/addons/assistant/test":                             auditSkip, // a test question, nothing changes

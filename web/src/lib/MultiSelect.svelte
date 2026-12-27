@@ -138,7 +138,7 @@
     height: 20px;
     padding: 0 6px;
     border-radius: 999px;
-    background: var(--buoy-wash);
+    background: var(--primary-wash);
     color: var(--foam);
     font-size: 11px;
     font-weight: 600;
@@ -178,7 +178,7 @@
     border: 0;
     background: none;
     padding: 0;
-    color: var(--buoy-text, var(--buoy));
+    color: var(--primary-text);
     font: 500 12px var(--font);
     cursor: pointer;
   }

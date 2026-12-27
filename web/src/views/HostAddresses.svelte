@@ -218,7 +218,7 @@
     padding: 6px 8px;
   }
   .row input[type='radio'] {
-    accent-color: var(--buoy);
+    accent-color: var(--primary);
     width: 16px;
     height: 16px;
     flex: none;
@@ -227,7 +227,7 @@
     width: 14px;
     height: 14px;
     border-radius: 999px;
-    box-shadow: inset 0 0 0 4px var(--buoy);
+    box-shadow: inset 0 0 0 4px var(--primary);
     flex: none;
   }
   .lbl {

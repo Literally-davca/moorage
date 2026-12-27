@@ -264,7 +264,7 @@
     border: 0;
     padding: 0;
     background: none;
-    color: var(--buoy-text);
+    color: var(--primary-text);
     font: 500 12px var(--font);
     cursor: pointer;
   }
@@ -302,12 +302,12 @@
     color: var(--foam);
   }
   .chip.on {
-    background: var(--buoy-wash);
-    box-shadow: inset 0 0 0 1px var(--buoy);
+    background: var(--primary-wash);
+    box-shadow: inset 0 0 0 1px var(--primary);
     color: var(--foam);
   }
   .chip:focus-visible {
-    outline: 2px solid var(--buoy);
+    outline: 2px solid var(--primary);
     outline-offset: 2px;
   }
   .chip .n {

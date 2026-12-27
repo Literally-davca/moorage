@@ -1,9 +1,12 @@
 // Shared state of the assistant chat (M19E): the docked panel and the #/assistant page
 // show the same conversation, so moving between pages or expanding the panel keeps it.
-// Nothing is stored on the server; a reload ends the chat.
+// Patch 7: the transcript (user/assistant text only) is saved on the server per
+// user after each answer and can be reopened from the history; attachments,
+// thinking and tool results stay in the browser.
 
 import { untrack } from 'svelte';
-import { api, type AssistantAction, type AssistantEffort, type AssistantEvent, type AssistantLink, type AssistantStatus, type AssistantCommand, type Attachment } from './api';
+import { api, type AssistantAction, type AssistantChatSummary, type AssistantEffort, type AssistantEvent, type AssistantLink, type AssistantStatus, type AssistantCommand, type Attachment } from './api';
+import { transcriptOf } from './assistantHistory';
 import { app, currentHost } from './state.svelte';
 import { currentNotices, type PageNotice } from './pageNotices.svelte';
 
@@ -40,7 +43,15 @@ export type ChatItem =
     }
   | { kind: 'action'; action: AssistantAction; state: 'pending' | 'applied' | 'rejected' | 'done' | 'stale'; error?: string; result?: string }
   | { kind: 'permission'; what: string; granted: boolean }
-  | { kind: 'memory'; text: string; state: 'proposed' | 'saved' | 'forgotten' | 'kept' | 'dismissed'; error?: string }
+  | {
+      kind: 'memory';
+      text: string;
+      state: 'proposed' | 'saved' | 'forgotten' | 'kept' | 'dismissed';
+      error?: string;
+      scope?: 'global' | 'stack';
+      hostId?: string;
+      stack?: string;
+    }
   | { kind: 'choice'; question: string; options: string[]; answered?: string }
   | { kind: 'error'; text: string; code?: string; detail?: string; model?: string }
   | { kind: 'note'; text: string };
@@ -73,6 +84,10 @@ export const chat = $state({
   pick: { provider: '', model: '' },
   commands: [] as AssistantCommand[],
   focusTick: 0,
+  /** Patch 7: the saved conversation this chat continues, null for a new one. */
+  chatId: null as number | null,
+  history: [] as AssistantChatSummary[],
+  historyError: '',
 });
 
 let ctrl: AbortController | null = null;
@@ -90,6 +105,69 @@ export async function loadCommands() {
     chat.commands = (await api.assistantCommands()).commands;
   } catch {
     chat.commands = [];
+  }
+}
+
+export async function loadHistory() {
+  try {
+    chat.history = (await api.assistantChats()).chats;
+    chat.historyError = '';
+  } catch (e) {
+    chat.history = [];
+    chat.historyError = (e as Error).message;
+  }
+}
+
+/** openChat replaces the current conversation with a saved one (Patch 7). */
+export async function openChat(id: number) {
+  if (chat.busy) return;
+  const { chat: summary, messages } = await api.assistantChat(id);
+  for (const it of chat.items) {
+    if (it.kind === 'action' && it.state === 'pending' && it.action.draftId) void api.assistantReject(it.action.draftId).catch(() => {});
+  }
+  chat.items = messages.map((m): ChatItem =>
+    m.role === 'user'
+      ? { kind: 'user', text: m.text }
+      : { kind: 'assistant', text: m.text, streaming: false, thinking: '', thinkingMs: 0, reads: [], links: [], notices: [] },
+  );
+  chat.chatId = summary.id;
+  chat.allow = [];
+  chat.tokens = 0;
+  chat.input = '';
+  chat.files = [];
+  chat.fileError = '';
+  chat.editing = false;
+  chat.focusTick++;
+}
+
+export async function deleteChat(id: number) {
+  await api.deleteAssistantChat(id);
+  chat.history = chat.history.filter((c) => c.id !== id);
+  if (chat.chatId === id) reset();
+}
+
+export async function clearHistory() {
+  await api.clearAssistantChats();
+  chat.history = [];
+  if (chat.chatId !== null) reset();
+}
+
+/**
+ * saveTranscript stores the readable transcript after an answer (Patch 7).
+ * Best effort: a failed save never breaks the chat, the next answer retries
+ * with the whole transcript again.
+ */
+async function saveTranscript() {
+  const messages = transcriptOf(chat.items);
+  if (!messages.some((m) => m.role === 'user')) return;
+  const ctx = pageContext();
+  try {
+    const { chat: summary } = await api.saveAssistantChat(chat.chatId, ctx.hostId, ctx.stack, messages);
+    chat.chatId = summary.id;
+    chat.history = [summary, ...chat.history.filter((c) => c.id !== summary.id)];
+    chat.historyError = '';
+  } catch (e) {
+    chat.historyError = (e as Error).message;
   }
 }
 
@@ -345,6 +423,7 @@ export function reset() {
     if (it.kind === 'action' && it.state === 'pending' && it.action.draftId) void api.assistantReject(it.action.draftId).catch(() => {});
   }
   chat.items = [];
+  chat.chatId = null;
   chat.allow = [];
   chat.tokens = 0;
   chat.input = '';
@@ -376,7 +455,7 @@ export async function decideMemory(it: MemoryItem, keep: boolean) {
   }
   it.error = undefined;
   try {
-    await api.addAssistantMemory(it.text);
+    await api.addAssistantMemory({ text: it.text, scope: it.scope ?? 'global', hostId: it.hostId, stack: it.stack });
     it.state = 'kept';
   } catch (e) {
     it.error = (e as Error).message;
@@ -583,7 +662,7 @@ async function run() {
             if (ev.action) chat.items.push({ kind: 'action', action: ev.action, state: ev.action.done ? 'done' : 'pending' });
             break;
           case 'memory':
-            if (ev.memory) chat.items.push({ kind: 'memory', text: ev.memory.text, state: ev.memory.state });
+            if (ev.memory) chat.items.push({ kind: 'memory', text: ev.memory.text, state: ev.memory.state, scope: ev.memory.scope, hostId: ev.memory.hostId, stack: ev.memory.stack });
             break;
           case 'permission':
             if (ev.permission && !chat.allow.includes(ev.permission) && !chat.items.some((x) => x.kind === 'permission' && x.what === ev.permission && !x.granted))
@@ -625,6 +704,7 @@ async function run() {
     chat.phase = '';
     ctrl = null;
     chat.focusTick++;
+    void saveTranscript();
   }
 }
 

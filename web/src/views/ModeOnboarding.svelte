@@ -164,7 +164,7 @@
     transition: border-color 0.15s ease, background 0.15s ease;
   }
   .mode-card:hover:not(:disabled) {
-    border-color: var(--buoy);
+    border-color: var(--primary);
     background: var(--pier);
   }
   .mode-top {
