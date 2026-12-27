@@ -39,6 +39,10 @@ test('translator: interpolation and plurals through the real catalog', () => {
   assert.equal(t('en', 'shell.needAttention', { count: 1 }), '1 needs attention');
   assert.equal(t('en', 'nav.accountTitle', { username: 'ada' }), 'ada – account, theme, sign out');
   assert.equal(t('en', 'shell.updateAvailable', { version: 'v1.2.3' }), 'Moorage v1.2.3 is available.');
+  assert.equal(t('en', 'home.updatePill', { count: 1 }), '1 update');
+  assert.equal(t('en', 'home.updatePill', { count: 3 }), '3 updates');
+  assert.equal(t('en', 'home.svcWithoutLink', { count: 2 }), '2 services without a link');
+  assert.equal(t('en', 'home.upOfTotal', { up: 9, total: 12 }), '9/12 up');
 });
 
 test('catalog hygiene: keys are namespaced, templates well-formed', () => {

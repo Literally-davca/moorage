@@ -5,6 +5,7 @@
   import AltUrls from '../lib/AltUrls.svelte';
   import QrLink from '../lib/QrLink.svelte';
   import type { AltUrl } from '../lib/hostnet';
+  import { t } from '../lib/i18n/index.svelte';
 
   // Home → Services (M19F): every running service has a link, or a reason and a fix.
   // Links come from labels, the reverse proxy, published ports on the host's addresses,
@@ -56,7 +57,7 @@
     try {
       const r = await api.tailscaleServe(loopbackPort(fixing.l));
       await api.setStackLinksOn(fixing.stack, fixing.l.service, [r.url]);
-      msg = `Served on the tailnet: ${r.url}`;
+      msg = t('home.svcServedOnTailnet', { url: r.url });
       fixing = null;
       tsConfirm = false;
       void load();
@@ -139,12 +140,12 @@
   async function confirmFix() {
     if (!fixing?.l.ports?.length || !preview) return;
     if (preview.mode === 'all' &&
-      !confirm('Docker publishes past the host firewall (ufw): the service will be reachable from your whole network, and from the internet if the host is public. Publish it?'))
+      !confirm(t('home.svcPublishConfirm')))
       return;
     busy = true;
     try {
       await api.fixPorts(fixing.stack, fixing.l.service, fixing.l.ports[0], preview.mode as 'vpn' | 'all', true);
-      msg = 'Saved as a new version and deployed.';
+      msg = t('home.svcSavedDeployed');
       fixing = null;
       void load();
     } catch (e) {
@@ -171,7 +172,7 @@
         return;
       }
       if (confirmIt) {
-        msg = `https://${domain.trim()} is set: saved as a new version and deployed.`;
+        msg = t('home.svcDomainSet', { url: `https://${domain.trim()}` });
         fixing = null;
         domain = '';
         domainDiff = '';
@@ -179,7 +180,7 @@
         return;
       }
       domainDiff = r.diff ?? '';
-      if (r.local) domainMsg = 'A local domain: the proxy signs it with its own CA, so browsers warn once.';
+      if (r.local) domainMsg = t('home.svcLocalDomain');
     } catch (e) {
       domainMsg = (e as Error).message;
     } finally {
@@ -202,10 +203,10 @@
 </script>
 
 {#if rows ? linked.length || missing.length : fallback.length}
-  <section class="card card-pad" aria-label="Services">
+  <section class="card card-pad" aria-label={t('home.services')}>
     <div class="sec-head">
-      <h2 class="section-title">Services</h2>
-      <span class="meta">Links from labels, ports and your settings</span>
+      <h2 class="section-title">{t('home.services')}</h2>
+      <span class="meta">{t('home.servicesMeta')}</span>
     </div>
     <ul class="rows">
       {#if rows && !failed}
@@ -217,14 +218,14 @@
             </a>
             <div class="svc-urls">
               {#each r.links.filter((l) => l.url) as l (l.service + l.url)}
-                <a class="svc-url" href={l.url} target="_blank" rel="noopener noreferrer" title={`${l.service} · ${l.url} (${l.source === 'manual' ? 'set in Moorage' : l.source === 'tailscale' ? 'Tailscale Serve' : l.source})${l.reach ? ' · ' + l.reach : ''}`}>
+                <a class="svc-url" href={l.url} target="_blank" rel="noopener noreferrer" title={`${l.service} · ${l.url} (${l.source === 'manual' ? t('home.svcSetInMoorage') : l.source === 'tailscale' ? 'Tailscale Serve' : l.source})${l.reach ? ' · ' + l.reach : ''}`}>
                   <Icon name="external" /> <span>{shortUrl(l.url ?? '')}</span>
                 </a>
                 {#if l.reach?.startsWith('not')}<span class="meta">{l.reach}</span>{/if}
                 <QrLink url={l.url ?? ''} />
                 <AltUrls urls={l.alternatives} compact />
                 {#if isAdmin() && r.managed && !r.self}
-                  <button type="button" class="btn btn-ghost btn-icon btn-sm" title="Domain for {l.service}" aria-label="Domain for {l.service}" onclick={() => openFix(r.stack, l)}>
+                  <button type="button" class="btn btn-ghost btn-icon btn-sm" title={t('home.svcDomainFor', { service: l.service })} aria-label={t('home.svcDomainFor', { service: l.service })} onclick={() => openFix(r.stack, l)}>
                     <Icon name="world" />
                   </button>
                 {/if}
@@ -248,7 +249,7 @@
     </ul>
     {#if missing.length}
       <details class="missing" bind:open={openMissing}>
-        <summary class="meta">{missing.length} {missing.length === 1 ? 'service' : 'services'} without a link</summary>
+        <summary class="meta">{t('home.svcWithoutLink', { count: missing.length })}</summary>
         <ul class="rows">
           {#each missing as m (m.r.stack + '/' + m.l.service)}
             <li class="svc-row">
@@ -257,7 +258,7 @@
               </a>
               <span class="meta">{m.l.note}</span>
               {#if isAdmin() && !m.r.self}
-                <button type="button" class="btn btn-sm" onclick={() => openFix(m.r.stack, m.l)}>{m.l.reason === 'loopback' && m.r.managed && (m.l.ports?.length ?? 0) > 0 ? 'Fix' : 'Set link'}</button>
+                <button type="button" class="btn btn-sm" onclick={() => openFix(m.r.stack, m.l)}>{m.l.reason === 'loopback' && m.r.managed && (m.l.ports?.length ?? 0) > 0 ? t('home.svcFix') : t('home.svcSetLink')}</button>
               {/if}
             </li>
           {/each}
@@ -265,18 +266,18 @@
       </details>
     {/if}
     {#if fixing}
-      <div class="fix card-inset" role="dialog" aria-label="Fix the link of {fixing.l.service}">
+      <div class="fix card-inset" role="dialog" aria-label={t('home.svcFixTitle', { service: fixing.l.service })}>
         <strong>{fixing.stack} · {fixing.l.service}</strong>
         {#if fixing.l.reason === 'loopback' && rows?.find((r) => r.stack === fixing?.stack)?.managed && (fixing.l.ports?.length ?? 0) > 0}
           <div class="acts">
-            <button type="button" class="btn btn-sm" onclick={() => previewFix('vpn')} disabled={busy}>Publish on Tailscale / VPN address</button>
-            <button type="button" class="btn btn-sm" onclick={() => previewFix('all')} disabled={busy}>Publish on all addresses</button>
+            <button type="button" class="btn btn-sm" onclick={() => previewFix('vpn')} disabled={busy}>{t('home.svcPublishVpn')}</button>
+            <button type="button" class="btn btn-sm" onclick={() => previewFix('all')} disabled={busy}>{t('home.svcPublishAll')}</button>
           </div>
           {#if preview}
             <pre class="mono diff">{preview.diff}</pre>
             <div class="acts">
-              <button type="button" class="btn btn-sm btn-primary" onclick={confirmFix} disabled={busy}>Save &amp; deploy</button>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (preview = null)}>Cancel</button>
+              <button type="button" class="btn btn-sm btn-primary" onclick={confirmFix} disabled={busy}>{t('home.svcSaveDeploy')}</button>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (preview = null)}>{t('common.cancel')}</button>
             </div>
           {/if}
         {/if}
@@ -284,22 +285,23 @@
           {@const port = loopbackPort(fixing.l)}
           {#if ts?.available}
             {#if tsConfirm}
-              <p class="meta">https://{ts.dnsName}:{port} → http://127.0.0.1:{port} – reachable only inside your tailnet (no Funnel).</p>
+              <p class="meta">{t('home.svcTailnetReachable', { dns: ts.dnsName ?? '', port })}</p>
               <div class="acts">
-                <button type="button" class="btn btn-sm btn-primary" onclick={serveTs} disabled={busy}>Serve on tailnet</button>
-                <button type="button" class="btn btn-sm btn-ghost" onclick={() => (tsConfirm = false)}>Cancel</button>
+                <button type="button" class="btn btn-sm btn-primary" onclick={serveTs} disabled={busy}>{t('home.svcServeTailnet')}</button>
+                <button type="button" class="btn btn-sm btn-ghost" onclick={() => (tsConfirm = false)}>{t('common.cancel')}</button>
               </div>
             {:else}
-              <div class="acts"><button type="button" class="btn btn-sm" onclick={() => (tsConfirm = true)}>Serve on tailnet (HTTPS)…</button></div>
+              <div class="acts"><button type="button" class="btn btn-sm" onclick={() => (tsConfirm = true)}>{t('home.svcServeTailnetEllipsis')}</button></div>
             {/if}
           {:else if ts?.reason}
-            <p class="meta">Serve on tailnet: {ts.reason}</p>
+            <p class="meta">{t('home.svcServeTailnetMeta', { reason: ts.reason })}</p>
           {/if}
           <details class="meta">
             <summary>NetBird</summary>
             <p>
-              NetBird's <code>netbird expose</code> makes the service <strong>public on the internet</strong> while the command runs (beta). Moorage
-              doesn't run it; on the host, run:
+              {t('home.svcNetbirdBefore')} <code>netbird expose</code>
+              {t('home.svcNetbirdMiddle')} <strong>{t('home.svcNetbirdPublic')}</strong>
+              {t('home.svcNetbirdAfter')}
             </p>
             <pre class="mono diff">netbird expose {port} --with-pin</pre>
           </details>
@@ -307,36 +309,36 @@
         {#if rows?.find((r) => r.stack === fixing?.stack)?.managed}
           <!-- M21E: a domain through the host's reverse proxy, HTTPS included -->
           <form class="acts" onsubmit={(e) => { e.preventDefault(); void previewDomain(false); }}>
-            <input class="field mono" placeholder="jellyfin.example.com" bind:value={domain} aria-label="Domain" />
-            {#if domainNeedPort}<input class="field mono port" type="number" min="1" max="65535" bind:value={domainPort} placeholder="port" aria-label="Container port" />{/if}
-            <button type="submit" class="btn btn-sm" disabled={busy || !domain.trim()}>Domain…</button>
+            <input class="field mono" placeholder="jellyfin.example.com" bind:value={domain} aria-label={t('home.svcDomain')} />
+            {#if domainNeedPort}<input class="field mono port" type="number" min="1" max="65535" bind:value={domainPort} placeholder="port" aria-label={t('home.svcContainerPort')} />{/if}
+            <button type="submit" class="btn btn-sm" disabled={busy || !domain.trim()}>{t('home.svcDomainEllipsis')}</button>
           </form>
           {#if domainMsg}<p class="meta">{domainMsg}</p>{/if}
           {#if domainDiff}
             <pre class="mono diff">{domainDiff}</pre>
             <div class="acts">
-              <button type="button" class="btn btn-sm btn-primary" onclick={() => previewDomain(true)} disabled={busy}>Save &amp; deploy</button>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (domainDiff = '')}>Cancel</button>
+              <button type="button" class="btn btn-sm btn-primary" onclick={() => previewDomain(true)} disabled={busy}>{t('home.svcSaveDeploy')}</button>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => (domainDiff = '')}>{t('common.cancel')}</button>
             </div>
           {/if}
         {/if}
         <form class="acts" onsubmit={(e) => { e.preventDefault(); void saveLink(); }}>
-          <input class="field mono" placeholder="https://beszel.tail1234.ts.net" bind:value={setLinkUrl} aria-label="Link" />
-          <button type="submit" class="btn btn-sm" disabled={busy}>Set link</button>
-          <button type="button" class="btn btn-sm btn-ghost" onclick={() => (fixing = null)}>Close</button>
+          <input class="field mono" placeholder="https://beszel.tail1234.ts.net" bind:value={setLinkUrl} aria-label={t('home.svcLink')} />
+          <button type="submit" class="btn btn-sm" disabled={busy}>{t('home.svcSetLink')}</button>
+          <button type="button" class="btn btn-sm btn-ghost" onclick={() => (fixing = null)}>{t('common.close')}</button>
         </form>
-        <p class="meta">Set link stores the address in Moorage (for example from tailscale serve); compose.yaml doesn't change.</p>
+        <p class="meta">{t('home.svcSetLinkNote')}</p>
       </div>
     {/if}
     {#if isAdmin() && ts?.entries?.some((e) => e.moorage)}
       <details class="missing">
-        <summary class="meta">Served on the tailnet by Moorage ({ts.entries.filter((e) => e.moorage).length})</summary>
+        <summary class="meta">{t('home.svcServedTailnet', { count: ts.entries.filter((e) => e.moorage).length })}</summary>
         <ul class="rows">
           {#each ts.entries.filter((e) => e.moorage) as e (e.port)}
             <li class="svc-row">
               <a class="svc-url" href={e.url} target="_blank" rel="noopener noreferrer"><Icon name="external" /> <span>{e.url}</span></a>
               <span class="meta">→ {e.target}</span>
-              <button type="button" class="btn btn-sm btn-ghost" onclick={() => stopTs(e.port)} disabled={busy}>Stop serving</button>
+              <button type="button" class="btn btn-sm btn-ghost" onclick={() => stopTs(e.port)} disabled={busy}>{t('home.svcStopServing')}</button>
             </li>
           {/each}
         </ul>
@@ -352,12 +354,20 @@
     justify-content: space-between;
     align-items: baseline;
     gap: 12px;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .rows {
     list-style: none;
     margin: 0;
     padding: 0;
+  }
+  /* PC-first: the service list is long and narrow, so two columns halve it */
+  @media (min-width: 1280px) {
+    .rows {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      column-gap: 36px;
+    }
   }
   .n {
     font-weight: 500;
@@ -373,7 +383,8 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
-    padding: 8px 0;
+    padding: 5px 0;
+    min-height: 36px;
     border-top: 1px solid var(--rope);
   }
   .svc-row:first-child {
