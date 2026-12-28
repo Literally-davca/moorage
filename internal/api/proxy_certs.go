@@ -64,6 +64,10 @@ func (s *Server) getProxyCert(w http.ResponseWriter, r *http.Request) {
 	c, hit := certCache[key]
 	certCacheMu.Unlock()
 	if hit && !fresh && time.Since(c.CheckedAt) < certCacheTTL {
+		if viewerReq(r) {
+			c.LogError = maskViewerText(c.LogError, nil)
+			c.Message = maskViewerText(c.Message, nil)
+		}
 		writeJSON(w, http.StatusOK, c)
 		return
 	}
@@ -81,6 +85,10 @@ func (s *Server) getProxyCert(w http.ResponseWriter, r *http.Request) {
 	certCacheMu.Lock()
 	certCache[key] = c
 	certCacheMu.Unlock()
+	if viewerReq(r) {
+		c.LogError = maskViewerText(c.LogError, nil)
+		c.Message = maskViewerText(c.Message, nil)
+	}
 	writeJSON(w, http.StatusOK, c)
 }
 

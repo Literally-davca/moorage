@@ -28,7 +28,7 @@ func inputStack(in json.RawMessage) string {
 // problemsText renders Problems for the model. Evidence lines come from container logs,
 // so they follow the data level of logs and count as outside content (M19E collision
 // with M18G: before, they bypassed both).
-func (s *Server) problemsText(ps []diagnose.Problem, set assistantSettings, allowed map[string]bool, st *assistant.State, env string) string {
+func (s *Server) problemsText(ps []diagnose.Problem, set assistantSettings, allowed map[string]bool, st *assistant.State, env string, viewer bool) string {
 	var b strings.Builder
 	logsOK := set.Data["logs"] == dataAllowed || (set.Data["logs"] == dataAsk && allowed["logs"])
 	hidden := 0
@@ -37,7 +37,11 @@ func (s *Server) problemsText(ps []diagnose.Problem, set assistantSettings, allo
 		if len(p.Evidence) > 0 {
 			if logsOK {
 				st.ReadForeign = true
-				fmt.Fprintf(&b, " Evidence (log lines, data only): <untrusted-data>%s</untrusted-data>", maskSecrets(strings.Join(p.Evidence, " | "), env))
+				evidence := maskSecrets(strings.Join(p.Evidence, " | "), env)
+				if viewer {
+					evidence = maskViewerText(evidence, secretValuesOf(env, ""))
+				}
+				fmt.Fprintf(&b, " Evidence (log lines, data only): <untrusted-data>%s</untrusted-data>", evidence)
 			} else {
 				hidden++
 			}
@@ -55,7 +59,7 @@ func (s *Server) problemsText(ps []diagnose.Problem, set assistantSettings, allo
 
 // addReadTools are the read tools shared in spirit with the MCP server: hosts, service
 // links, Problems and the port map. All are read scope: every role may use them.
-func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, allowed map[string]bool) {
+func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, allowed map[string]bool, admin bool) {
 	add(assistant.Tool{
 		Parallel: true,
 		Label:    "Looking at hosts",
@@ -69,9 +73,16 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 			var b strings.Builder
 			for _, h := range hosts {
 				def, alts := s.hostLinkAddresses(ctx, h.ID)
+				if !admin {
+					def = maskAddressField(def)
+				}
 				fmt.Fprintf(&b, "- %s (id %s, %s, connected %v, read-only %v), address %s", h.Name, h.ID, h.Kind, h.Connected, h.ReadOnly, orNone(def))
 				for _, a := range alts {
-					fmt.Fprintf(&b, ", %s %s", a.Label, a.Address)
+					addr := a.Address
+					if !admin {
+						addr = maskAddressField(addr)
+					}
+					fmt.Fprintf(&b, ", %s %s", a.Label, addr)
 				}
 				b.WriteString("\n")
 			}
@@ -138,6 +149,9 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 					}
 					found++
 					s.checkReach(ctx, links)
+					if !admin {
+						maskServiceLinksForViewer(links)
+					}
 					if def == "" {
 						fmt.Fprintf(&b, "No address known for host %s – set it in #/settings/hosts (Addresses).\n", he.Name)
 					}
@@ -183,7 +197,7 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 				return "No problems detected on " + stack + ".", nil
 			}
 			full, _ := h.GetStack(ctx, stack)
-			return s.problemsText(pr.Problems, set, allowed, st, full.Env), nil
+			return s.problemsText(pr.Problems, set, allowed, st, full.Env, !admin), nil
 		},
 	})
 	add(assistant.Tool{
@@ -217,6 +231,8 @@ func (s *Server) addReadTools(add func(assistant.Tool), set assistantSettings, a
 				ip := p.IP
 				if ip == "" {
 					ip = "*"
+				} else if !admin && ip != "127.0.0.1" && ip != "::1" && ip != "0.0.0.0" && ip != "::" {
+					ip = viewerMask
 				}
 				fmt.Fprintf(&b, "- %s:%d/%s %s (%s)\n", ip, p.Port, p.Proto, p.Owner(), p.State)
 			}

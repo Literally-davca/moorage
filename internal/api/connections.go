@@ -369,6 +369,18 @@ func (s *Server) effectiveSisterPanels(ctx context.Context) (storedSisterPanels,
 // sisterLinks returns non-secret external panel links for the UI (Hosts, Monitoring, Ctrl+K).
 func (s *Server) sisterLinks(w http.ResponseWriter, r *http.Request) {
 	st, _ := s.effectiveSisterPanels(r.Context())
+	if viewerReq(r) {
+		st.GrafanaURL = viewerURL(st.GrafanaURL)
+		st.BeszelURL = viewerURL(st.BeszelURL)
+		links := make([]sisterLink, 0, len(st.Links))
+		for _, l := range st.Links {
+			if v := viewerURL(l.URL); v != "" {
+				l.URL = v
+				links = append(links, l)
+			}
+		}
+		st.Links = links
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"grafanaUrl": st.GrafanaURL,
 		"beszelUrl":  st.BeszelURL,

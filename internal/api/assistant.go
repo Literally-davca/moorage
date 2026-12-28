@@ -352,7 +352,7 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	set := s.loadAssistantSettings(ctx)
 	if set.MonthlyTokenLimit > 0 && set.UsageTokens >= set.MonthlyTokenLimit {
 		s.log.Warn("assistant monthly token limit reached", "limit", set.MonthlyTokenLimit)
-		writeErr(w, http.StatusTooManyRequests, "This month's token limit of the assistant is used up. Raise it in Settings → Add-ons → AI assistant.")
+		writeErr(w, http.StatusTooManyRequests, "This month's token limit of the assistant is used up. Raise it in Settings → Extensions → AI Assistant.")
 		return
 	}
 	user := currentUser(r)
@@ -508,6 +508,9 @@ func (s *Server) assistantContext(ctx context.Context, user auth.User, req assis
 		if hosts, err := s.reg.List(ctx); err == nil {
 			for _, h := range hosts {
 				addr, _ := s.hostLinkAddresses(ctx, h.ID)
+				if user.Role != "admin" {
+					addr = maskAddressField(addr)
+				}
 				fmt.Fprintf(&b, "- Host %q (id %s, %s, connected %v, read-only %v, address %s)\n", h.Name, h.ID, h.Kind, h.Connected, h.ReadOnly, addr)
 			}
 		}
@@ -640,12 +643,21 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 			var b strings.Builder
 			fmt.Fprintf(&b, "Stack %s on %s: managed %v, own Moorage stack %v\nContainers:\n", stack, hostID, st.Managed, st.Self)
 			for _, c := range st.Containers {
-				fmt.Fprintf(&b, "- %s (service %s, image %s): %s, %s %s\n", c.Name, c.Service, c.Image, c.State, c.Status, c.Health)
+				image := c.Image
+				if !admin {
+					image = maskImageRef(image)
+				}
+				fmt.Fprintf(&b, "- %s (service %s, image %s): %s, %s %s\n", c.Name, c.Service, image, c.State, c.Status, c.Health)
 			}
 			if pr, err := s.stackProblems(ctx, hostID, h, stack); err == nil {
-				b.WriteString(s.problemsText(pr.Problems, set, allowed, ast, st.Env))
+				b.WriteString(s.problemsText(pr.Problems, set, allowed, ast, st.Env, !admin))
 			}
-			fmt.Fprintf(&b, ".env (secret values shown as ********):\n%s\ncompose.yaml:\n%s\n", maskEnvForModel(st.Env), maskEnvValues(st.Compose, st.Env))
+			if admin {
+				fmt.Fprintf(&b, ".env (secret values shown as ********):\n%s\ncompose.yaml:\n%s\n", maskEnvForModel(st.Env), maskEnvValues(st.Compose, st.Env))
+			} else {
+				// A viewer's assistant gets no .env values at all, secret or not.
+				fmt.Fprintf(&b, ".env (values shown as ********):\n%s\ncompose.yaml:\n%s\n", maskEnvAll(st.Env), maskComposeForViewer(st.Compose, st.Env))
+			}
 			return b.String(), nil
 		},
 	})
@@ -691,12 +703,15 @@ func (s *Server) assistantTools(r *http.Request, set assistantSettings, req assi
 				for _, l := range lines {
 					fmt.Fprintf(&b, "%s %s: %s\n", l.Time, l.Container, l.Message)
 				}
-				return maskSecrets(b.String(), st.Env), nil
+				if admin {
+					return maskSecrets(b.String(), st.Env), nil
+				}
+				return maskViewerText(b.String(), secretValuesOf(st.Env, st.Compose)), nil
 			},
 		})
 	}
 
-	s.addReadTools(add, set, allowed)
+	s.addReadTools(add, set, allowed, admin)
 	s.addMemoryTools(add, r, req.Context.HostID, req.Context.Stack)
 
 	// ---- actions (admins only, per category level) ----

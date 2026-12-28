@@ -5,7 +5,7 @@
   import ModelPicker from '../lib/ModelPicker.svelte';
   import EffortPicker from '../lib/EffortPicker.svelte';
   import Segmented from '../lib/Segmented.svelte';
-  import { chat, reset, loadStatus, loadCommands } from '../lib/assistantStore.svelte';
+  import { chat, reset, loadStatus, loadCommands, backToPanel } from '../lib/assistantStore.svelte';
   import { api } from '../lib/api';
   import AssistantSettingsPanel from './AssistantSettingsPanel.svelte';
   import AssistantMemoryPanel from './AssistantMemoryPanel.svelte';
@@ -62,10 +62,12 @@
     <ModelPicker />
     <EffortPicker />
     <button type="button" class="btn btn-ghost btn-sm" onclick={reset} disabled={chat.items.length === 0 && chat.chatId === null}>{t('assistant.newChat')}</button>
-    <button type="button" class="btn btn-ghost btn-sm" onclick={() => history.back()}><Icon name="minimize" /> {t('assistant.backToPanel')}</button>
+    <!-- Patch 9: opens the panel over the page the user came from;
+         history.back() used to land on Settings with no panel. -->
+    <button type="button" class="btn btn-ghost btn-sm" onclick={backToPanel}><Icon name="minimize" /> {t('assistant.backToPanel')}</button>
   </header>
   {#if chat.info && !chat.info.enabled}
-    <p class="meta">The assistant add-on is off. An admin turns it on in <a href="#/settings/addon/assistant">Settings → Add-on settings → AI Assistant</a>.</p>
+    <p class="meta">The assistant add-on is off. An admin turns it on in <a href="#/settings/addon/assistant">Settings → Extensions → AI Assistant</a>.</p>
   {:else}
     <div class="card card-pad chatbox"><AssistantChat /></div>
 

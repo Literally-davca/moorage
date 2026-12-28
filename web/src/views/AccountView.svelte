@@ -462,7 +462,7 @@
           label="Action confirmations"
           value={prefs.confirmActions}
           items={[
-            { value: 'all', label: 'Confirm all actions (stop, restart, pull, delete)' },
+            { value: 'all', label: 'Confirm all actions', meta: 'stop, restart, pull, delete' },
             { value: 'destructive', label: 'Confirm destructive actions only' },
           ]}
           onchange={(v) => patchPref({ confirmActions: v as 'all' | 'destructive' })}

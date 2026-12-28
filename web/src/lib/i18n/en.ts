@@ -239,6 +239,11 @@ export const en = {
   'home.footerDeps': 'Dependencies',
   'home.footerTemplates': 'Templates',
   'home.allClear': 'All clear',
+  'home.summaryOverall': 'overall',
+  'home.stoppedPart': { one: '{count} stopped', other: '{count} stopped' },
+  'home.rollbackPart': { one: '{count} rollback', other: '{count} rollbacks' },
+  'home.statusIncomplete': 'Status incomplete',
+  'home.loadingCounts': 'Loading counts',
   'home.rollbackTitleBefore': 'Auto-rollback triggered on',
   'home.rollbackBody':
     'Check {check} failed after auto-update ({reason}). Rolled back and switched update policy to notify.',
@@ -477,6 +482,7 @@ export const en = {
   'stack.copied': 'Copied',
   'stack.copy': 'Copy',
   'stack.attentionAutoHint': 'Shown automatically when this stack has problems or pending updates.',
+  'stack.nothingNeedsAttention': 'Nothing needs attention.',
   'stack.imageUpdateTo': 'Image update:',
   'stack.newDigestFor': 'New image digest available for',
   'stack.updateTo': 'Update to {version}',
@@ -568,7 +574,7 @@ export const en = {
 
   // ---- assistant settings, memory, permissions, fallback (patch 5) ----
   'assistant.settings': 'Assistant settings',
-  'assistant.settingsHint': 'Providers, models and what the assistant may do. The same settings also live under Settings → Add-on settings → AI Assistant.',
+  'assistant.settingsHint': 'Providers, models and what the assistant may do. The same settings also live under Settings → Extensions → AI Assistant.',
   'assistant.memory': 'Memory',
   'assistant.memoryHint': 'Facts and preferences the assistant keeps across chats, only for you. It sees this list in every chat; you can edit or delete anything here. Passwords, keys and other secrets are never stored.',
   'assistant.memoryMode': 'When the assistant learns something',
@@ -673,6 +679,16 @@ export const en = {
   'assistant.expandPanel': 'Expand assistant',
   'assistant.resizePanel': 'Resize the assistant',
   'assistant.backToPanel': 'Back to the panel',
+  'assistant.model': 'Model',
+  'assistant.modelAdminOnly': 'Only an admin can change the model.',
+  'assistant.modelLoading': 'Loading…',
+  'assistant.modelLoadingList': 'Loading models…',
+  'assistant.modelOff': 'The assistant add-on is off.',
+  'assistant.modelNotConfigured': 'No provider is configured yet.',
+  'assistant.modelNone': "No other models available",
+  'assistant.modelLoadFailed': "Couldn't load models",
+  'assistant.openPanel': 'Open the assistant panel (Ctrl+J)',
+  'assistant.closePanelButton': 'Close the assistant panel (Ctrl+J)',
   'assistant.commandsHint': 'Built in: /why, /logs, /explain, /link. Your own commands can use {stack}, {host} and {container} from the page. A command is only the text of a message: it changes no permission.',
 } as const satisfies Record<string, Message>;
 

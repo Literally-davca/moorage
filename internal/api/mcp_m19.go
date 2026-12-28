@@ -212,6 +212,7 @@ func (s *Server) mcpReadResource(ctx context.Context, tok store.MCPToken, uri st
 		}
 		for _, he := range hosts {
 			if he.ID == hostID {
+				maskHostEntryPaths(&he) // disk paths never go over MCP, like .env values
 				return he, nil
 			}
 		}
@@ -228,8 +229,10 @@ func (s *Server) mcpReadResource(ctx context.Context, tok store.MCPToken, uri st
 	if err != nil {
 		return nil, err
 	}
-	st.Env = maskEnvText(st.Env)
 	links := s.decorateStackLinks(ctx, hostID, h, &st)
+	st.Compose = maskComposeForViewer(st.Compose, st.Env)
+	st.Env = maskEnvText(st.Env)
+	st.Location = maskStackLocation(st.Location)
 	incidents, updates := s.mcpStackNews(ctx, hostID, func(name string) bool { return name == stackPart })
 	return map[string]any{"stack": st, "serviceLinks": links, "openIncidents": incidents, "imageUpdates": updates}, nil
 }

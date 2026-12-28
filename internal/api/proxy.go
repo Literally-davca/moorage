@@ -267,6 +267,14 @@ func (s *Server) getProxy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if viewerReq(r) {
+		c.Email = maskAddressField(c.Email)
+		for i := range doms {
+			if isInternalHost(doms[i].Domain) {
+				doms[i].Domain = viewerMask
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"configured": set, "config": c, "portsTaken": taken, "domains": doms})
 }
 
@@ -452,7 +460,7 @@ func (s *Server) setStackDomain(w http.ResponseWriter, r *http.Request) {
 	ctx, hostID, name := r.Context(), r.PathValue("host"), r.PathValue("name")
 	c, set := s.loadProxy(ctx, hostID)
 	if !set {
-		writeErr(w, http.StatusConflict, "This host has no reverse proxy yet: set it up in Settings → Add-ons → Reverse proxy.")
+		writeErr(w, http.StatusConflict, "This host has no reverse proxy yet: set it up in Settings → Network & integrations → Domains & tunnel.")
 		return
 	}
 	req.Domain = strings.ToLower(strings.TrimSpace(req.Domain))

@@ -39,6 +39,15 @@ func (s *Server) listContainers(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []engine.ContainerInfo{}
 	}
+	if viewerReq(r) {
+		for i := range list {
+			maskContainerForViewer(&list[i].Container)
+			list[i].WorkingDir = maskHostPath(list[i].WorkingDir)
+			for k, v := range list[i].Labels {
+				list[i].Labels[k] = maskViewerText(v, nil)
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 

@@ -454,6 +454,91 @@ func (s *Server) checkDTO(ctx context.Context, c store.Check, ticks int) checkDT
 	return d
 }
 
+// maskCheckDTOForViewer hides internal targets/addresses and log-derived text in
+// a check as a viewer sees it. The check definition itself (name, kind, timing)
+// stays readable.
+func maskCheckDTOForViewer(d *checkDTO) {
+	d.Target = maskCheckTarget(d.Target)
+	for i := range d.Settings.URLs {
+		d.Settings.URLs[i] = maskCheckTarget(d.Settings.URLs[i])
+	}
+	if d.Settings.Resolver != "" && isInternalHost(d.Settings.Resolver) {
+		d.Settings.Resolver = viewerMask
+	}
+	if d.State.Last != nil {
+		last := *d.State.Last
+		last.Msg = maskViewerText(last.Msg, nil)
+		d.State.Last = &last
+	}
+	for i := range d.State.Locations {
+		d.State.Locations[i].Msg = maskViewerText(d.State.Locations[i].Msg, nil)
+	}
+	for i := range d.State.Targets {
+		d.State.Targets[i].Target = maskCheckTarget(d.State.Targets[i].Target)
+		d.State.Targets[i].Msg = maskViewerText(d.State.Targets[i].Msg, nil)
+	}
+	for i := range d.Ticks {
+		d.Ticks[i].Msg = maskViewerText(d.Ticks[i].Msg, nil)
+	}
+	for _, ticks := range d.LocationTicks {
+		for i := range ticks {
+			ticks[i].Msg = maskViewerText(ticks[i].Msg, nil)
+		}
+	}
+	for i := range d.Anchors {
+		d.Anchors[i].Detail = maskViewerText(d.Anchors[i].Detail, nil)
+	}
+	for i := range d.Incidents {
+		d.Incidents[i].Cause = maskViewerText(d.Incidents[i].Cause, nil)
+		if ac := d.Incidents[i].Context; ac != nil {
+			for j := range ac.Containers {
+				maskContainerForViewer(&ac.Containers[j])
+			}
+			for j := range ac.Logs {
+				ac.Logs[j].Message = maskViewerText(ac.Logs[j].Message, nil)
+			}
+			for j := range ac.Matches {
+				ac.Matches[j].Message = maskViewerText(ac.Matches[j].Message, nil)
+			}
+			ac.Note = maskViewerText(ac.Note, nil)
+			ac.Cause = maskViewerText(ac.Cause, nil)
+			for j := range ac.Changes {
+				ac.Changes[j] = maskViewerText(ac.Changes[j], nil)
+			}
+			for j := range ac.Locations {
+				ac.Locations[j].Msg = maskViewerText(ac.Locations[j].Msg, nil)
+			}
+			for j := range ac.Targets {
+				ac.Targets[j].Target = maskCheckTarget(ac.Targets[j].Target)
+				ac.Targets[j].Msg = maskViewerText(ac.Targets[j].Msg, nil)
+			}
+		}
+	}
+}
+
+// maskCheckTarget masks one check target: a URL on an internal address, a bare
+// internal IP/host name, or credentials in a public URL.
+func maskCheckTarget(t string) string {
+	t = strings.TrimSpace(t)
+	if t == "" {
+		return t
+	}
+	if strings.Contains(t, "://") {
+		if v := viewerURL(t); v != "" {
+			return v
+		}
+		return viewerMask
+	}
+	host := t
+	if h, _, err := net.SplitHostPort(t); err == nil {
+		host = h
+	}
+	if isInternalHost(host) {
+		return viewerMask
+	}
+	return t
+}
+
 func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 	checks, err := s.store.Checks(r.Context())
 	if err != nil {
@@ -462,7 +547,11 @@ func (s *Server) listChecks(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]checkDTO, 0, len(checks))
 	for _, c := range checks {
-		out = append(out, s.checkDTO(r.Context(), c, 40))
+		d := s.checkDTO(r.Context(), c, 40)
+		if viewerReq(r) {
+			maskCheckDTOForViewer(&d)
+		}
+		out = append(out, d)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -507,6 +596,9 @@ func (s *Server) getCheck(w http.ResponseWriter, r *http.Request) {
 		d.Anchors, _ = s.mon.Anchors(ctx, c.HostID, c.Stack, d.Ticks[0].At)
 	}
 	d.LocationTicks, _ = s.mon.LocationTicks(ctx, c, 90)
+	if viewerReq(r) {
+		maskCheckDTOForViewer(&d)
+	}
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -597,6 +689,9 @@ func (s *Server) stackHealth(w http.ResponseWriter, r *http.Request) {
 		d := s.checkDTO(ctx, c, 60)
 		if len(d.Ticks) > 0 && d.Ticks[0].At.Before(from) {
 			from = d.Ticks[0].At
+		}
+		if viewerReq(r) {
+			maskCheckDTOForViewer(&d)
 		}
 		out = append(out, d)
 	}

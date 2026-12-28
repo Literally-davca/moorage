@@ -71,6 +71,12 @@ func (s *Server) validate(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	issues, isSelf := s.lintStackInfo(r.Context(), r.PathValue("host"), h, name, req.Compose, req.Env, req.Deploy)
+	if viewerReq(r) {
+		values := secretValuesOf(req.Env, req.Compose)
+		for i := range issues {
+			issues[i].Message = maskViewerText(issues[i].Message, values)
+		}
+	}
 	if b := lint.Blocking(issues, false); b != nil && strings.HasPrefix(b.Code, "generate-") {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "error": b.Message, "issues": issues})
 		return
@@ -135,6 +141,14 @@ func (s *Server) lintFix(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if viewerReq(r) {
+		res.Compose = maskComposeForViewer(res.Compose, req.Env)
+		res.Env = maskEnvAll(res.Env)
+		for i := range res.Conflicts {
+			res.Conflicts[i].EnvValue = maskAddressField(res.Conflicts[i].EnvValue)
+			res.Conflicts[i].ComposeValue = maskAddressField(res.Conflicts[i].ComposeValue)
+		}
+	}
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -153,6 +167,14 @@ func (s *Server) extractEnv(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
+	}
+	if viewerReq(r) {
+		res.Compose = maskComposeForViewer(res.Compose, req.Env)
+		res.Env = maskEnvAll(res.Env)
+		for i := range res.Conflicts {
+			res.Conflicts[i].EnvValue = maskAddressField(res.Conflicts[i].EnvValue)
+			res.Conflicts[i].ComposeValue = maskAddressField(res.Conflicts[i].ComposeValue)
+		}
 	}
 	writeJSON(w, http.StatusOK, res)
 }

@@ -7,6 +7,7 @@
 import { untrack } from 'svelte';
 import { api, type AssistantAction, type AssistantChatSummary, type AssistantEffort, type AssistantEvent, type AssistantLink, type AssistantStatus, type AssistantCommand, type Attachment } from './api';
 import { transcriptOf } from './assistantHistory';
+import { isAssistantHash, panelReturnHash } from './assistantPanel';
 import { app, currentHost } from './state.svelte';
 import { currentNotices, type PageNotice } from './pageNotices.svelte';
 
@@ -88,6 +89,8 @@ export const chat = $state({
   chatId: null as number | null,
   history: [] as AssistantChatSummary[],
   historyError: '',
+  /** Patch 9: last non-assistant hash, where "Back to the panel" returns to. */
+  returnHash: '',
 });
 
 let ctrl: AbortController | null = null;
@@ -304,6 +307,29 @@ export function open(focus = true) {
     chat.open = true;
     if (focus) chat.focusTick++;
   });
+}
+
+/** noteRoute remembers the last page that is not the assistant page (Patch 9). */
+export function noteRoute(hash: string) {
+  if (hash && !isAssistantHash(hash)) chat.returnHash = hash;
+}
+
+/** toggle opens or closes the panel (top-bar button and Ctrl+J, Patch 9). */
+export function toggle() {
+  if (chat.open && !isAssistantHash(location.hash)) chat.open = false;
+  else backToPanel();
+}
+
+/**
+ * backToPanel actually opens the panel (Patch 9): from the #/assistant page
+ * it first navigates back to the page the user came from (home when there is
+ * none), because the panel is hidden while the assistant page is shown.
+ * The old history.back() landed wherever the browser history pointed —
+ * Settings, when the user had come from there — with no panel at all.
+ */
+export function backToPanel() {
+  open();
+  if (isAssistantHash(location.hash)) location.hash = panelReturnHash(chat.returnHash);
 }
 
 /** ask opens the panel with a prefilled question; the user sends it (M19I). */

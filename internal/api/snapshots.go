@@ -95,9 +95,29 @@ func (s *Server) listSnapshots(w http.ResponseWriter, r *http.Request) {
 		s.snapErr(w, err)
 		return
 	}
+	settings := s.loadSnapshotSettings(r.Context(), r.PathValue("host"), r.PathValue("name"))
+	if viewerReq(r) {
+		for i := range list {
+			list[i].Host = maskAddressField(list[i].Host)
+			list[i].Note = maskViewerText(list[i].Note, nil)
+			for svc, ref := range list[i].Images {
+				list[i].Images[svc] = maskImageRef(ref)
+			}
+			// A bind part's source is a host path; a volume part's is a name.
+			parts := append([]stacksnap.Part(nil), list[i].Parts...)
+			for j := range parts {
+				parts[j].Source = maskHostPath(parts[j].Source)
+			}
+			list[i].Parts = parts
+		}
+		// Extra binds are host paths an admin picked; saving them is admin-only.
+		for i := range settings.ExtraBinds {
+			settings.ExtraBinds[i] = maskHostPath(settings.ExtraBinds[i])
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"snapshots": list,
-		"settings":  s.loadSnapshotSettings(r.Context(), r.PathValue("host"), r.PathValue("name")),
+		"settings":  settings,
 	})
 }
 

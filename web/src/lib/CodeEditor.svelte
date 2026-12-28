@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { EditorState } from '@codemirror/state';
+  import { Compartment, EditorState } from '@codemirror/state';
   import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection } from '@codemirror/view';
   import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
   import { HighlightStyle, syntaxHighlighting, indentOnInput, bracketMatching } from '@codemirror/language';
@@ -28,6 +28,9 @@
 
   let host: HTMLDivElement;
   let view: EditorView | undefined;
+  // readonly can flip after mount (role/host change): reconfigure, don't
+  // keep the mount-time value.
+  const readOnlyComp = new Compartment();
 
   // Colours come from the Moorage tokens so the editor follows the theme.
   const theme = EditorView.theme({
@@ -72,14 +75,14 @@
           syntaxHighlighting(highlight),
           theme,
           EditorState.tabSize.of(2),
-          EditorState.readOnly.of(ro),
+          readOnlyComp.of(EditorState.readOnly.of(ro)),
           EditorView.contentAttributes.of({ 'aria-label': label }),
           EditorView.updateListener.of((u) => {
             if (u.docChanged) value = u.state.doc.toString();
           }),
           EditorView.domEventHandlers({
             paste(event, ed) {
-              if (!autoIndentCompose || ro || language !== 'yaml') return false;
+              if (!autoIndentCompose || ed.state.facet(EditorState.readOnly) || language !== 'yaml') return false;
               const text = event.clipboardData?.getData('text/plain');
               if (!text || !needsComposeIndent(text)) return false;
               const sel = ed.state.selection.main;
@@ -111,6 +114,13 @@
     if (!view) return;
     import('@codemirror/commands').then((m) => m.undo(view!));
   }
+
+  $effect(() => {
+    const ro = readonly;
+    if (view && view.state.facet(EditorState.readOnly) !== ro) {
+      view.dispatch({ effects: readOnlyComp.reconfigure(EditorState.readOnly.of(ro)) });
+    }
+  });
 
   // external value changes (reload, convert) replace the document
   $effect(() => {

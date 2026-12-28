@@ -79,6 +79,19 @@
     }
   }
 
+  const actionLabel: Record<string, string> = {
+    restart: 'Restart the stack',
+    'pull-up': 'Pull new images & redeploy',
+    start: 'Start the stack',
+    stop: 'Stop the stack',
+    exec: 'Run a command in a container',
+  };
+  const summary = $derived(
+    taskStack.trim()
+      ? `${actionLabel[taskAction]} “${taskStack.trim()}” on ${app.hosts.find((h) => h.id === taskHost)?.name ?? taskHost} whenever cron “${taskCron.trim()}” matches (hub local time).`
+      : 'Pick a stack, a schedule and an action — the task then runs by itself, and every run lands in the audit log.',
+  );
+
   async function deleteTask(id: number) {
     error = '';
     try {
@@ -93,49 +106,81 @@
 <section class="card card-pad panel-card">
   <div class="card-head">
     <h3 class="section-title">New scheduled task</h3>
-    <p class="meta">Uses 5-field cron syntax (minute hour day month weekday).</p>
+    <p class="meta">
+      Runs one action on one stack on a cron schedule — e.g. restart a stack nightly, pull fresh images weekly,
+      or run a maintenance command inside a container. Times are the hub’s local time.
+    </p>
   </div>
   {#if error}<p class="error-text" role="alert">{error}</p>{/if}
   <form class="grid-form" onsubmit={createTask}>
-    <input class="field" bind:value={taskName} placeholder="Task name (e.g. Nightly Nextcloud cron)" required />
-    <div class="sel-wrap">
+    <label class="field-wrap">
+      <span>Task name</span>
+      <input class="field" bind:value={taskName} placeholder="e.g. Nightly Nextcloud cron" required />
+      <small class="meta">Shown in the list below and in the audit log.</small>
+    </label>
+    <div class="field-wrap">
+      <span>Host</span>
       <Select
         label="Task host"
         value={taskHost}
         items={app.hosts.map((h) => ({ value: h.id, label: h.name }))}
         onchange={(v) => (taskHost = v)}
       />
+      <small class="meta">The machine the stack runs on.</small>
     </div>
-    <input class="field mono" bind:value={taskStack} placeholder="Stack name" required />
-    <input class="field mono" bind:value={taskCron} placeholder="0 4 * * *" title="5-field cron: min hour day month weekday" required />
-    <div class="sel-wrap">
+    <label class="field-wrap">
+      <span>Stack</span>
+      <input class="field mono" bind:value={taskStack} placeholder="Stack name, e.g. nextcloud" required />
+      <small class="meta">Exact stack name on that host.</small>
+    </label>
+    <label class="field-wrap">
+      <span>Schedule (cron)</span>
+      <input class="field mono" bind:value={taskCron} placeholder="0 4 * * *" title="5-field cron: min hour day month weekday" required />
+      <small class="meta">5 fields: minute hour day month weekday. <span class="mono">0 4 * * *</span> = daily 04:00 · <span class="mono">30 3 * * 0</span> = Sundays 03:30 · <span class="mono">*/15 * * * *</span> = every 15 minutes.</small>
+    </label>
+    <div class="field-wrap">
+      <span>Action</span>
       <Select
         label="Task action"
         value={taskAction}
         items={[
-          { value: 'restart', label: 'Restart' },
-          { value: 'pull-up', label: 'Pull + Up' },
-          { value: 'start', label: 'Start' },
-          { value: 'stop', label: 'Stop' },
-          { value: 'exec', label: 'Container exec' },
+          { value: 'restart', label: 'Restart the stack' },
+          { value: 'pull-up', label: 'Pull new images & redeploy' },
+          { value: 'start', label: 'Start the stack' },
+          { value: 'stop', label: 'Stop the stack (stays down)' },
+          { value: 'exec', label: 'Run a command in a container' },
         ]}
         onchange={(v) => (taskAction = v as typeof taskAction)}
       />
+      <small class="meta">Pull &amp; redeploy updates the stack to the newest images, like Image updates.</small>
     </div>
     {#if taskAction === 'exec'}
-      <input class="field mono" bind:value={taskService} placeholder="Service (optional)" />
-      <input class="field mono" bind:value={taskCommand} placeholder="Command (e.g. php occ cron:run)" required />
+      <label class="field-wrap">
+        <span>Service (optional)</span>
+        <input class="field mono" bind:value={taskService} placeholder="e.g. app — empty = first service" />
+        <small class="meta">Which service’s container runs the command.</small>
+      </label>
+      <label class="field-wrap">
+        <span>Command</span>
+        <input class="field mono" bind:value={taskCommand} placeholder="e.g. php occ cron:run" required />
+        <small class="meta">Runs inside the container, not on the host. A non-zero exit code marks the run failed.</small>
+      </label>
     {/if}
-    <button type="submit" class="btn btn-primary">Add task</button>
+    <p class="summary" role="status">{summary}</p>
+    <div class="ractions">
+      <button type="submit" class="btn btn-primary">Add task</button>
+      <span class="meta">New tasks start enabled; disable or delete them below at any time.</span>
+    </div>
   </form>
 </section>
 
 <section class="card card-pad panel-card">
-  <h3 class="section-title">Scheduled tasks</h3>
+  <h3 class="section-title">Scheduled tasks ({tasks.length})</h3>
+  <p class="meta">“Run now” executes immediately without changing the schedule. Disabled tasks stay listed but never fire.</p>
   {#if loading && tasks.length === 0}
     <SkeletonRows rows={3} />
   {:else if tasks.length === 0}
-    <p class="meta">No scheduled tasks configured yet.</p>
+    <p class="meta">No scheduled tasks yet — add the first one above.</p>
   {:else}
     <div class="rows">
       {#each tasks as t (t.id)}
@@ -144,7 +189,7 @@
             <div class="rtitle">
               <strong>{t.name}</strong>
               <span class="badge mono">{t.cron}</span>
-              <span class="badge">{t.action}</span>
+              <span class="badge">{actionLabel[t.action] ?? t.action}</span>
               <span class="badge {t.enabled ? 'up' : ''}">{t.enabled ? 'Enabled' : 'Disabled'}</span>
               <span class="meta mono">{t.hostId}/{t.stackDisplayName || stackLabel(t.hostId, t.stack)}</span>
             </div>
@@ -177,13 +222,33 @@
     margin: 0;
   }
   .grid-form {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-    align-items: center;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+    gap: 10px;
   }
-  .grid-form .field {
-    flex: 1 1 160px;
+  .field-wrap {
+    display: grid;
+    gap: 4px;
+    align-content: start;
+    font-size: 13px;
+    color: var(--foam);
+  }
+  .field-wrap .field {
+    width: 100%;
+  }
+  .summary {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: var(--info-wash);
+    box-shadow: inset 0 0 0 1px var(--info);
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--foam);
+  }
+  .grid-form .ractions {
+    grid-column: 1 / -1;
   }
   .rows {
     display: grid;

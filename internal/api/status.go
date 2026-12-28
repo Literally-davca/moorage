@@ -85,7 +85,11 @@ func (s *Server) listStatusPages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]statusPageDTO, 0, len(pages))
 	for _, p := range pages {
-		out = append(out, s.toStatusPageDTO(r.Context(), p))
+		d := s.toStatusPageDTO(r.Context(), p)
+		if viewerReq(r) {
+			maskStatusPageDTOForViewer(&d)
+		}
+		out = append(out, d)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -96,7 +100,27 @@ func (s *Server) getStatusPage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "Status page not found.")
 		return
 	}
-	writeJSON(w, http.StatusOK, s.toStatusPageDTO(r.Context(), p))
+	d := s.toStatusPageDTO(r.Context(), p)
+	if viewerReq(r) {
+		maskStatusPageDTOForViewer(&d)
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+// maskStatusPageDTOForViewer hides the internal listen address and any
+// internal domain/URL of a status page from viewers.
+func maskStatusPageDTOForViewer(d *statusPageDTO) {
+	d.StatusListen = maskAddressField(d.StatusListen)
+	if d.Domain != "" && isInternalHost(d.Domain) {
+		d.Domain = viewerMask
+	}
+	if strings.Contains(d.PublicURL, "://") {
+		if v := viewerURL(d.PublicURL); v != "" {
+			d.PublicURL = v
+		} else {
+			d.PublicURL = viewerMask
+		}
+	}
 }
 
 func (s *Server) previewStatusPage(w http.ResponseWriter, r *http.Request) {

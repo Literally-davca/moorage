@@ -80,6 +80,11 @@ func (s *Server) hostServiceLinks(w http.ResponseWriter, r *http.Request) {
 		lists[i] = out[i].Links
 	}
 	s.checkReach(ctx, lists...)
+	if viewerReq(r) {
+		for i := range out {
+			maskServiceLinksForViewer(out[i].Links)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"stacks": out})
 }
 

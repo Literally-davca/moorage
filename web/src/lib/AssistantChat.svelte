@@ -305,9 +305,9 @@
             <button type="button" class="btn btn-sm" onclick={() => { chat.input = s.text; chat.focusTick++; }}>{s.label}</button>
           {/each}
         </div>
-        <p class="meta small">
-          {chat.info?.model ?? ''}{chat.info?.model ? ' · ' : ''}{t('assistant.savedOnServer')}
-        </p>
+        <!-- Patch 9: the model lives in the ModelPicker above the chat only;
+             repeating it here made it look like two non-clickable labels. -->
+        <p class="meta small">{t('assistant.savedOnServer')}</p>
       </div>
     {/if}
     {#if firstShown > 0}

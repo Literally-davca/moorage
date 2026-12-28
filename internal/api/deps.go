@@ -91,6 +91,9 @@ func (s *Server) hostDeps(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.Hosts = s.depHosts(ctx, seenHosts)
 	resp.Nodes, resp.Edges = withImplicitHostGraph(resp.Nodes, resp.Edges, resp.Hosts, hostID)
+	if viewerReq(r) {
+		maskDepsForViewer(&resp)
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -222,13 +225,25 @@ func (s *Server) allDeps(w http.ResponseWriter, r *http.Request) {
 	}
 	hosts := s.depHosts(ctx, seenHosts)
 	out, edges = withImplicitHostGraph(out, edges, hosts, "")
-	writeJSON(w, http.StatusOK, depsResponse{
+	resp := depsResponse{
 		Edges:       edges,
 		Nodes:       out,
 		Hosts:       hosts,
 		Cycles:      cycles,
 		StacksError: strings.Join(errMsgs, " "),
-	})
+	}
+	if viewerReq(r) {
+		maskDepsForViewer(&resp)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// maskDepsForViewer hides internal addresses in edge details and error text.
+func maskDepsForViewer(resp *depsResponse) {
+	for i := range resp.Edges {
+		resp.Edges[i].Detail = maskViewerText(resp.Edges[i].Detail, nil)
+	}
+	resp.StacksError = maskViewerText(resp.StacksError, nil)
 }
 
 // withImplicitHostGraph adds a root node for each host and synthesizes implicit

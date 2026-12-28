@@ -24,7 +24,7 @@
   import AssistantPanel from '../lib/AssistantPanel.svelte';
   import AssistantView from './AssistantView.svelte';
   import HelpView from './HelpView.svelte';
-  import { chat, open as openAssistant, ask as askAssistant } from '../lib/assistantStore.svelte';
+  import { chat, ask as askAssistant, toggle as toggleAssistant, noteRoute } from '../lib/assistantStore.svelte';
   import { noteToast } from '../lib/pageNotices.svelte';
   import { t } from '../lib/i18n/index.svelte';
 
@@ -79,9 +79,22 @@
   function assistantKey(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'j' && assistantOn) {
       e.preventDefault();
-      if (chat.open) chat.open = false;
-      else openAssistant();
+      toggleAssistant();
     }
+  }
+  // Patch 9: remember the last non-assistant page, so "Back to the panel"
+  // (and the top-bar button on the assistant page) opens the panel over it.
+  $effect(() => {
+    void app.route;
+    noteRoute(location.hash);
+  });
+  const assistantPanelShown = $derived(chat.open && app.route.page !== 'assistant');
+  async function assistantButton() {
+    // Always visible (Patch 9): with the add-on off or unconfigured the
+    // assistant page explains that instead of the button doing nothing.
+    if (!assistantOn) await loadAssistant();
+    if (assistantOn) toggleAssistant();
+    else go('assistant');
   }
   // ?ask=explain on an incident or check opens the panel with a question (M19I)
   $effect(() => {
@@ -137,7 +150,7 @@
     { href: link('logs'), label: t('nav.logs'), icon: 'logs', current: app.route.page === 'logs' },
     { href: '#/monitoring/checks', label: t('nav.checks'), icon: 'pulse', current: onMonitoring, badge: monitoringBadge() },
     { href: '#/updates', label: t('nav.updates'), icon: 'cloudDown', current: app.route.page === 'updates', badge: updatesBadge() },
-    { href: '#/assistant', label: t('nav.assistant'), icon: 'wand', current: app.route.page === 'assistant' || chat.open, id: 'assistant-toggle' },
+    { href: '#/assistant', label: t('nav.assistant'), icon: 'wand', current: app.route.page === 'assistant' || chat.open },
     {
       // with MCP drafts or HA MQTT commands waiting, Settings leads straight to them; else
       // to the first section with a problem (M21D), else General
@@ -536,6 +549,22 @@
         <kbd>Ctrl K</kbd>
       </button>
       <span class="top-grow"></span>
+      <!-- Patch 9: a permanent assistant button in the top bar; the panel was
+           discoverable mainly through Ctrl+J (the rail item opens the page). -->
+      <button
+        type="button"
+        id="assistant-toggle"
+        class="assistant-pill"
+        class:cur={assistantPanelShown || app.route.page === 'assistant'}
+        onclick={assistantButton}
+        aria-expanded={assistantPanelShown}
+        aria-label={assistantPanelShown ? t('assistant.closePanelButton') : t('assistant.openPanel')}
+        title={assistantPanelShown ? t('assistant.closePanelButton') : t('assistant.openPanel')}
+      >
+        <Icon name="wand" />
+        <span class="assistant-lbl">{t('nav.assistant')}</span>
+        <kbd>Ctrl J</kbd>
+      </button>
       <div class="pop hostsw" use:dismiss={() => (hostMenu = false)}>
         <button class="host-pill" onclick={() => (hostMenu = !hostMenu)} aria-haspopup="menu" aria-expanded={hostMenu}
           title={cur?.name ?? (hostsLoaded && !app.hosts.length ? t('shell.noHostsYet') : t('shell.host'))}>
@@ -929,6 +958,41 @@
   .top-grow {
     flex: 1;
   }
+  /* Patch 9: permanent assistant button, filled so it is found without Ctrl+J */
+  .assistant-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    height: 36px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--primary);
+    color: var(--primary-ink);
+    font: 500 13px var(--font);
+    cursor: pointer;
+    flex: none;
+    transition: transform 120ms var(--ease-out);
+  }
+  .assistant-pill:hover {
+    box-shadow: var(--lift-raised);
+  }
+  .assistant-pill:active {
+    transform: scale(0.97);
+  }
+  .assistant-pill.cur {
+    box-shadow: inset 0 0 0 2px var(--primary-ink);
+  }
+  .assistant-pill:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .assistant-pill kbd {
+    font: 500 11px var(--mono);
+    background: rgb(255 255 255 / 0.22);
+    border-radius: 6px;
+    padding: 2px 6px;
+  }
   .pop {
     position: relative;
     flex: none;
@@ -1273,8 +1337,13 @@
       padding-left: 14px;
     }
     .search-pill kbd,
+    .assistant-pill kbd,
+    .assistant-lbl,
     .pills-meta {
       display: none;
+    }
+    .assistant-pill {
+      padding: 0 11px;
     }
     .host-pill {
       max-width: 130px;

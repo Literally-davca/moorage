@@ -80,6 +80,17 @@ func (s *Server) listHostPorts(w http.ResponseWriter, r *http.Request) {
 	for k := range s.hiddenPorts(ctx, hostID) {
 		out.Hidden = append(out.Hidden, k)
 	}
+	if viewerReq(r) {
+		out.VPN = maskAddressField(out.VPN)
+		ports := append([]engine.PortEntry(nil), out.Ports...)
+		for i := range ports {
+			if ip := ports[i].IP; ip != "" && ip != "127.0.0.1" && ip != "::1" && ip != "0.0.0.0" && ip != "::" {
+				ports[i].IP = viewerMask
+			}
+			ports[i].Note = maskViewerText(ports[i].Note, nil)
+		}
+		out.Ports = ports
+	}
 	sort.Strings(out.Hidden)
 	if stacks, err := h.ListStacks(ctx); err == nil {
 		for _, st := range stacks {

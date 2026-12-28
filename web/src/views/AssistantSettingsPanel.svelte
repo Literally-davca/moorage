@@ -274,6 +274,7 @@
     {#if showProviders}
     <h4>{t('assistant.tabProviders')}</h4>
     <p class="meta">{t('assistant.providersHint')}</p>
+    <p class="meta">Each card is one API account: its type/preset, endpoint, key and the models people may pick. Nothing here applies until you press Save at the bottom.</p>
     {#each s.providers as p (p.id)}
       <div class="prov">
         <div class="prov-head">
@@ -296,15 +297,27 @@
           </div>
         {/if}
         <div class="grid">
-          <input class="field" bind:value={p.name} placeholder="Name" aria-label="Provider name" />
+          <label class="field-wrap">
+            <span>Display name</span>
+            <input class="field" bind:value={p.name} placeholder="Name" aria-label="Provider name" />
+            <small class="meta">How this provider is labelled in the model picker.</small>
+          </label>
           {#if p.type !== 'anthropic'}
-            <input class="field mono" bind:value={p.baseUrl}
-              placeholder={endpointHint(p)}
-              aria-label="Endpoint URL" />
+            <label class="field-wrap">
+              <span>Endpoint URL</span>
+              <input class="field mono" bind:value={p.baseUrl}
+                placeholder={endpointHint(p)}
+                aria-label="Endpoint URL" />
+              <small class="meta">{p.type === 'ollama' ? 'Address of your Ollama, as reachable from the Moorage container.' : 'Base URL of the API; presets above fill in the usual one.'}</small>
+            </label>
           {/if}
-          <input class="field mono" type="password" bind:value={keys[p.id]} autocomplete="new-password"
-            placeholder={s.keysSet?.[p.id] ? 'API key saved – leave empty to keep' : p.type === 'ollama' ? 'API key (not needed for Ollama)' : 'API key'}
-            aria-label="API key of {p.name}" />
+          <label class="field-wrap">
+            <span>API key</span>
+            <input class="field mono" type="password" bind:value={keys[p.id]} autocomplete="new-password"
+              placeholder={s.keysSet?.[p.id] ? 'API key saved – leave empty to keep' : p.type === 'ollama' ? 'API key (not needed for Ollama)' : 'API key'}
+              aria-label="API key of {p.name}" />
+            <small class="meta">Stored like other Moorage secrets, never sent back to the browser.</small>
+          </label>
         </div>
         {#if p.type === 'openai-compatible' && presetOf(p) === 'bedrock'}
           <p class="meta">Use a Bedrock API key and put your region in the endpoint. Models are Bedrock model IDs.</p>
@@ -373,6 +386,7 @@
     </div>
 
     <h4>Default model</h4>
+    <p class="meta">What a new chat starts with, and what non-admins always use.</p>
     <div class="grid">
       <div class="row">
         <Segmented label="Default provider" value={s.default.provider} options={s.providers.map((p) => ({ value: p.id, label: p.name }))} onchange={(v) => (s!.default.provider = v)} />
@@ -381,7 +395,7 @@
         <Select label="Default model" value={s.default.model} items={defModels} allowCustom customPlaceholder="Model name" onchange={(v) => (s!.default.model = v)} />
       </div>
     </div>
-    <p class="meta">Admins can switch between the allowed models in the assistant panel; others use the default.</p>
+    <p class="meta">Admins can switch between the allowed models in the assistant panel; others use the default. Pick a model that is ticked/offered above, or type its exact name.</p>
 
     <h4>{t('assistant.fallback')}</h4>
     <label class="check"><input type="checkbox" bind:checked={s.fallbackEnabled} /> {t('assistant.fallbackEnable')}</label>
@@ -400,6 +414,7 @@
 
     {#if showThinking}
     <h4>{t('assistant.tabThinking')}</h4>
+    <p class="meta">Display only changes what the chat shows. Effort changes how long the model reasons before answering — higher is slower and uses more tokens, and only models with reasoning support it.</p>
     <div class="row">
       <span>{t('assistant.thinkingDisplay')}</span>
       <Segmented
@@ -418,6 +433,7 @@
 
     {#if showPermissions}
     <h4>{t('assistant.permissions')}</h4>
+    <p class="meta">These limits apply to everyone using the assistant, admins included. They are separate from MCP tokens, which govern external AI clients.</p>
     <h5>{t('assistant.permReading')}</h5>
     <p class="meta">{t('assistant.permAlwaysRead')}</p>
     <div class="row">
@@ -425,6 +441,7 @@
       <Segmented label={t('assistant.permLogs')} value={s.data.logs} options={dataLevels} onchange={(v) => (s!.data.logs = v as 'ask')} />
     </div>
     <h5>{t('assistant.permActions')}</h5>
+    <p class="meta">Per kind of change: <strong>Off</strong> = never, <strong>Advise</strong> = explain only, <strong>Propose</strong> = waits for approval in the chat, <strong>Auto</strong> = runs on its own (every action is audit-logged).</p>
     {#each s.categories ?? Object.keys(catLabel) as c (c)}
       <div class="row">
         <span>{catLabel[c] ?? c}</span>
@@ -448,7 +465,8 @@
     {/if}
 
     {#if showProviders}
-    <h4>Usage</h4>
+    <h4>Usage &amp; monthly limit</h4>
+    <p class="meta">A safety brake against runaway cost: once the month’s tokens reach the limit, the assistant refuses new answers until you raise it or the month turns. 0 = no limit.</p>
     <div class="row">
       <span>This month: {s.usageTokens.toLocaleString()} tokens</span>
       <label class="num">
@@ -573,6 +591,16 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
     gap: 8px;
+  }
+  .field-wrap {
+    display: grid;
+    gap: 4px;
+    align-content: start;
+    font-size: 13px;
+    color: var(--foam);
+  }
+  .field-wrap .field {
+    width: 100%;
   }
   .models {
     display: grid;

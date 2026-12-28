@@ -42,6 +42,16 @@
 </script>
 
 <section class="card card-pad panel-card">
+  <div class="card-head">
+    <h3 class="section-title">Exposed Docker sockets</h3>
+    <p class="meta">
+      A container that mounts <span class="mono">/var/run/docker.sock</span> read-write — or talks to an
+      unencrypted <span class="mono">tcp://…:2375</span> socket — effectively controls the whole host: it can start
+      privileged containers and read every other stack’s files. This scan only reads compose files of connected
+      hosts; it changes nothing. The fix is a scoped socket proxy (snippet below) that lets the container see only
+      the API parts it needs.
+    </p>
+  </div>
   <div class="ractions">
     <button type="button" class="btn btn-primary" onclick={load} disabled={loading}>
       <Icon name="shield" /> {loading ? 'Scanning…' : 'Scan hosts'}
@@ -52,8 +62,8 @@
         compact={true}
         value={proxyMode}
         items={[
-          { value: 'ro', label: 'Read-only socket proxy' },
-          { value: 'write', label: 'Read-write socket proxy' },
+          { value: 'ro', label: 'Snippet: read-only proxy (inspect only)' },
+          { value: 'write', label: 'Snippet: read-write proxy (can start/stop)' },
         ]}
         onchange={(v) => {
           proxyMode = v as 'ro' | 'write';
@@ -71,7 +81,7 @@
   {#if loading && findings.length === 0 && !proxySnippet}
     <SkeletonRows rows={3} />
   {:else if findings.length === 0 && !loading}
-    <p class="ok-msg"><Icon name="check" /> No exposed Docker sockets or TCP :2375 found across connected stacks.</p>
+    <p class="ok-msg"><Icon name="check" /> No exposed Docker sockets or TCP :2375 found in the stacks of connected hosts. (Disconnected hosts and Moorage itself are not scanned.)</p>
   {:else if findings.length > 0}
     <div class="rows">
       {#each findings as f, idx (`${f.hostId}-${f.stack}-${f.service}-${idx}`)}
@@ -92,7 +102,14 @@
 
 {#if proxySnippet}
   <section class="card card-pad panel-card">
-    <h3 class="section-title">Scoped socket proxy snippet</h3>
+    <h3 class="section-title">Scoped socket proxy snippet ({proxyMode === 'ro' ? 'read-only' : 'read-write'})</h3>
+    <p class="meta">
+      Add this service to the stack that needs Docker access, point that container at
+      <span class="mono">tcp://docker-socket-proxy:2375</span> on the internal network, and remove its direct
+      socket mount. {proxyMode === 'ro'
+        ? 'Read-only: the container can inspect containers/images but cannot change anything (POST is off).'
+        : 'Read-write: POST is on, so the container can create/start/stop containers — only use it when the app truly manages containers.'}
+    </p>
     <pre class="code mono">{proxySnippet}</pre>
   </section>
 {/if}
@@ -104,6 +121,14 @@
   }
   .panel-card h3 {
     margin: 0;
+  }
+  .card-head {
+    display: grid;
+    gap: 4px;
+  }
+  .card-head p {
+    margin: 0;
+    line-height: 1.5;
   }
   .ractions,
   .rtitle {

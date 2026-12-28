@@ -182,6 +182,11 @@ func (s *Server) coolifyDeployments(w http.ResponseWriter, r *http.Request) {
 			CreatedAt: created,
 		})
 	}
+	if viewerReq(r) {
+		for i := range out {
+			out[i].Logs = maskViewerText(out[i].Logs, nil)
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"deployments": out})
 }
 

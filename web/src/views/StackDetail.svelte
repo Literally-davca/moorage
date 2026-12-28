@@ -813,7 +813,7 @@
               title={t('stack.applyRestartTitle')}><Icon name="play" /> {t('stack.applyRestart')}</button
             >
             <div class="more" use:dismiss={() => (menuOpen = false)}>
-              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label={t('stack.moreActions')} aria-expanded={menuOpen}><Icon name="dots" /></button>
+              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label={t('stack.moreActions')} title={t('stack.moreActions')} aria-expanded={menuOpen}><Icon name="dots" /></button>
               {#if menuOpen}
                 <div class="menu card" role="menu">
                   <button role="menuitem" onclick={() => run('pull')}><Icon name="download" /> {t('stack.pullImagesOnly')}</button>
@@ -854,7 +854,7 @@
                 title={dirty ? t('stack.deployTitleDirty') : strategy === 'rolling' ? t('stack.deployTitleRolling') : t('stack.deployTitleStandard')}>
                 <Icon name="play" /> {t('stack.deploy')}{#if strategy === 'rolling'}<span class="strat">{t('stack.deployRollingTag')}</span>{/if}
               </button>
-              <button class="btn {primaryKind === 'deploy' && !(dirty && tab === 'compose') ? 'btn-primary' : ''} split-arrow" aria-label={t('stack.deployOptions')} aria-expanded={deployMenu}
+              <button class="btn {primaryKind === 'deploy' && !(dirty && tab === 'compose') ? 'btn-primary' : ''} split-arrow" aria-label={t('stack.deployOptions')} title={t('stack.deployOptions')} aria-expanded={deployMenu}
                 onclick={() => (deployMenu = !deployMenu)} disabled={stack.busy}><Icon name="chevronDown" /></button>
               {#if deployMenu}
                 <div class="menu card" role="menu">
@@ -872,7 +872,7 @@
               {/if}
             </div>
             <div class="more" use:dismiss={() => (menuOpen = false)}>
-              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label={t('stack.moreActions')} aria-expanded={menuOpen}><Icon name="dots" /></button>
+              <button class="btn btn-icon" onclick={() => (menuOpen = !menuOpen)} aria-label={t('stack.moreActions')} title={t('stack.moreActions')} aria-expanded={menuOpen}><Icon name="dots" /></button>
               {#if menuOpen}
                 <div class="menu card" role="menu">
                   <button role="menuitem" onclick={() => run('update')}><Icon name="cloudDown" /> {t('stack.updateImages')}</button>

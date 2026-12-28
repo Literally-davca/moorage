@@ -141,10 +141,28 @@
     if (!ts) return '';
     const d = new Date(ts);
     if (isNaN(d.getTime())) return '';
-    if (rangePreset === '24h' || rangePreset === 'custom') {
+    const today = new Date();
+    const sameDay =
+      d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+    if (!sameDay || rangePreset === '24h' || rangePreset === 'custom') {
       return d.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
     }
     return d.toLocaleTimeString([], { hour12: false });
+  }
+
+  // Full unambiguous timestamp for the tooltip: date, time and time zone.
+  function fullTime(ts: string): string {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (isNaN(d.getTime())) return ts;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return (
+      d.toLocaleString([], {
+        year: 'numeric', month: 'short', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+        timeZoneName: 'short',
+      }) + (zone ? ` (${zone})` : '')
+    );
   }
 
   function sourceLabel(l: LogLine): string {
@@ -341,7 +359,8 @@
       <span class="sr-only">Search logs</span>
       <input
         bind:value={query}
-        placeholder={useRegex ? 'Filter regex, e.g. error|timeout' : 'Filter text'}
+        placeholder={useRegex ? 'Regex, e.g. error|timeout' : 'Filter text'}
+        title={useRegex ? 'Filter with a regular expression, e.g. error|timeout' : 'Filter log lines by text'}
         spellcheck="false"
       />
       <button
@@ -350,6 +369,7 @@
         class:on={useRegex}
         onclick={() => (useRegex = !useRegex)}
         title="Regular expression"
+        aria-label="Use regular expression filter"
         aria-pressed={useRegex}
       >.*</button>
     </label>
@@ -377,6 +397,7 @@
       class:on={wrap}
       onclick={() => (wrap = !wrap)}
       title="Wrap lines"
+      aria-label="Wrap lines"
       aria-pressed={wrap}
     ><Icon name="wrap" /></button>
     <a
@@ -456,7 +477,7 @@
           class:warn={l.parsed.level === 'warn'}
           class:json-ln={l.parsed.isJson}
         >
-          <span class="ts">{formatTime(l.t)}</span>
+          <span class="ts" title={fullTime(l.t)}>{formatTime(l.t)}</span>
           {#if multi}
             <span class="ctr tone-{sourceBadgeTone(src)}" title={src}>{src}</span>
           {/if}
@@ -559,7 +580,7 @@
     font-size: 13px;
   }
   .find {
-    flex: 1;
+    flex: 1 1 260px;
     min-width: 180px;
     display: flex;
     align-items: center;

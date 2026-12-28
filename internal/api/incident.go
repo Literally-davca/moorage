@@ -40,6 +40,12 @@ func (s *Server) getIncidentTimeline(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	if viewerReq(r) && tl != nil {
+		for i := range tl.Sources {
+			tl.Sources[i].Title = maskViewerText(tl.Sources[i].Title, nil)
+			tl.Sources[i].Detail = maskViewerText(tl.Sources[i].Detail, nil)
+		}
+	}
 	writeJSON(w, http.StatusOK, tl)
 }
 
@@ -57,6 +63,12 @@ func (s *Server) getRollbackOptions(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.engErr(w, err)
 		return
+	}
+	if viewerReq(r) {
+		for i := range opts {
+			opts[i].Label = maskViewerText(opts[i].Label, nil)
+			opts[i].Description = maskViewerText(opts[i].Description, nil)
+		}
 	}
 	writeJSON(w, http.StatusOK, opts)
 }
@@ -105,6 +117,10 @@ func (s *Server) getIncidentRollbackState(w http.ResponseWriter, r *http.Request
 	if err != nil {
 		s.engErr(w, err)
 		return
+	}
+	if viewerReq(r) && state != nil {
+		state.Error = maskViewerText(state.Error, nil)
+		state.TargetLabel = maskViewerText(state.TargetLabel, nil)
 	}
 	writeJSON(w, http.StatusOK, state)
 }

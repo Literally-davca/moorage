@@ -93,7 +93,7 @@
     drafts = drafts.filter((x) => x.id !== id);
     write([...lines, { kind: 'var', key, value: d.value }]);
   }
-  function focusMe(el: HTMLInputElement) {
+  function focusMe(el: HTMLElement) {
     queueMicrotask(() => el.focus());
   }
 
@@ -229,9 +229,11 @@
         {@const svcs = used.servicesByVar.get(l.key) ?? []}
         {@const defVal = used.defaults.get(l.key)}
         <div class="row" role="row">
-          <input class="field mono key" class:bad={!!problem && !!l.key} value={l.key} placeholder="NAME" {readonly}
-            aria-label="Variable name" spellcheck="false" autocomplete="off" aria-invalid={!!problem}
-            onchange={(e) => update(i, { key: e.currentTarget.value.trim() })} onpaste={(e) => onKeyPaste(i, e)} />
+          <textarea class="field mono key" class:bad={!!problem && !!l.key} value={l.key} placeholder="NAME" {readonly} rows="1"
+            aria-label="Variable name" title={l.key} spellcheck="false" autocomplete="off" aria-invalid={!!problem}
+            onchange={(e) => update(i, { key: e.currentTarget.value.trim() })}
+            onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), e.currentTarget.blur())}
+            onpaste={(e) => onKeyPaste(i, e)}></textarea>
           <span class="eq" aria-hidden="true">=</span>
           <div class="val">
             {#if l.value.includes('\n')}
@@ -243,7 +245,7 @@
                 aria-label="Value of {l.key || 'variable'}" spellcheck="false" autocomplete="off"
                 onchange={(e) => update(i, { value: e.currentTarget.value })} />
             {/if}
-            {#if secret}
+            {#if secret && !readonly}
               <button type="button" class="btn btn-ghost btn-icon" aria-label={masked ? 'Show value' : 'Hide value'} title={masked ? 'Show value' : 'Hide value'}
                 onclick={() => (revealed = { ...revealed, [l.key]: !revealed[l.key] })}><Icon name={masked ? 'eye' : 'eyeOff'} /></button>
             {/if}
@@ -255,7 +257,7 @@
             <div class="note-row">
               {#if svcs.length > 0}
                 <span class="svc-chips">
-                  {#each svcs as s (s)}<span class="svc-chip mono">{s}</span>{/each}
+                  {#each svcs as s (s)}<span class="svc-chip mono" title={s}>{s}</span>{/each}
                 </span>
               {/if}
               {#if (problem && l.key) || unused(l.key)}
@@ -269,9 +271,9 @@
       {/each}
       {#each drafts as d (d.id)}
         <div class="row" role="row">
-          <input class="field mono key" placeholder="NAME" aria-label="Variable name" spellcheck="false" autocomplete="off" use:focusMe
+          <textarea class="field mono key" placeholder="NAME" aria-label="Variable name" spellcheck="false" autocomplete="off" rows="1" use:focusMe
             onchange={(e) => commitDraft(d.id, e.currentTarget.value.trim())}
-            onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), commitDraft(d.id, e.currentTarget.value.trim()))} />
+            onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), commitDraft(d.id, e.currentTarget.value.trim()))}></textarea>
           <span class="eq" aria-hidden="true">=</span>
           <div class="val">
             <input class="field mono" value={d.value} placeholder="value" aria-label="Value of the new variable" spellcheck="false" autocomplete="off"
@@ -337,8 +339,11 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    height: 24px;
-    padding: 0 8px;
+    min-height: 24px;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    text-align: left;
+    padding: 2px 8px;
     border: 0;
     border-radius: 999px;
     background: var(--rope-strong);
@@ -389,6 +394,15 @@
   .key.bad {
     box-shadow: inset 0 0 0 1px var(--adrift);
   }
+  /* long variable names wrap inside the field instead of being cut off */
+  textarea.key {
+    min-height: 38px;
+    padding: 9px 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    field-sizing: content;
+    resize: none;
+  }
   .note-row {
     grid-column: 1 / -1;
     display: flex;
@@ -408,6 +422,7 @@
     border-radius: 999px;
     background: var(--rope);
     color: var(--mist);
+    overflow-wrap: anywhere;
   }
   .note {
     font-size: 12px;

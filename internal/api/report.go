@@ -16,6 +16,13 @@ func (s *Server) slaReport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if viewerReq(r) {
+		for i := range rep.Checks {
+			for j := range rep.Checks[i].Incidents {
+				rep.Checks[i].Incidents[j].Cause = maskViewerText(rep.Checks[i].Incidents[j].Cause, nil)
+			}
+		}
+	}
 	if r.URL.Query().Get("format") == "md" {
 		w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="moorage-report-`+rep.Month+`.md"`)

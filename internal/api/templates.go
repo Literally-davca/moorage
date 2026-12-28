@@ -21,6 +21,20 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "The template catalogue couldn't be read. Check the Moorage log.")
 		return
 	}
+	if viewerReq(r) {
+		for i := range c.Templates {
+			if c.Templates[i].Website != "" {
+				c.Templates[i].Website = viewerURL(c.Templates[i].Website)
+			}
+			c.Templates[i].Error = maskViewerText(c.Templates[i].Error, nil)
+		}
+		// The local template folder is a host path; source errors can name it too.
+		c.LocalDir = maskHostPath(c.LocalDir)
+		for i := range c.Sources {
+			c.Sources[i].Dir = maskHostPath(c.Sources[i].Dir)
+			c.Sources[i].Error = maskViewerText(c.Sources[i].Error, nil)
+		}
+	}
 	writeJSON(w, http.StatusOK, c)
 }
 
@@ -42,6 +56,22 @@ func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := templateDetail{Template: e, Notes: t.Notes, Variables: t.Variables, Compose: t.Compose, Env: t.Env, Warnings: templates.Warnings(t.Compose)}
+	if viewerReq(r) {
+		// A local template can carry real values in its defaults: viewers browse
+		// the shape, never the values. Generated values are admin-only already.
+		d.Compose = maskComposeForViewer(t.Compose, t.Env)
+		d.Env = maskEnvAll(t.Env)
+		d.Notes = maskViewerText(t.Notes, secretValuesOf(t.Env, t.Compose))
+		d.Variables = append([]templates.Variable(nil), t.Variables...)
+		for i := range d.Variables {
+			if d.Variables[i].Default != "" {
+				d.Variables[i].Default = viewerMask
+			}
+		}
+		if d.Template.Website != "" {
+			d.Template.Website = viewerURL(d.Template.Website)
+		}
+	}
 	if currentUser(r).Role == "admin" {
 		gen, err := templates.GenerateDefaults(t)
 		if err != nil {

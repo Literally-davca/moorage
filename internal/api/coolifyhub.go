@@ -305,6 +305,12 @@ func (s *Server) coolifyNames(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.coolify.mu.RUnlock()
+	if viewerReq(r) {
+		for k, v := range out {
+			v.URL = viewerURL(v.URL)
+			out[k] = v
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"names": out})
 }
 

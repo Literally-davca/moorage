@@ -326,7 +326,17 @@ func (s *Server) moveState(w http.ResponseWriter, r *http.Request) {
 		Services []string `json:"services"`
 	}{Services: []string{}}
 	if v, ok := moves.Load(r.PathValue("host") + "/" + r.PathValue("name")); ok {
-		out.Status = v
+		if viewerReq(r) {
+			if st, isStatus := v.(*moveStatus); isStatus {
+				cp := *st
+				cp.Error = maskViewerText(cp.Error, nil)
+				out.Status = &cp
+			} else {
+				out.Status = v
+			}
+		} else {
+			out.Status = v
+		}
 	}
 	if st, err := h.GetStack(r.Context(), r.PathValue("name")); err == nil && st.Managed && !st.Self {
 		out.Services = stackServices(r.Context(), st.Name, st.Compose, st.Env)

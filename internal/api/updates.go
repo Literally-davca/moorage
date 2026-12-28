@@ -138,6 +138,22 @@ func (s *Server) listUpdates(w http.ResponseWriter, r *http.Request) {
 	if recentUpdates == nil {
 		recentUpdates = []store.ImageUpdate{}
 	}
+	if viewerReq(r) {
+		for i := range stacksOut {
+			for j := range stacksOut[i].Services {
+				stacksOut[i].Services[j].Ref = maskImageRef(stacksOut[i].Services[j].Ref)
+				stacksOut[i].Services[j].Error = maskViewerText(stacksOut[i].Services[j].Error, nil)
+			}
+		}
+		for i := range recentUpdates {
+			recentUpdates[i].LogTail = maskViewerText(recentUpdates[i].LogTail, nil)
+		}
+		for i := range stacksOut {
+			if stacksOut[i].LastUpdate != nil {
+				stacksOut[i].LastUpdate.LogTail = maskViewerText(stacksOut[i].LastUpdate.LogTail, nil)
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settings": updateSettingsDTO{UpdateSettings: st, Timezone: hubTimezoneName()},
 		"stacks":   stacksOut,
@@ -270,6 +286,18 @@ func (s *Server) getStackImages(w http.ResponseWriter, r *http.Request) {
 		dto.DisplayName = cr.Name
 		dto.CoolifyProject = cr.Project
 		dto.CoolifyUUID = cr.UUID
+	}
+	if viewerReq(r) {
+		for i := range dto.Services {
+			dto.Services[i].Ref = maskImageRef(dto.Services[i].Ref)
+			dto.Services[i].Error = maskViewerText(dto.Services[i].Error, nil)
+		}
+		for i := range dto.Updates {
+			dto.Updates[i].LogTail = maskViewerText(dto.Updates[i].LogTail, nil)
+		}
+		if dto.LastUpdate != nil {
+			dto.LastUpdate.LogTail = maskViewerText(dto.LastUpdate.LogTail, nil)
+		}
 	}
 	writeJSON(w, http.StatusOK, dto)
 }

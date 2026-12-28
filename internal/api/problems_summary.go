@@ -74,6 +74,9 @@ func (s *Server) standaloneProblems(w http.ResponseWriter, r *http.Request) {
 			if ps == nil {
 				ps = []diagnose.Problem{}
 			}
+			if viewerReq(r) {
+				maskProblemsForViewer(ps, nil)
+			}
 			writeJSON(w, http.StatusOK, problemsDTO{Problems: ps, Ignored: []diagnose.Problem{}, Basic: true})
 			return
 		}
@@ -87,14 +90,30 @@ func (s *Server) problemsSummaryHandler(w http.ResponseWriter, r *http.Request) 
 	cached := probSumCache
 	probSumMu.Unlock()
 	if cached != nil && time.Since(cached.At) < time.Minute && r.URL.Query().Get("fresh") != "1" {
-		writeJSON(w, http.StatusOK, cached)
+		writeJSON(w, http.StatusOK, problemsSummaryFor(r, cached))
 		return
 	}
 	sum := s.buildProblemsSummary(r.Context())
 	probSumMu.Lock()
 	probSumCache = sum
 	probSumMu.Unlock()
-	writeJSON(w, http.StatusOK, sum)
+	writeJSON(w, http.StatusOK, problemsSummaryFor(r, sum))
+}
+
+// problemsSummaryFor returns the summary as this requester may see it. The cache
+// is shared across roles, so a viewer gets a masked copy, never the cached value.
+func problemsSummaryFor(r *http.Request, sum *problemsSummary) *problemsSummary {
+	if !viewerReq(r) {
+		return sum
+	}
+	out := *sum
+	out.Problems = append([]problemItem(nil), sum.Problems...)
+	for i := range out.Problems {
+		ps := []diagnose.Problem{out.Problems[i].Problem}
+		maskProblemsForViewer(ps, nil)
+		out.Problems[i].Problem = ps[0]
+	}
+	return &out
 }
 
 func (s *Server) buildProblemsSummary(ctx context.Context) *problemsSummary {

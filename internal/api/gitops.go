@@ -249,6 +249,12 @@ func (s *Server) getGitLink(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, gitLinkDTO{})
 		return
 	}
+	if viewerReq(r) {
+		// The stored secret and webhook hash never serialise; the URL may still
+		// carry credentials or point at an internal git host.
+		g.URL = maskCheckTarget(g.URL)
+		g.LastError = maskViewerText(g.LastError, nil)
+	}
 	writeJSON(w, http.StatusOK, gitLinkDTO{Linked: true, GitStack: &g})
 }
 

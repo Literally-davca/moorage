@@ -359,14 +359,10 @@
   );
   let hasProblems = $state(false);
   let showImageDetails = $state(false);
-  const attentionVisible = $derived(
-    editing ||
-      hasProblems ||
-      pendingImages.length > 0 ||
-      !!stack.selfPending ||
-      (!!stack.selfResult && !stack.selfResult.ok) ||
-      !!stack.selfResult?.unverified,
-  );
+  // selfPending/selfResult are already shown in the head notes above the
+  // overview; counting them here rendered an empty "Needs attention" box.
+  const attentionVisible = $derived(editing || hasProblems || pendingImages.length > 0);
+  const attentionEmpty = $derived(!hasProblems && pendingImages.length === 0);
 
   function shortUrlLabel(raw: string): string {
     try {
@@ -639,13 +635,13 @@
                   <span>{sectionTitle(id)}</span>
                 </div>
                 <div class="wtools">
-                  <button type="button" class="btn btn-sm" title={t('stack.moveUp')} disabled={idx === 0} onclick={() => moveSection(id, col, idx - 1)}>
+                  <button type="button" class="btn btn-sm" title={t('stack.moveUp')} aria-label={t('stack.moveUp')} disabled={idx === 0} onclick={() => moveSection(id, col, idx - 1)}>
                     <Icon name="arrowUp" />
                   </button>
                   <button
                     type="button"
                     class="btn btn-sm"
-                    title={t('stack.moveDown')}
+                    title={t('stack.moveDown')} aria-label={t('stack.moveDown')}
                     disabled={idx === layout[col].length - 1}
                     onclick={() => moveSection(id, col, idx + 1)}
                   >
@@ -654,12 +650,12 @@
                   <button
                     type="button"
                     class="btn btn-sm"
-                    title={col === 'left' ? t('stack.moveToRight') : t('stack.moveToLeft')}
+                    title={col === 'left' ? t('stack.moveToRight') : t('stack.moveToLeft')} aria-label={col === 'left' ? t('stack.moveToRight') : t('stack.moveToLeft')}
                     onclick={() => moveSection(id, col === 'left' ? 'right' : 'left', 0)}
                   >
                     <Icon name={col === 'left' ? 'chevronRight' : 'chevronLeft'} />
                   </button>
-                  <button type="button" class="btn btn-sm" title={t('stack.hideSection')} onclick={() => moveSection(id, 'hidden')}>
+                  <button type="button" class="btn btn-sm" title={t('stack.hideSection')} aria-label={t('stack.hideSection')} onclick={() => moveSection(id, 'hidden')}>
                     <Icon name="x" />
                   </button>
                 </div>
@@ -729,8 +725,8 @@
                         {/each}
                       </div>
                     {/if}
-                    {#if editing && !hasProblems && pendingImages.length === 0 && !stack.selfPending && !(stack.selfResult && !stack.selfResult.ok)}
-                      <p class="meta">{t('stack.attentionAutoHint')}</p>
+                    {#if attentionEmpty}
+                      <p class="meta">{editing ? t('stack.attentionAutoHint') : t('stack.nothingNeedsAttention')}</p>
                     {/if}
                   </div>
                 {:else if id === 'services'}

@@ -124,5 +124,10 @@ func (s *Server) navSummary(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if viewerReq(r) {
+		for i := range out.Failing {
+			out.Failing[i].Msg = maskViewerText(out.Failing[i].Msg, nil)
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }

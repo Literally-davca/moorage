@@ -524,7 +524,7 @@
               {#if h.baseDomain}<span class="mono">*.{h.baseDomain}</span>{/if}
               {#if h.hostname && h.hostname !== h.name}<span>{h.hostname}</span>{/if}
               {#if engineLabel(h)}<span>{engineLabel(h)}</span>{/if}
-              {#if h.version}<span>Agent {h.version}</span>{/if}
+              <span title={h.version || (h.kind === 'local' && app.version) ? undefined : 'This host has not reported its version'}>{h.kind === 'local' ? 'Moorage' : 'Agent'} {h.version || (h.kind === 'local' ? app.version : '') || 'unknown'}</span>
               {#if beszelUrl}
                 <a class="ext-link" href={beszelUrl} target="_blank" rel="noopener noreferrer">Open in Beszel <Icon name="external" /></a>
               {/if}

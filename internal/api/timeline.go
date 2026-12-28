@@ -183,6 +183,17 @@ func (s *Server) stackTimeline(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	if viewerReq(r) {
+		for i := range page.Entries {
+			page.Entries[i].Title = maskViewerText(page.Entries[i].Title, nil)
+			page.Entries[i].Detail = maskViewerText(page.Entries[i].Detail, nil)
+			page.Entries[i].IP = ""
+			if page.Entries[i].Incident != nil {
+				page.Entries[i].Incident.Cause = maskViewerText(page.Entries[i].Incident.Cause, nil)
+			}
+		}
+		page.VersionsError = maskViewerText(page.VersionsError, nil)
+	}
 	writeJSON(w, http.StatusOK, page)
 }
 

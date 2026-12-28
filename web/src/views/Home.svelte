@@ -50,22 +50,40 @@
     }
   }
 
+  // Patch 9: the summary counts (checks / updates / rollbacks) load async.
+  // Until the first load for this host finishes they show a skeleton, never
+  // a guessed 0 or "All clear"; on refresh the previous numbers stay put
+  // (marked busy) instead of blinking through zero, and a failed refresh
+  // keeps them rather than resetting. extrasFailed blocks "All clear":
+  // unknown is not clear.
+  let extrasReady = $state(false);
+  let extrasRefreshing = $state(false);
+  let extrasFailed = $state(false);
+  let extrasHost = '';
+
   async function loadExtras() {
-    try {
-      checks = await api.checks();
-    } catch {
-      checks = [];
+    const hostAtStart = app.host;
+    if (extrasHost !== hostAtStart) {
+      extrasHost = hostAtStart;
+      extrasReady = false;
+      extrasFailed = false;
     }
-    try {
-      rollbacks = await api.autoRollbacks();
-    } catch {
-      rollbacks = [];
-    }
-    try {
-      const ov = await api.updates();
+    extrasRefreshing = true;
+    const [checksR, rollbacksR, updatesR] = await Promise.allSettled([
+      api.checks(),
+      api.autoRollbacks(),
+      api.updates(),
+    ]);
+    if (hostAtStart !== app.host) return; // switched hosts meanwhile
+    let failed = false;
+    if (checksR.status === 'fulfilled') checks = checksR.value;
+    else failed = true;
+    if (rollbacksR.status === 'fulfilled') rollbacks = rollbacksR.value;
+    else failed = true;
+    if (updatesR.status === 'fulfilled') {
       let n = 0;
       const per: Record<string, number> = {};
-      for (const st of ov.stacks ?? []) {
+      for (const st of updatesR.value.stacks ?? []) {
         for (const svc of st.services ?? []) {
           if (svc.status === 'update-available' || svc.status === 'pulled-not-applied' || svc.newerTag || svc.newerMajor) {
             n++;
@@ -75,10 +93,12 @@
       }
       updateCount = n;
       updatesByStack = per;
-    } catch {
-      updateCount = 0;
-      updatesByStack = {};
+    } else {
+      failed = true;
     }
+    extrasFailed = failed;
+    extrasReady = true;
+    extrasRefreshing = false;
     api.sisterLinks()
       .then((sl) => (beszelUrl = sl.beszelUrl))
       .catch(() => {});
@@ -193,6 +213,20 @@
   const degradedCount = $derived((stacks ?? []).filter((s) => s.status === 'degraded').length);
   const downCount = $derived((stacks ?? []).filter((s) => s.status === 'down').length);
   const stoppedCount = $derived((stacks ?? []).filter((s) => s.status === 'stopped' || s.status === 'inactive').length);
+  // "All clear" only when really nothing is outstanding: no attention rows,
+  // nothing stopped, no image updates, no unacknowledged rollbacks, and the
+  // async counts actually loaded. Stopped/updates/rollbacks are named
+  // instead of being hidden behind a green "All clear".
+  const allClear = $derived(
+    extrasReady && !extrasFailed && attentionCount === 0 && stoppedCount === 0 && updateCount === 0 && rollbacks.length === 0,
+  );
+  const notClearParts = $derived(
+    [
+      stoppedCount > 0 ? t('home.stoppedPart', { count: stoppedCount }) : '',
+      updateCount > 0 ? t('home.updatePill', { count: updateCount }) : '',
+      rollbacks.length > 0 ? t('home.rollbackPart', { count: rollbacks.length }) : '',
+    ].filter(Boolean),
+  );
   // Needs attention actions: restart a down/degraded stack right here (the
   // detail stays one click away for logs and the cause).
   let confirmRestart = $state<StackSummary | null>(null);
@@ -237,8 +271,20 @@
   let prevStackStatus = new Map<string, string>();
   let shownRunning = $state(0);
 
+  let shownSeeded = false;
+  let shownHost = '';
   $effect(() => {
+    if (app.host !== shownHost) {
+      shownHost = app.host;
+      shownSeeded = false;
+    }
+    if (stacks === null) return; // loading: keep the last number, don't tween through 0
     const target = runningCount;
+    if (!shownSeeded) {
+      shownSeeded = true;
+      shownRunning = target; // first real value appears as-is, no count-up from 0
+      return;
+    }
     const cur = untrack(() => shownRunning);
     return animateNumber(cur, target, 200, (v) => (shownRunning = v));
   });
@@ -396,7 +442,7 @@
 
       <!-- Patch 7: the state summary is the first thing on the page – big
            numbers, problems coloured; each stat leads to its detail. -->
-      <div class="summary">
+      <div class="summary" aria-busy={!extrasReady || extrasRefreshing} aria-label={!extrasReady ? t('home.loadingCounts') : undefined}>
         <button type="button" class="stat" onclick={() => (filter = 'all')}>
           <span class="stat-value num">{shownRunning}</span>
           <span class="stat-label">{t('home.summaryUp')}</span>
@@ -414,19 +460,45 @@
           <span class="stat-label">{t('home.summaryStopped')}</span>
         </button>
         <a class="stat" href="#/updates">
-          <span class="stat-value num" class:info={updateCount > 0}>{updateCount}</span>
+          {#if extrasReady}
+            <span class="stat-value num" class:info={updateCount > 0} class:refreshing={extrasRefreshing}>{updateCount}</span>
+          {:else}
+            <span class="stat-value"><span class="skeleton stat-skeleton"></span></span>
+          {/if}
           <span class="stat-label">{t('home.summaryImageUpdates')}</span>
         </a>
-        {#if enabledChecks.length > 0}
+        {#if !extrasReady}
+          <span class="stat">
+            <span class="stat-value"><span class="skeleton stat-skeleton"></span></span>
+            <span class="stat-label">{t('home.summaryChecks')}</span>
+          </span>
+        {:else if enabledChecks.length > 0}
           <a class="stat" href="#/checks">
-            <span class="stat-value num" class:bad={attentionChecks.length > 0}>{checksUp}/{enabledChecks.length}</span>
+            <span class="stat-value num" class:bad={attentionChecks.length > 0} class:refreshing={extrasRefreshing}>{checksUp}/{enabledChecks.length}</span>
             <span class="stat-label">{t('home.summaryChecks')}</span>
           </a>
         {/if}
-        {#if attentionCount === 0}
+        {#if !extrasReady}
           <span class="stat">
-            <span class="stat-value ok">{t('home.allClear')}</span>
+            <span class="stat-value"><span class="skeleton stat-skeleton wide"></span></span>
             <span class="stat-label">{t('home.summaryAttention')}</span>
+          </span>
+        {:else if attentionCount > 0}
+          <span class="stat">
+            <span class="stat-value num bad" class:refreshing={extrasRefreshing}>{attentionCount}</span>
+            <span class="stat-label">{t('home.summaryAttention')}</span>
+          </span>
+        {:else if allClear}
+          <span class="stat">
+            <span class="stat-value ok" class:refreshing={extrasRefreshing}>{t('home.allClear')}</span>
+            <span class="stat-label">{t('home.summaryAttention')}</span>
+          </span>
+        {:else}
+          <span class="stat">
+            <span class="stat-value named" class:refreshing={extrasRefreshing}>
+              {notClearParts.length ? notClearParts.join(' · ') : t('home.statusIncomplete')}
+            </span>
+            <span class="stat-label">{t('home.summaryOverall')}</span>
           </span>
         {/if}
       </div>
@@ -877,6 +949,27 @@
     color: var(--afloat-text);
     font-size: 17px;
     padding-top: 3px;
+  }
+  /* named outstanding work (stopped / updates / rollbacks) instead of All clear */
+  .stat-value.named {
+    color: var(--signal-text);
+    font-size: 17px;
+    padding-top: 3px;
+    white-space: nowrap;
+  }
+  .stat-skeleton {
+    display: inline-block;
+    width: 26px;
+    height: 18px;
+    vertical-align: -2px;
+  }
+  .stat-skeleton.wide {
+    width: 64px;
+  }
+  /* refresh keeps the previous number, just dimmed until the new one lands */
+  .stat-value.refreshing {
+    opacity: 0.45;
+    transition: opacity 150ms ease;
   }
   .stat-label {
     font-size: 12px;

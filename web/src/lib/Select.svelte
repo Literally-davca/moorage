@@ -147,6 +147,7 @@
     aria-expanded={open}
     aria-controls={id}
     aria-label="{label}: {summary}"
+    title={selectedItem?.meta ? summary + ' · ' + selectedItem.meta : summary}
   >
     <span class="sum">
       <span class="slabel">{summary}</span>

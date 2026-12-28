@@ -5,6 +5,16 @@
 
   let busy = $state(false);
   let err = $state('');
+  // "Decide later" (button or Escape) only hides the dialog for this session:
+  // nothing is saved, so no mode is recorded as chosen — in particular not
+  // Beginner — and the dialog asks again next time until a mode is picked.
+  let dismissed = $state(false);
+  function decideLater() {
+    if (!busy) dismissed = true;
+  }
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key === 'Escape') decideLater();
+  }
 
   const BEGINNER: UserPreferences = {
     mode: 'beginner',
@@ -48,6 +58,9 @@
   }
 </script>
 
+<svelte:window onkeydown={onKeydown} />
+
+{#if !dismissed}
 <div class="onboard-backdrop" role="dialog" aria-modal="true" aria-labelledby="onboard-title">
   <div class="onboard card card-pad">
     <div class="onboard-head">
@@ -94,8 +107,13 @@
       You can switch modes or customize every individual option anytime in
       <strong>Account → Experience &amp; editor preferences</strong>.
     </p>
+
+    <div class="onboard-actions">
+      <button type="button" class="btn btn-ghost" disabled={busy} onclick={decideLater}>Decide later</button>
+    </div>
   </div>
 </div>
+{/if}
 
 <style>
   .onboard-backdrop {
@@ -190,5 +208,9 @@
     margin: 0;
     font-size: 12.5px;
     text-align: center;
+  }
+  .onboard-actions {
+    display: flex;
+    justify-content: center;
   }
 </style>

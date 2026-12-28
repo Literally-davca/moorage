@@ -154,6 +154,10 @@ func (s *Server) getHostAddresses(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []engine.HostAddress{}
 	}
+	if viewerReq(r) {
+		list = maskHostAddressList(list)
+		def = maskAddressField(def)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"addresses": list, "default": def, "netMode": e.NetMode, "connected": e.Connected})
 }
 

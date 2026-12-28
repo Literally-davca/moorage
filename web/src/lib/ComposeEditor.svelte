@@ -153,7 +153,10 @@
 
 <div class="ce">
   <div class="ed-head">
-    <span class="section-title">{title}</span>
+    <span class="ed-title">
+      <span class="section-title">{title}</span>
+      {#if readonly}<span class="ro-badge" title="You can view this file, but not change it"><Icon name="lock" /> Read-only</span>{/if}
+    </span>
     <div class="right">
       <div class="seg" role="tablist" aria-label="Compose view">
         <button type="button" role="tab" aria-selected={view === 'form'} class:on={view === 'form'} onclick={() => setView('form')}>Form</button>
@@ -270,6 +273,25 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .ed-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .ro-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--signal-wash);
+    color: var(--signal-text);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
   }
   .seg {
     display: inline-flex;

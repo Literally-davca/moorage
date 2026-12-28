@@ -832,7 +832,7 @@ func (s *Server) requireRole(h http.HandlerFunc, admin bool) http.Handler {
 			}
 			ctx := context.WithValue(r.Context(), ctxKey{}, u)
 			ctx = context.WithValue(ctx, authRefKey{}, authRef{kind: "bearer", secret: bearerSecret(r), userID: u.ID, username: u.Username})
-			h(w, r.WithContext(ctx))
+			serveAsRole(h, w, r.WithContext(ctx), u.Role)
 			return
 		}
 		tok, err := s.sessionToken(w, r)
@@ -862,7 +862,7 @@ func (s *Server) requireRole(h http.HandlerFunc, admin bool) http.Handler {
 		}
 		ctx := context.WithValue(context.WithValue(r.Context(), ctxKey{}, u), tokenKey{}, tok)
 		ctx = context.WithValue(ctx, authRefKey{}, authRef{kind: "session", secret: tok, userID: u.ID, username: u.Username})
-		h(w, r.WithContext(ctx))
+		serveAsRole(h, w, r.WithContext(ctx), u.Role)
 	})
 }
 
@@ -1131,9 +1131,24 @@ func (s *Server) listHosts(w http.ResponseWriter, r *http.Request) {
 		}
 		list[i].DefaultStacksDir = s.resolveDefaultStacksDir(ctx, list[i].ID, list[i])
 	}
+	agentPublicAddr := s.effectiveAgentPublicAddr(ctx)
+	metrics := s.metricsInfo(ctx)
+	if viewerReq(r) {
+		for i := range list {
+			maskHostEntryForViewer(&list[i])
+		}
+		agentPublicAddr = maskAddressField(agentPublicAddr)
+		if u, ok := metrics["url"].(string); ok {
+			if v := viewerURL(u); v != "" {
+				metrics["url"] = v
+			} else {
+				delete(metrics, "url")
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"hosts": list, "agentPort": s.agentPort(), "agentPublicAddr": s.effectiveAgentPublicAddr(ctx),
-		"acceptsAgents": s.hub != nil, "metrics": s.metricsInfo(ctx),
+		"hosts": list, "agentPort": s.agentPort(), "agentPublicAddr": agentPublicAddr,
+		"acceptsAgents": s.hub != nil, "metrics": metrics,
 	})
 }
 
@@ -1162,6 +1177,9 @@ func (s *Server) hostInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	info := h.Info(r.Context())
 	info.HostIP, info.BaseDomain, _, _ = s.effectiveHostNetwork(r.Context(), r.PathValue("host"), info.HostIP, info.BaseDomain)
+	if viewerReq(r) {
+		maskHostInfoForViewer(&info)
+	}
 	writeJSON(w, http.StatusOK, info)
 }
 
@@ -1480,6 +1498,11 @@ func (s *Server) listStacks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	list = filtered
+	if viewerReq(r) {
+		for i := range list {
+			maskSummaryForViewer(&list[i])
+		}
+	}
 	resp := map[string]any{"stacks": list}
 	if list == nil {
 		resp["stacks"] = []engine.StackSummary{}
@@ -1538,6 +1561,10 @@ func (s *Server) getStack(w http.ResponseWriter, r *http.Request) {
 		s.enrichCoolifySummary(ctx, hostID, &st.StackSummary, lblMeta, deploying)
 	}
 	links := s.decorateStackLinks(ctx, hostID, h, &st)
+	if viewerReq(r) {
+		maskStackForViewer(&st)
+		maskServiceLinksForViewer(links)
+	}
 	writeJSON(w, http.StatusOK, struct {
 		engine.Stack
 		ServiceLinks []serviceLink `json:"serviceLinks"`
@@ -1904,6 +1931,9 @@ func (s *Server) stackVersion(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	if viewerReq(r) {
+		maskVersionDetailForViewer(&v)
+	}
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -1958,6 +1988,9 @@ func (s *Server) convert(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, sentence(err))
 		return
+	}
+	if viewerReq(r) {
+		res.YAML = maskComposeForViewer(res.YAML, "")
 	}
 	writeJSON(w, http.StatusOK, res)
 }

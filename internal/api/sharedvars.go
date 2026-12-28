@@ -89,6 +89,16 @@ func (s *Server) listSharedVars(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, dto)
 	}
+	if viewerReq(r) {
+		// Viewers see which variables exist, never what they hold (secret or not).
+		for i := range out {
+			if out[i].IsSet {
+				out[i].Value = viewerMask
+			} else {
+				out[i].Value = ""
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"vars": out})
 }
 

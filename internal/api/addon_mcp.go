@@ -595,7 +595,14 @@ func (s *Server) execMCPTool(ctx context.Context, r *http.Request, tok store.MCP
 		if !mcpAllowed(tok, "", "", "read") {
 			return nil, errors.New("forbidden by MCP token ACL")
 		}
-		return s.reg.List(ctx)
+		hosts, err := s.reg.List(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for i := range hosts {
+			maskHostEntryPaths(&hosts[i]) // disk paths never go over MCP, like .env values
+		}
+		return hosts, nil
 
 	case "list_stacks":
 		if !mcpAllowed(tok, hostID, "", "read") {
@@ -612,6 +619,7 @@ func (s *Server) execMCPTool(ctx context.Context, r *http.Request, tok store.MCP
 		var visible []engine.StackSummary
 		for _, sm := range all {
 			if mcpAllowed(tok, hostID, sm.Name, "read") {
+				sm.Location = maskStackLocation(sm.Location)
 				visible = append(visible, sm)
 			}
 		}
@@ -629,10 +637,13 @@ func (s *Server) execMCPTool(ctx context.Context, r *http.Request, tok store.MCP
 		if err != nil {
 			return nil, err
 		}
-		// Never expose plaintext .env secret values over MCP!
-		st.Env = maskEnvText(st.Env)
 		// M19E: the composed links, as on the stack page
 		links := s.decorateStackLinks(ctx, hostID, h, &st)
+		// Never expose plaintext .env values or literal compose environment
+		// values over MCP!
+		st.Compose = maskComposeForViewer(st.Compose, st.Env)
+		st.Env = maskEnvText(st.Env)
+		st.Location = maskStackLocation(st.Location)
 		return struct {
 			engine.Stack
 			ServiceLinks []serviceLink `json:"serviceLinks"`
@@ -787,7 +798,7 @@ func (s *Server) execMCPTool(ctx context.Context, r *http.Request, tok store.MCP
 			return map[string]any{
 				"status":  "pending_approval",
 				"draftId": d.ID,
-				"message": "Queued for human approval in Moorage Settings -> Add-on settings -> MCP Server.",
+				"message": "Queued for human approval in Moorage Settings -> Extensions -> MCP Server.",
 			}, nil
 		}
 

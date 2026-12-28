@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { transcriptOf, filterChats, chatDay } from '../src/lib/assistantHistory.ts';
+import { modelPickerBlock, isAssistantHash, panelReturnHash } from '../src/lib/assistantPanel.ts';
 
 test('transcriptOf keeps user/assistant text only and merges same-role runs', () => {
   const items = [
@@ -42,4 +43,25 @@ test('chatDay groups today, yesterday and older dates', () => {
   assert.equal(chatDay(new Date(2026, 11, 26, 23, 59).toISOString(), now), 'yesterday');
   assert.match(chatDay(new Date(2026, 11, 20).toISOString(), now), /20/);
   assert.equal(chatDay('not a date', now), '');
+});
+
+// Patch 9: the model picker is always visible; only an admin may change the
+// model (the API ignores a viewer's pick), everyone else gets the reason.
+test('modelPickerBlock: admin can pick, viewer/off/unconfigured/loading cannot', () => {
+  assert.equal(modelPickerBlock({ enabled: true, configured: true, admin: true }), '');
+  assert.equal(modelPickerBlock({ enabled: true, configured: true, admin: false }), 'adminOnly');
+  assert.equal(modelPickerBlock({ enabled: false, configured: true, admin: true }), 'off');
+  assert.equal(modelPickerBlock({ enabled: true, configured: false, admin: true }), 'notConfigured');
+  assert.equal(modelPickerBlock(null), 'loading');
+});
+
+// Patch 9: "Back to the panel" returns to the page before the assistant
+// page, never to the assistant page itself or an empty history entry.
+test('panelReturnHash falls back home and keeps the remembered page', () => {
+  assert.equal(panelReturnHash('#/settings/addon/assistant'), '#/settings/addon/assistant');
+  assert.equal(panelReturnHash('#/h/local/stacks/immich'), '#/h/local/stacks/immich');
+  assert.equal(panelReturnHash('#/assistant'), '#/');
+  assert.equal(panelReturnHash(''), '#/');
+  assert.equal(isAssistantHash('#/assistant?x=1'), true);
+  assert.equal(isAssistantHash('#/settings/addon/assistant'), false);
 });

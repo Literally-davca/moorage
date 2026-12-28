@@ -160,6 +160,11 @@ func (s *Server) getStackProblems(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	if viewerReq(r) {
+		values := s.logMaskerFor(r.Context(), h, r.PathValue("host"), r.PathValue("name")).values
+		maskProblemsForViewer(out.Problems, values)
+		maskProblemsForViewer(out.Ignored, values)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

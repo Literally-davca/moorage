@@ -59,6 +59,10 @@ func (s *Server) wsLogs(w http.ResponseWriter, r *http.Request) {
 	} else if f == "1" || f == "true" {
 		follow = true
 	}
+	var masker *viewerTextMasker
+	if viewerReq(r) {
+		masker = s.logMaskerFor(r.Context(), h, r.PathValue("host"), stack)
+	}
 	c, untrack, ok := s.accept(w, r, "logs")
 	if !ok {
 		return
@@ -72,6 +76,9 @@ func (s *Server) wsLogs(w http.ResponseWriter, r *http.Request) {
 		buf []engine.LogLine
 	)
 	emit := func(l engine.LogLine) {
+		if masker != nil {
+			l.Message = masker.mask(l.Message)
+		}
 		mu.Lock()
 		if len(buf) < 20_000 { // drop when the client can't keep up
 			buf = append(buf, l)
@@ -151,6 +158,10 @@ func (s *Server) logsHistory(w http.ResponseWriter, r *http.Request) {
 		tail = 300
 	}
 
+	var masker *viewerTextMasker
+	if viewerReq(r) {
+		masker = s.logMaskerFor(r.Context(), h, r.PathValue("host"), stack)
+	}
 	lq, ok := h.(host.LogQuerier)
 	if !ok {
 		if stack != "" {
@@ -158,6 +169,11 @@ func (s *Server) logsHistory(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				s.engErr(w, err)
 				return
+			}
+			if masker != nil {
+				for i := range lines {
+					lines[i].Message = masker.mask(lines[i].Message)
+				}
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"lines": lines, "truncated": false})
 			return
@@ -182,6 +198,9 @@ func (s *Server) logsHistory(w http.ResponseWriter, r *http.Request) {
 		Until:     until,
 		Follow:    false,
 	}, func(l engine.LogLine) {
+		if masker != nil {
+			l.Message = masker.mask(l.Message)
+		}
 		mu.Lock()
 		if len(lines) >= maxHistoryLines {
 			truncated = true
@@ -225,6 +244,10 @@ func (s *Server) logsDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var masker *viewerTextMasker
+	if viewerReq(r) {
+		masker = s.logMaskerFor(r.Context(), h, hostID, stack)
+	}
 	label := stack
 	if label == "" {
 		label = hostID
@@ -300,6 +323,9 @@ func (s *Server) logsDownload(w http.ResponseWriter, r *http.Request) {
 		if l.Stream == "stderr" {
 			sb.WriteString("(stderr) ")
 		}
+		if masker != nil {
+			l.Message = masker.mask(l.Message)
+		}
 		sb.WriteString(l.Message)
 		sb.WriteByte('\n')
 		chunk := []byte(sb.String())
@@ -341,7 +367,14 @@ func (s *Server) wsOp(w http.ResponseWriter, r *http.Request) {
 	defer untrack()
 	defer c.CloseNow()
 	ctx := c.CloseRead(r.Context())
+	viewer := viewerReq(r)
 	err := h.FollowOp(ctx, r.PathValue("id"), func(ev host.OpEvent) error {
+		if viewer {
+			for i := range ev.Lines {
+				ev.Lines[i] = maskViewerText(ev.Lines[i], nil)
+			}
+			ev.Error = maskViewerText(ev.Error, nil)
+		}
 		return wsjson.Write(ctx, c, ev)
 	})
 	if err != nil && ctx.Err() == nil {

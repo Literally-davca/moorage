@@ -223,6 +223,11 @@ func (s *Server) listAutoRollbacks(w http.ResponseWriter, r *http.Request) {
 		s.engErr(w, err)
 		return
 	}
+	if viewerReq(r) {
+		for i := range list {
+			list[i].Reason = maskViewerText(list[i].Reason, nil)
+		}
+	}
 	writeJSON(w, http.StatusOK, list)
 }
 
